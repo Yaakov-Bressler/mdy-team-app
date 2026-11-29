@@ -2735,7 +2735,55 @@
   function fail(e, again) { retryFn = again || null; setView(errBox(e, !!again)); }
 
   /* ---------- screens ---------- */
+  /* ---------- My work = the site's own My Desk (YB, 29 Nov 2026: "make the my work in the app be fully in sync with the my desk
+     page on the site"). desk.js loads the live MDY Lookup bundle from the site and mounts its desk mode here, so My work
+     always matches My Desk, deploy for deploy. It needs a SharePoint sign-in for the app (AllSites.Write, delegated), which an
+     admin turns on once for everyone. Until then, or if the site can't be reached, the app's own older desk is shown. */
+  var SP_SCOPES = [C.siteUrl.replace(/\/$/, '') + '/AllSites.Write'];
+  async function spToken() {
+    if (TEST) { if (!TEST.spToken) throw Object.assign(new Error('no SharePoint sign-in in this test'), { noConsent: true }); return TEST.spToken(); }
+    try {
+      var r = await msalApp.acquireTokenSilent({ scopes: SP_SCOPES, account: msalApp.getActiveAccount() });
+      return r.accessToken;
+    } catch (e) {
+      var need = (e instanceof msal.InteractionRequiredAuthError) || /interaction_required|consent_required|invalid_grant|AADSTS65001/i.test((e.errorCode || '') + ' ' + (e.message || ''));
+      if (need) e.noConsent = true;
+      throw e;
+    }
+  }
+  function spConsent() {
+    sessionStorage.setItem('mdy-route', currentRoute());
+    msalApp.acquireTokenRedirect({ scopes: SP_SCOPES, prompt: 'consent' });
+  }
+  var deskSetup = false, deskChecked = 0;
   async function screenHome() {
+    frame({ title: 'My work', tab: 'home', refresh: true, kicker: (S.me && S.me.displayName) || 'Aleh Zayis Gemara Team' });
+    var why = null;
+    if (window.MDYDesk && !S.deskOff) {
+      try {
+        await spToken();
+        if (!deskSetup) { MDYDesk.setup({ siteUrl: C.siteUrl, token: spToken }); deskSetup = true; }
+        loading('Opening your desk…');
+        var fresh = S.deskFresh || Date.now() - deskChecked > 5 * 60000;
+        var host = document.createElement('div');
+        host.className = 'deskwrap';
+        var b = await MDYDesk.load(fresh);
+        if (fresh) deskChecked = Date.now();
+        S.deskFresh = false;
+        if (currentRoute().replace(/^\/?/, '').split('/')[0] !== 'home' && currentRoute() !== '') return;
+        setView('');
+        view().appendChild(host);
+        await MDYDesk.mount(host);
+        S.deskBuild = b.build;
+        return;
+      } catch (e) {
+        why = e;
+        if (window.console) console.warn('My Desk from the site did not open; showing the app desk', e);
+      }
+    }
+    return screenHomeLegacy(why);
+  }
+  async function screenHomeLegacy(why) {
     frame({ title: 'My work', tab: 'home', refresh: true, kicker: 'Aleh Zayis Gemara Team' });
     loading();
     var res = await Promise.all([loadTracker(), loadDeadlines().catch(function () { return []; })]);
@@ -2775,7 +2823,13 @@
     });
     var myNext = (who ? upcoming.filter(function (d) { return ownerKey(d) === who; })[0] : upcoming.filter(deadlineIsMine)[0]) || (proofDesk ? null : upcoming[0]);
     frame({ title: 'My work', tab: 'home', refresh: true, kicker: (S.me && S.me.displayName) || 'Aleh Zayis Gemara Team' });
-    var h = '<div class="homegrid"><div class="hg-top">';
+    var h = '';
+    if (why && (myTeam() || {}).key === 'bressler') {
+      h += why.noConsent
+        ? '<div class="card deskon"><b>The full My Desk is not switched on in the app yet.</b><p>My work can show the site’s own My Desk (graphics, sticky notes, the file to work from, everything), once the app may use SharePoint for the team. Press the button, sign in, tick <i>Consent on behalf of your organization</i> and Accept. This is done once, for everyone.</p><button class="btn" data-act="spconsent">Switch on the full My Desk</button></div>'
+        : '<div class="card deskon"><b>The site’s My Desk did not open here</b> <span class="muted">(' + esc((why && why.message) || String(why)) + ')</span>. This is the app’s own desk. <button class="btn ghost" data-act="deskretry">Try again</button></div>';
+    }
+    h += '<div class="homegrid"><div class="hg-top">';
     if (myNext) h += '<a class="card dl" href="#/deadlines" style="text-decoration:none">' + deadlineCard(myNext).replace(/^<article class="card dl">|<\/article>$/g, '') + '</a>';
     h += '<a class="btn block" href="#/submit">' + ICON.up + 'Submit work</a></div><div class="hg-list">';
     var long = now.filter(function (r) { var d = daysIn(r); return d !== null && d >= (C.stale || { warn: 7 }).warn; }).length;
@@ -3901,6 +3955,7 @@
     var r = currentRoute().replace(/^\/?/, '').split('/');
     var name = r[0] || 'home', arg = r[1] ? decodeURIComponent(r[1]) : null;
     window.scrollTo(0, 0);
+    if (name !== 'home' && window.MDYDesk) MDYDesk.leave();
     try {
       if (name === 'home') await screenHome();
       else if (name === 'tracker') await screenTracker(arg);
@@ -3921,13 +3976,17 @@
     }
   }
   async function refresh() {
+    S.deskFresh = true;
     S.tracker = null; S.deadlines = null; S.edits = null; S.rootKids = null; S.folders = {}; S.cidx = null; S.corp = {}; S.hdr = {}; S.feedback = null; S.rulesIx = null;
     await route();
     toast('Up to date');
   }
 
   /* ---------- events ---------- */
+  /* the site's desk (desk.js) runs its own buttons: the app's handlers stay out of it */
+  function inDesk(t) { return !!(t && t.closest && t.closest('.dkhost, .mdyL')); }
   document.addEventListener('click', async function (ev) {
+    if (inDesk(ev.target)) return;
     var el = ev.target.closest('[data-act]');
     if (!el) return;
     var act = el.getAttribute('data-act');
@@ -3935,6 +3994,8 @@
     if (act === 'menu') { if (window.matchMedia('(max-width: 899px)').matches) { ev.preventDefault(); openMenu(); } return; }
     if (act === 'closemenu') { closeMenu(); return; }
     if (act === 'retry') { if (retryFn) retryFn(); return; }
+    if (act === 'spconsent') { spConsent(); return; }
+    if (act === 'deskretry') { S.deskFresh = true; route(); return; }
     if (act === 'signin') { signIn(); return; }
     if (act === 'signout') { signOut(); return; }
     if (act === 'star') {
@@ -3996,6 +4057,7 @@
     if (act === 'again') { S.submit = null; location.hash = '#/submit'; route(); return; }
   });
   document.addEventListener('change', async function (ev) {
+    if (inDesk(ev.target)) return;
     var el = ev.target, s = S.submit;
     if (el.getAttribute && el.getAttribute('data-act') === 'deskwho') { S.deskWho = el.value || ''; route(); return; }
     if (el.id === 'sFile' && s) { s.file = el.files && el.files[0] || null; s.nameTouched = false; renderSubmit(); return; }
@@ -4008,6 +4070,7 @@
     else if (act === 'sperson') { s.person = el.value; renderSubmit(); }
   });
   document.addEventListener('input', function (ev) {
+    if (inDesk(ev.target)) return;
     var s = S.submit, el = ev.target;
     if (!s) return;
     if (el.id === 'sName') { s.name = el.value.trim(); s.nameTouched = true; var v = $('.summary strong.v'); if (v) v.textContent = s.name || '—'; var b = $('[data-act="send"]'); if (b) b.disabled = !(s.file && s.name && s.parentId); }

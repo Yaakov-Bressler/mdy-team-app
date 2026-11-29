@@ -501,3 +501,9 @@ a.card.ru:hover .ru-name { text-decoration: underline; }
 .vdi small { font-size: 11.5px; color: var(--muted); }
 .vdkey { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line-2); padding-top: 8px; }
 .vdkey span { display: inline-flex; align-items: center; gap: 5px; }
+
+/* My work = the site's own My Desk (desk.js, 29 Nov 2026): the app's form styles stay out of it */
+.view[data-screen="home"] > .deskwrap { margin: -4px -4px 0; }
+.dkhost select, .dkhost input, .dkhost textarea { width: auto; min-height: 0; padding: revert; border-radius: revert; border: revert; background: revert; font-size: revert; color: revert; }
+.card.deskon { border-left: 4px solid #d6a846; }
+.card.deskon p { margin: 6px 0 10px; }
