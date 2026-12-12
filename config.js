@@ -3,8 +3,8 @@
 window.MDY_CONFIG = {
   clientId: 'd52a2c56-5fe7-45c3-b64b-ca7894636b0a',
   tenantId: 'b1c142e7-4b0a-4f5f-a265-0144f240cfe0',
-  siteHost: 'alehzayismdy.sharepoint.com',
-  siteUrl: 'https://alehzayismdy.sharepoint.com',
+  siteHost: 'alehzayisgemara.sharepoint.com',
+  siteUrl: 'https://alehzayisgemara.sharepoint.com',
   timeZone: 'Asia/Jerusalem',
   lists: {
     tracker: 'a3b84530-0e04-4c0c-9b37-c09e1c148337',
