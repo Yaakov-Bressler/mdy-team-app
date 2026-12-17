@@ -110,6 +110,39 @@
     clearTimeout(toast._t);
     toast._t = setTimeout(function () { t.hidden = true; }, 3200);
   }
+  /* ---------- Word files open in the Word app (YB, 17 Dec 2026: "all the links that open word documents ... open them in the app,
+     not in the browser word"; the site does the same in mdy-site.js 1.4.0) ----------
+     A click on a link to a Word file on the team site (its address, with or without ?web=1) opens it in Word on this computer
+     (ms-word:ofe|u|…), so changes save straight to the file on SharePoint. Phones and tablets, and computers without Word (Linux,
+     Chromebook), keep Word for the web. Ctrl/⌘/Shift-click or the middle button still opens the browser. The site's own
+     "Always use the browser on this computer" choice is kept here too (localStorage mdyWordApp = web). */
+  var WORD_EXT = /\.(docx|docm|doc|dotx|dotm)$/i;
+  function wordDesktop() {
+    var ua = navigator.userAgent || '';
+    if (/Android|iPhone|iPad|iPod|Mobile|CrOS/i.test(ua)) return false;
+    if (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) return false;
+    return /Windows|Macintosh/.test(ua);
+  }
+  function wordOn() { var p = null; try { p = localStorage.getItem('mdyWordApp'); } catch (e) { } return p !== 'web' && wordDesktop(); }
+  function wordAppUrl(href) {
+    if (!href || /^(#|javascript:|mailto:|tel:|ms-[a-z]+:)/i.test(href)) return '';
+    var u; try { u = new URL(href, location.href); } catch (e) { return ''; }
+    if (u.hostname.toLowerCase() !== String(C.siteHost || '').toLowerCase()) return '';
+    var p; try { p = decodeURIComponent(u.pathname); } catch (e) { return ''; }
+    if (/\/_(layouts|api|vti_)/i.test(p) || !WORD_EXT.test(p)) return '';
+    return 'ms-word:ofe|u|' + u.origin + u.pathname;
+  }
+  window.addEventListener('click', function (ev) {
+    if (ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey || !wordOn()) return;
+    var a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+    if (!a || a.hasAttribute('download') || a.getAttribute('data-wordapp') === 'off') return;
+    var w = wordAppUrl(a.getAttribute('href'));
+    if (!w) return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    var l = document.createElement('a'); l.href = w; l.setAttribute('data-wordapp', 'off'); l.style.display = 'none';
+    document.body.appendChild(l); l.click(); setTimeout(function () { if (l.parentNode) l.parentNode.removeChild(l); }, 1500);
+    toast('Opening ' + decodeURIComponent(w.split('/').pop()) + ' in Word… (Ctrl-click opens it in the browser)');
+  }, true);
   function errBox(e, retry) {
     var msg = (e && e.message) || String(e);
     if (e && e.status === 403) msg = 'You don’t have access to this on the site. ' + msg;

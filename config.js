@@ -88,7 +88,8 @@ window.MDY_CONFIG = {
   gfxAdmins: ['bressler', 'revah'],
   /* Claude/Graphics/Guidelines.docx, the file the graphics task follows and the team edits, linked from the Graphics screen as on the
      site's Graphics page (and, through My work, the card on R' Shonek's desk, 17 Dec 2026) */
-  graphicsGuidelines: '/_layouts/15/Doc.aspx?sourcedoc=%7B5C00890D-D916-4CC0-B74F-A84D0A6A4A83%7D&action=default',
+  /* by its address, not Doc.aspx, so a click opens it in the Word app (17 Dec 2026); ?web=1 is the browser fallback on a phone */
+  graphicsGuidelines: '/Shared%20Documents/Claude/Graphics/Guidelines.docx?web=1',
   /* the site's Open Questions page (anyone on the team can vote and, since 17 Dec 2026, ask a new question there) */
   questionsPage: 'SitePages/Open-Questions.aspx',
   /* The site pages that open an amud's latest file and its version history */
