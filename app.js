@@ -44,6 +44,20 @@
     var wf = (rowWf ? hits.filter(function (w) { return w.workflow === rowWf; })[0] : null) || hits.filter(function (w) { return !w.workflow; })[0];
     return wf ? wf.stages : (S.stages || Object.keys(C.stageColors));
   }
+  /* Aleh Zayis Gemara masechtos (Berachos onward: Berachos, Shabbos) run as Berachos does, as on the site (isAzgM in the MDY Lookup bundle) */
+  function isAzg(m) { return (C.azgMasechtos || ['Berachos']).indexOf(String(m || '').trim()) > -1; }
+  /* who may move an Aleh Zayis Gemara amud forward into Proofread or Final (YB, 8 Dec 2026), the site's wxStageGuard: anyone else's
+     move is refused and the tracker left alone. A move back, or a move to any other stage, is never refused. */
+  function stageGuard(row, to) {
+    var who = C.stageOwners && C.stageOwners[to];
+    if (!who || !row || !isAzg(row.masechta)) return;
+    var L = stagesFor(row.masechta, row.workflow), from = L.indexOf(row.stage || 'Open'), t = L.indexOf(to);
+    if (from > -1 && t > -1 && t <= from) return;
+    var me = myTeam();
+    if (me && who.indexOf(me.key) > -1) return;
+    throw new Error(row.title + ' can only be moved to ' + to + ' by ' +
+      (to === 'Proofread' ? 'Mrs. Mayer, when she hands in her proofread' : 'the final editor') + ', so the tracker was left alone (it stays at ' + (row.stage || 'Open') + ')');
+  }
   /* stage chips as a pale tint with a dot (YB, 8 Nov 2026: the site's sleeker look) */
   function tint(hex, a) {
     var m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return 'rgba(138,143,152,' + a + ')';
@@ -346,7 +360,7 @@
     t.split(/\s*(?:[,;+&\/]|\band\b)\s*/i).forEach(function (x) { x = x.trim(); if (x && out.indexOf(x) < 0) out.push(x); });
     return out;
   }
-  function dlWf(w) { return w === 'Old' ? 'Old' : w === 'Berachos' ? 'Berachos' : 'New'; }
+  function dlWf(w, m) { return isAzg(m) || w === 'Berachos' ? 'Berachos' : w === 'Old' ? 'Old' : 'New'; }   /* Shabbos reads the Berachos column, as on the site */
   function dlRank(stage, w) {
     if (stage === 'Final' || stage === 'Closed') return 999;
     return DL_STAGES[dlWf(w)].indexOf(stage);
@@ -413,7 +427,7 @@
       var a = dlAmud(r.title);
       if (!a) return false;
       if (!spec.inc.some(function (t) { return dlHit(t, a, mas); }) || spec.exc.some(function (t) { return dlHit(t, a, mas); })) return false;
-      if (stage) { var w = dlWf(r.workflow); if (!stage[w]) return false; if (dlRank(r.stage, w) >= dlRank(stage[w], w)) return false; }
+      if (stage) { var w = dlWf(r.workflow, r.masechta); if (!stage[w]) return false; if (dlRank(r.stage, w) >= dlRank(stage[w], w)) return false; }
       return true;
     });
   }
@@ -479,7 +493,7 @@
       var isFinal = dlWant(d) === 'Final';
       dlRows(asFinal, rows).forEach(function (r) {
         if (FE_END[r.stage]) return;
-        var due = owed[r.id] && d.due ? d : null, ber = r.masechta === 'Berachos';
+        var due = owed[r.id] && d.due ? d : null, ber = isAzg(r.masechta);
         var E = ber ? A.bedit : A.edit, fe = ber ? FE_B_EDIT : FE_EDIT, fr = ber ? FE_B_REV : FE_REV, fp = ber ? FE_B_PROOF : FE_PROOF;
         if (fe[r.stage]) put(E.now, r, due);
         else if (fr[r.stage]) put(A.rev.now, r, isFinal ? due : null);
@@ -493,7 +507,7 @@
      (Berachos: Final Edited, AI Checked or AI Proofread) is on her desk once Claude's proofreading pass is in
      <masechta>/Proofreading/Claude; until then it, and amudim at Kramer, are coming later. */
   var PROOF_B = { 'Final Edited': 1, 'Mevaker Review': 1, 'AI Checked': 1, 'AI Proofread': 1 }; /* Mevaker Review (15 Nov 2026): the AI check and AI proofread start from the mevaker's file */
-  function proofStageWaiting(r) { return r.masechta === 'Berachos' ? !!PROOF_B[r.stage] : (r.stage === 'Edited 2' || r.stage === 'Kramer'); }
+  function proofStageWaiting(r) { return isAzg(r.masechta) ? !!PROOF_B[r.stage] : (r.stage === 'Edited 2' || r.stage === 'Kramer'); }
   function proofWaiting(rows) { return rows.some(proofStageWaiting); }
   var RE_DAF = /(?:^|[^0-9])(\d{1,3})([ab])(?=$|[^a-z]|part|ii?(?:[^a-z]|$))/i;
   function parseAmudName(name) { /* the same reading of a file name as the site's Amud History and My Desk */
@@ -550,7 +564,7 @@
       mine.forEach(function (r) {
         var a = dlAmud(r.title);
         if (!a || !spec.inc.some(function (t) { return dlHit(t, a, mas); }) || spec.exc.some(function (t) { return dlHit(t, a, mas); })) return;
-        var w = 1 / (parts[a.ord] || 1), wf = dlWf(r.workflow), have = dlRank(r.stage, wf);
+        var w = 1 / (parts[a.ord] || 1), wf = dlWf(r.workflow, r.masechta), have = dlRank(r.stage, wf);
         if (!tg[wf]) return;   /* this choice has no stage for the row's workflow: not part of the tally */
         res.total += w;
         if (have > -1 && have >= dlRank(tg[wf], wf)) res.done += w;
@@ -620,9 +634,18 @@
     if (i < 0 && C.retiredNext && list.indexOf(C.retiredNext[s]) > -1) return C.retiredNext[s];
     return i > -1 && i < list.length - 1 ? list[i + 1] : s;
   }
+  /* the stage Submit offers, as the site's My Desk hand-in (dkNextFor): the proofreader hands in to Proofread, never to Final
+     (YB, 6 Dec 2026), and a mevaker's hand-in at Mevaker Review leaves the row there, since Proofread is Mrs. Mayer's mark (8 Dec 2026) */
+  function submitStage(r) {
+    var n = nextStage(r.stage, r.masechta, r.workflow), t = myTeam(), k = t ? t.key : '';
+    if (k === 'mayer' && (n === 'Final' || r.stage === 'Proofread')) return 'Proofread';
+    if (k !== 'mayer' && r.stage === 'Mevaker Review' && n === 'Proofread') return 'Mevaker Review';
+    return n;
+  }
   /* A move forward starts the stage's clock (StageSince, as the site's Next button does). A move back leaves the clock
      alone: the next tracker load reads the row's history and sets it to when that stage really began (stageSync). */
   async function moveStage(row, stage) {
+    stageGuard(row, stage);
     var sid = await siteId(), list = stagesFor(row.masechta, row.workflow);
     var from = list.indexOf(row.stage), to = list.indexOf(stage), body = { Stage: stage };
     if (from < 0 || to > from) { body.StageSince = new Date().toISOString(); body.StageSeen = stage; }
@@ -721,7 +744,7 @@
     items.forEach(function (d) { if (String((d.f || {}).Target || '').trim() === 'Mevaker Review (mevakrim)') haveMR[String((d.f || {}).Owner || '').toLowerCase()] = 1; });
     items.slice().forEach(function (d) {
       var f = d.f || {}, ms = dlMasechtos(f.Masechta);
-      if (String(f.Target || '').trim() !== 'Mevukar (content editors)' || ms.length !== 1 || ms[0] !== 'Berachos' || haveMR[String(f.Owner || '').toLowerCase()]) return;
+      if (String(f.Target || '').trim() !== 'Mevukar (content editors)' || ms.length !== 1 || !isAzg(ms[0]) || haveMR[String(f.Owner || '').toLowerCase()]) return;
       var t = /content editing/i.test(d.title) ? d.title.replace(/content editing/i, 'mevaker review') : d.title + ' · mevaker review';
       items.push({ id: 'mr' + d.id, f: Object.assign({}, f, { Target: 'Mevaker Review (mevakrim)', Title: t }), title: t, due: null, days: null,
         lines: d.lines.filter(function (l) { return !l.stage; }), created: d.created, derived: true });
@@ -2841,7 +2864,7 @@
     if (feAny) {
       /* what is left on each amud (YB, 5 Nov 2026: "make sure the desk tells each final editor exactly what is left to be done") */
       var feLeft = function (it, kind, later) {
-        var r = it.r, ber = r.masechta === 'Berachos';
+        var r = it.r, ber = isAzg(r.masechta);
         if (!later) return kind === 'rev' ? 'For you: review Mrs. Mayer’s proofread, then put it in Final'
           : ber ? 'For you: your final edit, then Submit (it goes to Final Editing)' : 'For you: your edit, then Submit (it goes to your Edited 2 folder)';
         if (kind === 'rev' && ber && r.stage === 'Final Edited') return 'Waiting: with the mevaker (Mevaker Review)';
@@ -2893,6 +2916,7 @@
       '<a href="#/ask">' + ICON.ask + '<span class="grow">Ask Chaim Levy</span><span class="aside">AI assistant</span>' + ICON.chev + '</a>' +
       '<a href="#/deadlines">' + ICON.cal + '<span class="grow">All deadlines</span>' + ICON.chev + '</a>' +
       '<a href="#/files">' + ICON.folder + '<span class="grow">Files</span>' + ICON.chev + '</a>' +
+      (C.questionsPage ? '<a href="' + esc(C.siteUrl + '/' + C.questionsPage) + '" target="_blank" rel="noopener">' + ICON.ask + '<span class="grow">Open Questions</span><span class="aside">vote or ask</span>' + ICON.ext + '</a>' : '') +
       '<a href="' + esc(C.chatUrl) + '" target="_blank" rel="noopener">' + ICON.chat + '<span class="grow">Team chat</span>' + ICON.ext + '</a></div></div></div>';
     setView(h);
   }
@@ -3145,7 +3169,7 @@
     if (!s || (rowId && s.rowId !== rowId) || s.sent) {
       var mine = rows.filter(isMine);
       var row0 = rows.filter(function (r) { return r.id === rowId; })[0] || mine[0] || null;
-      s = S.submit = { rowId: row0 ? row0.id : null, showAll: !!(row0 && !isMine(row0)), stage: row0 ? nextStage(row0.stage, row0.masechta, row0.workflow) : '', file: null, name: '', nameTouched: false, role: 'Editors', roleTouched: false, person: null, note: '', sent: false, busy: false };
+      s = S.submit = { rowId: row0 ? row0.id : null, showAll: !!(row0 && !isMine(row0)), stage: row0 ? submitStage(row0) : '', file: null, name: '', nameTouched: false, role: 'Editors', roleTouched: false, person: null, note: '', sent: false, busy: false };
     }
     await renderSubmit();
   }
@@ -3230,6 +3254,11 @@
   async function doSend() {
     var s = S.submit, row = S.tracker.filter(function (r) { return r.id === s.rowId; })[0];
     if (!row || !s.file || !s.parentId) return;
+    /* refused before anything is uploaded, so nothing is half done (the site's stage owners, 8 Dec 2026) */
+    if (s.stage && s.stage !== row.stage) {
+      try { stageGuard(row, s.stage); }
+      catch (e) { await renderSubmit(); view().insertAdjacentHTML('afterbegin', errBox(new Error(e.message + '. Nothing was sent. Choose another stage, or Don’t change the tracker, and send again.'))); return; }
+    }
     s.busy = 'Uploading…'; await renderSubmit();
     try {
       var item = await uploadFile(s.parentId, s.name, s.file, function (p) { s.busy = 'Uploading… ' + Math.round(p * 100) + '%'; var b = $('[data-act="send"]'); if (b) b.textContent = s.busy; });
@@ -3492,7 +3521,7 @@
      rest (Details, the amudim still to do, the full pace line). By masechta: first-round editing, then content editing, then
      final editing (then proofreading and anything else), each in production order of masechta and then by its first amud. */
   var DL_KINDS = ['First-round editing', 'Content editing', 'Final editing', 'Proofreading', 'Other deadlines'];
-  var SHAS_ORDER = ['Temurah', 'Kerisos', 'Meilah', 'Kinnim', 'Tamid', 'Middos', 'Berachos'];   /* production order (YB, 6 Nov 2026), not Shas order */
+  var SHAS_ORDER = ['Temurah', 'Kerisos', 'Meilah', 'Kinnim', 'Tamid', 'Middos', 'Berachos', 'Shabbos'];   /* production order (YB, 6 Nov 2026), not Shas order */
   function dlKind(d) {
     var t = String((d.f || {}).Target || '').trim();
     if (/^Edited \(first-round/i.test(t)) return 0;
@@ -3639,7 +3668,10 @@
       return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || (a.name < b.name ? -1 : 1);
     });
     var sheets = items.filter(function (x) { return x.file && /\.(xlsx|docx)$/i.test(x.name) && x.name[0] !== '.'; });
-    var h = '<p class="note">' + esc(m) + ' pictures by stage. Each stage is a folder in ' + esc(gf.name) + '.</p><div class="card pad0 navlist">' +
+    /* the Graphics Guidelines, as at the top of the site's Graphics page (R' Shonek's word on how a graphic is made; the graphics task reads it every run) */
+    var h = (C.graphicsGuidelines ? '<div class="card pad0 navlist"><a href="' + esc(C.siteUrl + C.graphicsGuidelines) + '" target="_blank" rel="noopener">' + ICON.pen +
+      '<span class="grow">Graphics Guidelines<span class="aside" style="display:block;font-weight:400">Read before you request or review a picture</span></span>' + ICON.ext + '</a></div>' : '') +
+      '<p class="note">' + esc(m) + ' pictures by stage. Each stage is a folder in ' + esc(gf.name) + '.</p><div class="card pad0 navlist">' +
       folders.map(function (f) {
         return '<a href="#/graphics/' + encodeURIComponent(f.name) + '"><span class="grow">' + esc(f.name) + '</span><span class="aside">' + (f.folder.childCount || 0) + '</span>' + ICON.chev + '</a>';
       }).join('') + '</div>';
@@ -4063,7 +4095,7 @@
     if (el.id === 'sFile' && s) { s.file = el.files && el.files[0] || null; s.nameTouched = false; renderSubmit(); return; }
     var act = el.getAttribute && el.getAttribute('data-act');
     if (!s || !act) return;
-    if (act === 'samud') { s.rowId = el.value || null; var r = (S.tracker || []).filter(function (x) { return x.id === s.rowId; })[0]; s.stage = r ? nextStage(r.stage, r.masechta, r.workflow) : ''; s.nameTouched = false; s.roleTouched = false; s.person = null; renderSubmit(); }
+    if (act === 'samud') { s.rowId = el.value || null; var r = (S.tracker || []).filter(function (x) { return x.id === s.rowId; })[0]; s.stage = r ? submitStage(r) : ''; s.nameTouched = false; s.roleTouched = false; s.person = null; renderSubmit(); }
     else if (act === 'sall') { s.showAll = el.checked; renderSubmit(); }
     else if (act === 'sstage') { s.stage = el.value; if (!s.roleTouched) s.person = null; renderSubmit(); }
     else if (act === 'srole') { s.role = el.value; s.roleTouched = true; s.person = null; renderSubmit(); }
@@ -4085,6 +4117,7 @@
     var w = $('#drawer-wrap');
     $('#drawer-chat').href = C.chatUrl;
     $('#drawer-site').href = C.siteUrl;
+    if (C.questionsPage) $('#drawer-questions').href = C.siteUrl + '/' + C.questionsPage; else $('#drawer-questions').hidden = true;
     $('#drawer-who').textContent = (S.me && S.me.displayName) || '';
     var base = currentRoute().replace(/^\/?/, '').split('/');
     $$('.drawer-links a').forEach(function (a) {

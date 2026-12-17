@@ -11,8 +11,11 @@ window.MDY_CONFIG = {
     deadlines: '97d2c140-5a78-45d6-aa0f-12751b213469',
     feedbackTitle: 'Team Feedback'
   },
-  masechtos: ['Kerisos', 'Meilah', 'Tamid', 'Middos', 'Kinnim', 'Temurah', 'Berachos'],
-  prefixes: { Kerisos: 'KER', Meilah: 'MEI', Tamid: 'TAM', Middos: 'MID', Kinnim: 'KIN', Temurah: 'TEM', Berachos: 'BER' },
+  masechtos: ['Kerisos', 'Meilah', 'Tamid', 'Middos', 'Kinnim', 'Temurah', 'Berachos', 'Shabbos'],
+  prefixes: { Kerisos: 'KER', Meilah: 'MEI', Tamid: 'TAM', Middos: 'MID', Kinnim: 'KIN', Temurah: 'TEM', Berachos: 'BER', Shabbos: 'SHA' },
+  /* Aleh Zayis Gemara masechtos (Berachos onward) share the Berachos stages, desks and stage owners, as on the site
+     (AZG_MAS in the MDY Lookup bundle; Shabbos set up 10 Dec 2026, dormant: no tracker rows until it goes live) */
+  azgMasechtos: ['Berachos', 'Shabbos'],
   resourcesFolder: 'Resources',
   siteAssetsDrive: 'b!-uVDfUf5LEeRULpN1gypU3ud3ezGcDxOi7ykzS1m9EU_rOsoceDARo88MgL_5cmC',
   contactsPage: 'Contacts.aspx',
@@ -22,7 +25,8 @@ window.MDY_CONFIG = {
     { name: 'Kerisos', masechtos: ['Kerisos'], from: '' },
     { name: 'Meilah', masechtos: ['Meilah'], from: '2026-10-25' },
     { name: 'Kinnim \u2013 Tamid \u2013 Middos', sub: 'Kinnim \u00b7 Tamid \u00b7 Middos', masechtos: ['Kinnim', 'Tamid', 'Middos'], from: '2026-10-25' },
-    { name: 'Berachos', masechtos: ['Berachos'], from: '' }   /* Perek 4 first (go-live, YB) */
+    { name: 'Berachos', masechtos: ['Berachos'], from: '' },   /* Perek 4 first (go-live, YB) */
+    { name: 'Shabbos', sub: 'Volume One \u00b7 Perakim 1\u20138', masechtos: ['Shabbos'], from: '' }   /* 10 Dec 2026, as on the site: no rows until it goes live, so no tile */
   ],
   /* Masechtos that run on their own, shorter list of stages instead of every choice on the tracker's Stage column.
      The Meilah volume has eight (YB, 26 Oct 2026).
@@ -36,9 +40,14 @@ window.MDY_CONFIG = {
       stages: ['Open', 'Generated', 'Edited', 'Reviewed', 'Mevukar', 'Kramer', 'Edited 2', 'Proofread', 'Final'] },
     /* Berachos (YB, 3 Nov 2026): no Kramer; final editing (R' Waldman, R' Bressler), then the final check (AI Checked)
        and the AI proofread before the proofreader */
-    { name: 'Berachos', masechtos: ['Berachos'],
+    { name: 'Berachos', masechtos: ['Berachos', 'Shabbos'],
       stages: ['Open', 'Generated', 'Edited', 'Mevukar', 'Final Edited', 'Mevaker Review', 'Proofread', 'Final'] } /* Mevaker Review (YB, 15 Nov 2026): after the final editor, a mevaker reviews it in his own Final Editing folder (R' Goodman) */ /* AI Checked and AI Proofread removed (YB, 5 Nov 2026): the AI steps send emails and never move the tracker */
   ],
+  /* Who may move an Aleh Zayis Gemara amud forward INTO Proofread or Final (YB, 8 Dec 2026: "i cant have mistakes like this"),
+     the same table as the site's WX_STAGE_OWNERS: Proofread is Mrs. Mayer's mark (her hand-in), Final is the final editor's.
+     Anyone else's move into them is refused on the Tracker and in Submit, as on My Desk and the Workflow board. A move back is
+     never refused. Applies to the azgMasechtos. */
+  stageOwners: { 'Proofread': ['mayer', 'bressler', 'waldman'], 'Final': ['bressler', 'waldman'] },
   /* A row still on a stage that has been taken off its workflow moves on to this one with Next / Submit (28 Oct 2026). */
   retiredNext: { 'Written': 'Edited', 'Run': 'Edited', 'Post Kramer': 'Edited 2', 'Edited 3': 'Proofread', 'Review 2': 'Proofread', 'Mevukar 2': 'Proofread', 'Check': 'Final', 'Closed': 'Final' },
   /* Ask Claude: the team's relay to the Claude API. It holds the key and checks the person's Aleh Zayis sign-in. */
@@ -77,6 +86,11 @@ window.MDY_CONFIG = {
     'Ready for Review': { who: 'muller', acts: [{ label: 'Accept', to: 'Ready to Go', go: true }, { label: 'Send back', to: 'Rejected', why: true }] }
   },
   gfxAdmins: ['bressler', 'revah'],
+  /* Claude/Graphics/Guidelines.docx, the file the graphics task follows and the team edits, linked from the Graphics screen as on the
+     site's Graphics page (and, through My work, the card on R' Shonek's desk, 17 Dec 2026) */
+  graphicsGuidelines: '/_layouts/15/Doc.aspx?sourcedoc=%7B5C00890D-D916-4CC0-B74F-A84D0A6A4A83%7D&action=default',
+  /* the site's Open Questions page (anyone on the team can vote and, since 17 Dec 2026, ask a new question there) */
+  questionsPage: 'SitePages/Open-Questions.aspx',
   /* The site pages that open an amud's latest file and its version history */
   openAmudPage: 'SitePages/Open-Amud.aspx',
   historyPage: 'SitePages/History.aspx',
