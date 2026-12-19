@@ -46,8 +46,11 @@ window.MDY_CONFIG = {
   /* Who may move an Aleh Zayis Gemara amud forward INTO Proofread or Final (YB, 8 Dec 2026: "i cant have mistakes like this"),
      the same table as the site's WX_STAGE_OWNERS: Proofread is Mrs. Mayer's mark (her hand-in), Final is the final editor's.
      Anyone else's move into them is refused on the Tracker and in Submit, as on My Desk and the Workflow board. A move back is
-     never refused. Applies to the azgMasechtos. */
-  stageOwners: { 'Proofread': ['mayer', 'bressler', 'waldman'], 'Final': ['bressler', 'waldman'] },
+     never refused. Applies to the azgMasechtos.
+     Final Edited too (YB, 19 Dec 2026: "make sure this doesn't occur more"): on 18 Dec R' Ochs's My Desk moved 24a Mevukar ->
+     Final Edited, so it sat on R' Goodman's desk for Mevaker Review before anyone final-edited it. A forward move that jumps
+     over an owned stage (Mevukar straight to Mevaker Review) needs that stage's owner too. */
+  stageOwners: { 'Final Edited': ['bressler', 'waldman'], 'Proofread': ['mayer', 'bressler', 'waldman'], 'Final': ['bressler', 'waldman'] },
   /* A row still on a stage that has been taken off its workflow moves on to this one with Next / Submit (28 Oct 2026). */
   retiredNext: { 'Written': 'Edited', 'Run': 'Edited', 'Post Kramer': 'Edited 2', 'Edited 3': 'Proofread', 'Review 2': 'Proofread', 'Mevukar 2': 'Proofread', 'Check': 'Final', 'Closed': 'Final' },
   /* Ask Claude: the team's relay to the Claude API. It holds the key and checks the person's Aleh Zayis sign-in. */

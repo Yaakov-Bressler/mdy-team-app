@@ -46,17 +46,21 @@
   }
   /* Aleh Zayis Gemara masechtos (Berachos onward: Berachos, Shabbos) run as Berachos does, as on the site (isAzgM in the MDY Lookup bundle) */
   function isAzg(m) { return (C.azgMasechtos || ['Berachos']).indexOf(String(m || '').trim()) > -1; }
-  /* who may move an Aleh Zayis Gemara amud forward into Proofread or Final (YB, 8 Dec 2026), the site's wxStageGuard: anyone else's
-     move is refused and the tracker left alone. A move back, or a move to any other stage, is never refused. */
+  /* who may move an Aleh Zayis Gemara amud forward into Final Edited, Proofread or Final (YB, 8 and 19 Dec 2026), the site's
+     wxStageGuard: anyone else's move is refused and the tracker left alone. A forward move that jumps over an owned stage needs
+     that stage's owner too. A move back, or a move to any other stage, is never refused. */
   function stageGuard(row, to) {
-    var who = C.stageOwners && C.stageOwners[to];
-    if (!who || !row || !isAzg(row.masechta)) return;
+    var O = C.stageOwners;
+    if (!O || !row || !isAzg(row.masechta)) return;
     var L = stagesFor(row.masechta, row.workflow), from = L.indexOf(row.stage || 'Open'), t = L.indexOf(to);
     if (from > -1 && t > -1 && t <= from) return;
-    var me = myTeam();
-    if (me && who.indexOf(me.key) > -1) return;
-    throw new Error(row.title + ' can only be moved to ' + to + ' by ' +
-      (to === 'Proofread' ? 'Mrs. Mayer, when she hands in her proofread' : 'the final editor') + ', so the tracker was left alone (it stays at ' + (row.stage || 'Open') + ')');
+    var need = (from > -1 && t > -1 ? L.slice(from + 1, t + 1) : [to]).filter(function (s) { return O[s]; });
+    if (!need.length) return;
+    var me = myTeam(), k = me ? me.key : '';
+    var bad = need.filter(function (s) { return O[s].indexOf(k) < 0; })[0];
+    if (!bad) return;
+    throw new Error(row.title + ' can only be moved ' + (bad === to ? 'to ' : 'past ') + bad + ' by ' +
+      (bad === 'Proofread' ? 'Mrs. Mayer, when she hands in her proofread' : 'the final editor (R\u2019 Waldman or R\u2019 Bressler)') + ', so the tracker was left alone (it stays at ' + (row.stage || 'Open') + ')');
   }
   /* stage chips as a pale tint with a dot (YB, 8 Nov 2026: the site's sleeker look) */
   function tint(hex, a) {
@@ -673,6 +677,8 @@
     var n = nextStage(r.stage, r.masechta, r.workflow), t = myTeam(), k = t ? t.key : '';
     if (k === 'mayer' && (n === 'Final' || r.stage === 'Proofread')) return 'Proofread';
     if (k !== 'mayer' && r.stage === 'Mevaker Review' && n === 'Proofread') return 'Mevaker Review';
+    /* never offer a stage this person may not move into: the row stays where it is (YB, 19 Dec 2026) */
+    if (isAzg(r.masechta) && k && C.stageOwners && C.stageOwners[n] && C.stageOwners[n].indexOf(k) < 0) return r.stage;
     return n;
   }
   /* A move forward starts the stage's clock (StageSince, as the site's Next button does). A move back leaves the clock
