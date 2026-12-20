@@ -95,6 +95,21 @@ window.MDY_CONFIG = {
   graphicsGuidelines: '/Shared%20Documents/Claude/Graphics/Guidelines.docx?web=1',
   /* the site's Open Questions page (anyone on the team can vote and, since 17 Dec 2026, ask a new question there) */
   questionsPage: 'SitePages/Open-Questions.aspx',
+  /* The site's page modules that the app shows as its own screens (20 Dec 2026, YB: "make all new additions to the site
+     available on the app"): site-pages.js loads each live from the site, so they change with the site. sitePage = the
+     page on the site, whose links in the app (My work, the modules' own See also lines) stay in the app. Pace's anchor
+     is its page's placeholder text part, which the app supplies so the module can mount as it does on the site. */
+  siteModules: {
+    shtender: { label: 'Shtender', path: '/SiteAssets/MDYLookup/app/mdy-mesivta.js', global: 'MDYMesivta', sitePage: ['Shtender.aspx', 'Mesivta.aspx'] },
+    workshop: { label: 'English Workshop', path: '/SiteAssets/MDYLookup/app/mdy-workshop.js', global: 'MDYWorkshop', sitePage: ['English-Workshop.aspx'] },
+    pace: { label: 'My Pace', path: '/SiteAssets/MDYLookup/app/mdy-pace.js', global: 'MDYPace', sitePage: ['My-Pace.aspx'], anchor: 'e5a7c0d2-4b19-4f3e-9a61-7ace00000001' }
+  },
+  /* The Editing Workshop (live on the site 20 Dec 2026) edits a Word file in the page with Word for the web and guards its
+     Hebrew. It needs the site itself (Word in a frame, saves with the site's own sign-in), so the app opens it on the site
+     in a new tab: ?amud=Berachos%2017a for an amud. */
+  editshopPage: 'SitePages/Editing-Workshop.aspx',
+  /* The site's Home page: My work's What's new and tips are read from it, as the site's Home shows them */
+  homePage: 'Home.aspx',
   /* The site pages that open an amud's latest file and its version history */
   openAmudPage: 'SitePages/Open-Amud.aspx',
   historyPage: 'SitePages/History.aspx',

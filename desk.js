@@ -17,7 +17,7 @@
 var MDYDesk = (function () {
   'use strict';
 
-  var SITE = '', HOST = '', APPPATH = '', tokenFn = null;
+  var SITE = '', HOST = '', APPPATH = '', tokenFn = null, appLink = null;
   var bundle = null;          /* { build, cls } once loaded */
   var loadingP = null;
   var blobs = {};             /* site address -> Promise of an object URL */
@@ -29,6 +29,7 @@ var MDYDesk = (function () {
     HOST = SITE.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
     APPPATH = new URL('./', location.href).pathname;
     tokenFn = o.token;
+    if (o.appLink) appLink = o.appLink;
     wrapFetch();
   }
 
@@ -50,6 +51,15 @@ var MDYDesk = (function () {
       var abs = siteAbs(url);
       if (!isSite(abs)) return orig(input, init);
       init = Object.assign({}, init || {});
+      /* 20 Dec 2026: the site's page modules (English Workshop, My Pace) read files by their own address
+         ("/SiteAssets/.../x.json?v=", "/Shared Documents/..."). SharePoint answers a signed-in app only through /_api,
+         so a plain GET of a file goes there instead (the ?v= cache key is dropped: the fetch is not cached). */
+      var meth = String(init.method || (typeof input !== 'string' && input && input.method) || 'GET').toUpperCase();
+      var fp = abs.replace(/^https:\/\/[^\/]+/, '').replace(/[?#].*$/, '');
+      if (meth === 'GET' && !/^\/_(api|layouts|vti_bin)\//i.test(fp) && /\.[a-z0-9]{1,5}$/i.test(fp) && !/\.aspx$/i.test(fp)) {
+        abs = fileApi(fp);
+        if (typeof input !== 'string') input = abs;
+      }
       var h = new Headers(init.headers || (typeof input !== 'string' && input.headers) || {});
       h['delete']('X-RequestDigest');
       if (!h.has('Authorization')) h.set('Authorization', 'Bearer ' + (await tokenFn()));
@@ -166,6 +176,13 @@ var MDYDesk = (function () {
     }
     if (tag === 'A') {
       var h = n.getAttribute('href');
+      /* 20 Dec 2026: links to the site pages the app has as screens of its own (Shtender, English Workshop, My Pace)
+         stay in the app */
+      var inApp = h && appLink ? appLink(siteAbs(h)) : '';
+      if (inApp) {
+        if (h !== inApp) { n.setAttribute('href', inApp); n.removeAttribute('target'); n.removeAttribute('rel'); }
+        return;
+      }
       if (h && /^\/(?!\/)/.test(h) && h.indexOf(APPPATH) !== 0) {
         n.setAttribute('href', 'https://' + HOST + h);
         if (!n.getAttribute('target')) { n.setAttribute('target', '_blank'); n.setAttribute('rel', 'noopener'); }
@@ -236,5 +253,5 @@ var MDYDesk = (function () {
   }
   function build() { return bundle ? bundle.build : ''; }
 
-  return { setup: setup, mount: mount, leave: leave, load: load, build: build, _srcFile: srcFile };
+  return { setup: setup, mount: mount, leave: leave, load: load, build: build, getText: getText, watch: watch, fixTree: fixTree, _srcFile: srcFile };
 })();

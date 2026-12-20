@@ -104,6 +104,13 @@
     ask: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M12 7.5l1 2.1 2.2.9-2.2.9-1 2.1-1-2.1-2.2-.9 2.2-.9z"/></svg>',
     folder: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg>',
     ext: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+    /* the site's new pages (20 Dec 2026), the same line icons as the site's Home cards (mdy-home.js) */
+    shtender: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M8 20l2-7M16 20l-2-7"/><path d="M5 5l7 2 7-2v6l-7 2-7-2z"/><path d="M12 7v6"/></svg>',
+    aa: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18l4.5-12L12 18M4.7 14h5.6"/><path d="M14.5 12.5a3 3 0 0 1 5.5 1.6V18M20 15.3c-.9-.6-5.5-.9-5.5 1.3 0 2 3.8 1.9 5.5-.4"/></svg>',
+    pace: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.9 18a9 9 0 1 1 14.2 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.4"/></svg>',
+    edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 17l1-3 5.5-5.5a1.4 1.4 0 0 1 2 2L12 16z"/></svg>',
+    bulb: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg>',
+    news: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.5 6 .8-4.4 4.2 1.1 6L12 16.6 6.7 19.5l1.1-6L3.4 9.3l6-.8z"/></svg>',
     out: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l-4-4 4-4M6 12h10"/></svg>',
     file: '<svg viewBox="0 0 24 24" aria-hidden="true" style="width:22px;height:22px;fill:none;stroke:#1d3d6b;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5"/></svg>'
   };
@@ -744,6 +751,10 @@
   /* the amud's latest file and its history, on the site */
   function openAmudUrl(r) { return C.siteUrl + '/' + (C.openAmudPage || 'SitePages/Open-Amud.aspx') + '?amud=' + encodeURIComponent(r.title); }
   function historyUrl(r) { return C.siteUrl + '/' + (C.historyPage || 'SitePages/History.aspx') + '?amud=' + encodeURIComponent(r.title); }
+  /* 20 Dec 2026: the Shtender is an app screen; the Editing Workshop opens on the site (it needs the site's own Word) */
+  function isAzg(m) { return (C.azgMasechtos || []).indexOf(m) > -1; }
+  function shtenderRoute(title) { return '#/shtender' + (title ? '/' + encodeURIComponent(title) : ''); }
+  function editshopUrl(r) { return C.siteUrl + '/' + (C.editshopPage || 'SitePages/Editing-Workshop.aspx') + '?env=WebView' + (r ? '&amud=' + encodeURIComponent(r.title) : ''); }
 
   /* ---------- deadlines ---------- */
   async function loadDeadlines(force) {
@@ -2818,13 +2829,16 @@
     msalApp.acquireTokenRedirect({ scopes: SP_SCOPES, prompt: 'consent' });
   }
   var deskSetup = false, deskChecked = 0;
+  async function ensureDesk() {
+    await spToken();
+    if (!deskSetup) { MDYDesk.setup({ siteUrl: C.siteUrl, token: spToken, appLink: appLink }); deskSetup = true; }
+  }
   async function screenHome() {
     frame({ title: 'My work', tab: 'home', refresh: true, kicker: (S.me && S.me.displayName) || 'Aleh Zayis Gemara Team' });
     var why = null;
     if (window.MDYDesk && !S.deskOff) {
       try {
-        await spToken();
-        if (!deskSetup) { MDYDesk.setup({ siteUrl: C.siteUrl, token: spToken }); deskSetup = true; }
+        await ensureDesk();
         loading('Opening your desk…');
         var fresh = S.deskFresh || Date.now() - deskChecked > 5 * 60000;
         var host = document.createElement('div');
@@ -2834,9 +2848,11 @@
         S.deskFresh = false;
         if (currentRoute().replace(/^\/?/, '').split('/')[0] !== 'home' && currentRoute() !== '') return;
         setView('');
+        view().appendChild(homeHero());
         view().appendChild(host);
         await MDYDesk.mount(host);
         S.deskBuild = b.build;
+        homeNews();
         return;
       } catch (e) {
         why = e;
@@ -2845,6 +2861,231 @@
     }
     return screenHomeLegacy(why);
   }
+  /* ---------- The site's new pages in the app (YB, 20 Dec 2026: "make all new additions to the site available on the app") ----------
+     The Shtender, the English Workshop and My Pace are the site's own modules, loaded live from the site by site-pages.js
+     and mounted here (they need the same SharePoint sign-in as My work). Links to those pages, wherever they show in the
+     app (My work, the modules' See also lines, What's new), open these screens instead of a browser tab. */
+  function appLink(abs) {
+    if (!window.MDYSitePages || !abs || typeof abs !== 'string') return '';
+    var u; try { u = new URL(abs, C.siteUrl); } catch (e) { return ''; }
+    if (u.hostname.toLowerCase() !== String(C.siteHost || '').toLowerCase()) return '';
+    var m = /^\/sitepages\/([^\/?#]+\.aspx)$/i.exec(decodeURIComponent(u.pathname));
+    if (!m) return '';
+    var page = m[1].toLowerCase(), mods = C.siteModules || {}, key = '';
+    Object.keys(mods).forEach(function (k) { (mods[k].sitePage || []).forEach(function (p) { if (p.toLowerCase() === page) key = k; }); });
+    if (key === 'shtender') return shtenderRoute(u.searchParams.get('amud') || u.searchParams.get('a') || '');
+    if (key === 'workshop') { var h = u.hash.replace(/^#\/?/, ''); return '#/workshop' + (h ? '/' + h : ''); }
+    if (key === 'pace') return '#/pace';
+    return '';
+  }
+  var siteSetup = false;
+  async function screenSite(key, arg) {
+    var m = (C.siteModules || {})[key];
+    if (!m || !window.MDYSitePages || !window.MDYDesk) { location.hash = '#/home'; return; }
+    var sitePage = C.siteUrl + '/SitePages/' + m.sitePage[0] + '?env=WebView';
+    frame({ title: m.label, tab: key, back: '#/more', backLabel: 'More', kicker: m.label });
+    loading('Opening the ' + m.label + '…');
+    try { await ensureDesk(); }
+    catch (e) {
+      if (e && e.noConsent) {
+        setView('<div class="err">The ' + esc(m.label) + ' needs the app’s SharePoint sign-in, the same one as the full My Desk in My work, and it is not switched on for this account yet.</div>' +
+          '<p class="note"><a href="' + esc(sitePage) + '" target="_blank" rel="noopener">Open the ' + esc(m.label) + ' on the site</a></p>');
+        return;
+      }
+      throw e;
+    }
+    if (!siteSetup) { MDYSitePages.setup({ idToken: idToken }); siteSetup = true; }
+    var opt = {};
+    if (key === 'shtender' && arg) opt.amud = arg;
+    if (key === 'workshop' && arg) opt.hash = arg;
+    var mine = currentRoute();
+    try { await MDYSitePages.load(key); }
+    catch (e) { e.message = 'The ' + m.label + ' could not load from the site. ' + (e.message || ''); throw e; }
+    if (currentRoute() !== mine) return;          /* the person moved on while it loaded */
+    setView('');
+    await MDYSitePages.show(key, view(), opt);
+    if (key === 'shtender') fitSite();
+  }
+  /* the Shtender fills the space under the app's header (and above the phone's tab bar) */
+  function fitSite() {
+    var h = $('.sphost.sp-shtender');
+    if (!h || !document.contains(h)) return;
+    var top = Math.max(0, h.getBoundingClientRect().top), tabs = $('#tabs'), bottom = 0;
+    if (tabs && !tabs.hidden) { var tr = tabs.getBoundingClientRect(); if (tr.top > window.innerHeight / 2) bottom = window.innerHeight - tr.top; }
+    h.style.setProperty('--sp-h', Math.max(360, Math.round(window.innerHeight - top - bottom - 10)) + 'px');
+  }
+  window.addEventListener('resize', function () { clearTimeout(fitSite._t); fitSite._t = setTimeout(fitSite, 120); });
+
+  /* ---------- My work's top: the site Home's new look (20 Dec 2026, mdy-home.js on the site) ----------
+     A greeting, today's date with the Hebrew date and the day's note, the new pages as cards, and What's new and a tip of
+     the day read from the site's Home page, as the site's Home shows them (the weekly Home task keeps them current). */
+  var HE_ONES = ['', 'א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט'], HE_TENS = ['', 'י', 'כ', 'ל', 'מ', 'נ', 'ס', 'ע', 'פ', 'צ'],
+    HE_HUND = ['', 'ק', 'ר', 'ש', 'ת', 'תק', 'תר', 'תש', 'תת', 'תתק'];
+  function heNum(n) {
+    var s = HE_HUND[Math.floor(n / 100)]; n %= 100;
+    s += n === 15 ? 'טו' : n === 16 ? 'טז' : HE_TENS[Math.floor(n / 10)] + HE_ONES[n % 10];
+    return s.length > 1 ? s.slice(0, -1) + '״' + s.slice(-1) : s + '׳';
+  }
+  function hParts(d) {
+    var o = {};
+    try {
+      new Intl.DateTimeFormat('en-u-ca-hebrew', { timeZone: C.timeZone, day: 'numeric', month: 'long', year: 'numeric' }).formatToParts(d).forEach(function (p) { o[p.type] = p.value; });
+      new Intl.DateTimeFormat('he-u-ca-hebrew', { timeZone: C.timeZone, day: 'numeric', month: 'long', year: 'numeric' }).formatToParts(d).forEach(function (p) { if (p.type === 'month') o.heMonth = p.value.replace(/^ב/, ''); });
+    } catch (e) { return null; }
+    o.day = parseInt(o.day, 10); o.year = parseInt(o.year, 10);
+    return o.month && o.day ? o : null;
+  }
+  function heDate(d) { var p = hParts(d); return p ? heNum(p.day) + ' ' + p.heMonth + ' ' + heNum(p.year % 1000) : ''; }
+  /* the same day notes as the site's Home */
+  function dayNote(d) {
+    var p = hParts(d); if (!p) return '';
+    var m = p.month, n = p.day, wd = new Date(d.toLocaleString('en-US', { timeZone: C.timeZone })).getDay(), adar = /^Adar( II)?$/.test(m);
+    for (var k = 0; k < 9; k++) { var q = hParts(new Date(d.getTime() - k * 864e5)); if (q && q.month === 'Kislev' && q.day === 25) return k < 8 ? 'Chanukah, day ' + (k + 1) : ''; }
+    if (m === 'Tevet' && n === 10) return 'Asarah B’Teves, a fast day';
+    if (m === 'Shevat' && n === 15) return 'Tu BiShvat';
+    if (adar && (n === 13 && wd !== 6 || n === 11 && wd === 4)) return 'Ta’anis Esther';
+    if (adar && n === 14) return 'Purim';
+    if (adar && n === 15) return 'Shushan Purim';
+    if (m === 'Nisan' && n === 14) return 'Erev Pesach';
+    if (m === 'Nisan' && n >= 17 && n <= 20) return 'Chol Hamoed Pesach';
+    if (m === 'Iyar' && n === 18) return 'Lag BaOmer';
+    if (m === 'Tamuz' && (n === 17 && wd !== 6 || n === 18 && wd === 0)) return 'Shivah Asar B’Tammuz, a fast day';
+    if (m === 'Av' && (n === 9 && wd !== 6 || n === 10 && wd === 0)) return 'Tishah B’Av';
+    if (m === 'Tishri' && (n === 3 && wd !== 6 || n === 4 && wd === 0)) return 'Tzom Gedalyah';
+    if (m === 'Tishri' && n >= 17 && n <= 20) return 'Chol Hamoed Sukkos';
+    if (n === 30 || n === 1 && m !== 'Tishri') return 'Rosh Chodesh';
+    return '';
+  }
+  function greeting() {
+    var h = +new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hour12: false, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }).format(new Date());
+    return h < 4 ? 'Good evening' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  }
+  function heroName() {
+    var w = String((S.me && (S.me.givenName || S.me.displayName)) || '').trim().split(/\s+/);
+    if (/^(r'?|rav|rabbi|r’|mrs\.?)$/i.test(w[0] || '') && w[1]) return w[0] + ' ' + w[1];
+    return w[0] || '';
+  }
+  var HOME_CARDS = [
+    { h: '#/shtender', t: 'Shtender', s: 'The daf, the Mesivta and mefarshim', i: 'shtender', c: '#8b6348' },
+    { h: '#/workshop', t: 'English Workshop', s: 'Dictionaries, grammar, a passage check', i: 'aa', c: '#2b8fa3' },
+    { h: '#/pace', t: 'My Pace', s: 'Your deadlines and pace', i: 'pace', c: '#d9822b' },
+    { edit: true, t: 'Editing Workshop', s: 'Edit an amud, Hebrew kept safe', i: 'edit', c: '#2a5db0' },
+    { h: '#/deadlines', t: 'Deadlines', s: 'Who owes what, and when', i: 'cal', c: '#c9483b' },
+    { h: '#/graphics', t: 'Graphics', s: 'Charts and pictures', i: 'pic', c: '#b0447a' },
+    { h: '#/ask', t: 'Ask Chaim Levy', s: 'Style, process, edits', i: 'ask', c: '#a67c1f' }
+  ];
+  function homeHero() {
+    var now = new Date(), note = dayNote(now), name = heroName(), he = heDate(now);
+    var el = document.createElement('section');
+    el.className = 'hhero';
+    el.innerHTML = '<div class="hh-top"><div class="hh-text"><div class="hh-eye">Aleh Zayis Gemara</div>' +
+      '<h2>' + esc(greeting() + (name ? ', ' + name : '')) + '</h2>' +
+      '<p class="hh-date">' + esc(new Intl.DateTimeFormat('en-GB', { timeZone: C.timeZone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now)) +
+      (he ? '<span class="hh-dot">·</span><span class="hh-he" dir="rtl" lang="he">' + esc(he) + '</span>' : '') + '</p>' +
+      (note ? '<p class="hh-note">' + ICON.news + esc(note) + '</p>' : '') + '</div></div>' +
+      '<nav class="hh-cards" aria-label="Pages">' + HOME_CARDS.filter(function (c) { return !c.edit || C.editshopPage; }).map(function (c) {
+        var ext = !!c.edit, href = ext ? editshopUrl() : c.h;
+        return '<a href="' + esc(href) + '"' + (ext ? ' target="_blank" rel="noopener"' : '') + ' style="--tone:' + c.c + '">' +
+          '<span class="ic">' + ICON[c.i] + '</span><span class="tx"><b>' + esc(c.t) + (ext ? ICON.ext : '') + '</b><small>' + esc(c.s) + '</small></span></a>';
+      }).join('') + '</nav>' +
+      '<div class="hh-news" hidden></div>';
+    return el;
+  }
+  /* What's new and the tips, from the site's Home page (cached for half an hour) */
+  function homeEntries(html, re) {
+    var tpl = document.createElement('template'); tpl.innerHTML = html;
+    var hs = $$('h1, h2, h3, h4', tpl.content), head = hs.filter(function (h) { return re.test(h.textContent || ''); })[0];
+    if (!head) return [];
+    var out = [];
+    for (var n = head.nextElementSibling; n && !/^H[1-4]$/.test(n.tagName); n = n.nextElementSibling) {
+      (n.tagName === 'P' ? [n] : $$('p, li', n)).forEach(function (p) { if ((p.textContent || '').trim()) out.push(p); });
+    }
+    return out.map(homeEntry);
+  }
+  function homeEntry(p) {
+    var c = p.cloneNode(true), lead = '', links = [];
+    var st = c.querySelector('strong, b');
+    if (st && c.firstChild && (c.firstChild === st || !(c.firstChild.textContent || '').trim() && c.firstChild.nextSibling === st)) { lead = st.textContent.trim(); st.remove(); }
+    for (var n = c.lastChild; n;) {
+      var prev = n.previousSibling;
+      if (n.nodeType === 1 && n.tagName === 'A') { links.unshift({ h: n.getAttribute('href') || '', t: n.textContent.trim() }); n.remove(); }
+      else if (n.nodeType === 3 && /^[\s·•|,]*$/.test(n.textContent)) n.remove();
+      else if (n.nodeType === 3) { n.textContent = n.textContent.replace(/[\s·•|]+$/, ' '); break; }
+      else break;
+      n = prev;
+    }
+    $$('a', c).forEach(function (a) { var t = document.createTextNode(a.textContent); a.replaceWith(t); });
+    return { lead: lead, text: (c.textContent || '').replace(/\s+/g, ' ').trim(), links: links };
+  }
+  function homeHref(h) {
+    if (!h) return null;
+    var abs; try { abs = new URL(h, C.siteUrl + '/SitePages/Home.aspx').toString(); } catch (e) { return null; }
+    if (!/^https:/i.test(abs)) return null;
+    var inApp = appLink(abs);
+    return inApp ? { h: inApp, app: true } : { h: abs, app: false };
+  }
+  function homeLinks(ls) {
+    return ls.map(function (l) {
+      var x = homeHref(l.h); if (!x || !l.t) return '';
+      return '<a class="hh-pill" href="' + esc(x.h) + '"' + (x.app ? '' : ' target="_blank" rel="noopener"') + '>' + esc(l.t) + (x.app ? ICON.chev : ICON.ext) + '</a>';
+    }).join('');
+  }
+  async function loadHome() {
+    if (S.homeSite && Date.now() - S.homeSite.at < 30 * 60000) return S.homeSite;
+    var sid = await siteId();
+    if (!S.homePageId) {
+      var pages = await gAll('/sites/' + sid + '/pages/microsoft.graph.sitePage?$select=id,name');
+      var p = pages.filter(function (x) { return String(x.name).toLowerCase() === String(C.homePage || 'Home.aspx').toLowerCase(); })[0];
+      if (!p) throw new Error('no Home page');
+      S.homePageId = p.id;
+    }
+    var full = await g('/sites/' + sid + '/pages/' + S.homePageId + '/microsoft.graph.sitePage?$expand=canvasLayout');
+    var html = [], lay = full.canvasLayout || {};
+    (lay.horizontalSections || []).forEach(function (sec) { (sec.columns || []).forEach(function (col) { (col.webparts || []).forEach(function (wp) { if (wp.innerHtml) html.push(wp.innerHtml); }); }); });
+    if (lay.verticalSection) (lay.verticalSection.webparts || []).forEach(function (wp) { if (wp.innerHtml) html.push(wp.innerHtml); });
+    var news = [], tips = [];
+    html.forEach(function (h) { if (!news.length) news = homeEntries(h, /what.s new/i); if (!tips.length) tips = homeEntries(h, /tips/i); });
+    S.homeSite = { at: Date.now(), news: news, tips: tips };
+    return S.homeSite;
+  }
+  var MON3 = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+  function newsDate(lead) {
+    var m = /^(\d{1,2})\s+([A-Za-z]{3})[a-z]*\s*·\s*(.+?)\.?$/.exec(lead || '');
+    if (!m || MON3[m[2].toLowerCase()] == null) return { title: String(lead || '').replace(/\.$/, '') };
+    var now = new Date(), d = new Date(now.getFullYear(), MON3[m[2].toLowerCase()], +m[1]);
+    if (d - now > 2 * 864e5) d.setFullYear(d.getFullYear() - 1);
+    return { day: +m[1], mon: m[2], title: m[3], age: (now - d) / 864e5 };
+  }
+  async function homeNews() {
+    var box = $('.hhero .hh-news');
+    if (!box) return;
+    var home;
+    try { home = await loadHome(); } catch (e) { return; }      /* the desk is the screen: without the Home page, no news */
+    box = $('.hhero .hh-news');
+    if (!box || (!home.news.length && !home.tips.length)) return;
+    var li = function (e, i) {
+      var d = newsDate(e.lead);
+      return '<li' + (i >= 3 ? ' class="old" hidden' : '') + '><div class="dt">' + (d.day ? '<b>' + d.day + '</b><span>' + esc(d.mon) + '</span>' : ICON.news) + '</div>' +
+        '<div class="tx"><h4>' + esc(d.title || '') + (d.age != null && d.age < 7 ? '<em>New</em>' : '') + '</h4>' + (e.text ? '<p>' + esc(e.text) + '</p>' : '') +
+        (e.links.length ? '<div class="hh-pills">' + homeLinks(e.links) + '</div>' : '') + '</div></li>';
+    };
+    var tipAt = Math.floor(Date.now() / 864e5) % Math.max(1, home.tips.length);
+    var tipHtml = function (i) {
+      var t = home.tips[i]; if (!t) return '';
+      return '<b>' + esc((t.lead || '').replace(/\.$/, '')) + '.</b> ' + esc(t.text) + (t.links.length ? '<div class="hh-pills">' + homeLinks(t.links) + '</div>' : '');
+    };
+    box.innerHTML = (home.news.length ? '<details class="hh-wn"' + (window.matchMedia('(min-width: 900px)').matches ? ' open' : '') + '><summary>' + ICON.news + '<span class="grow">What’s new</span>' +
+        '<span class="aside">' + esc(newsDate(home.news[0].lead).title || '') + '</span></summary><ol class="hh-tl">' + home.news.map(li).join('') + '</ol>' +
+        (home.news.length > 3 ? '<button type="button" class="hh-more">All updates (' + (home.news.length - 3) + ' more)</button>' : '') + '</details>' : '') +
+      (home.tips.length ? '<div class="hh-tip">' + ICON.bulb + '<div class="grow"><div class="hh-tipt">' + tipHtml(tipAt) + '</div></div>' +
+        (home.tips.length > 1 ? '<button type="button" class="hh-next" aria-label="Next tip">' + ICON.chev + '</button>' : '') + '</div>' : '');
+    box.hidden = false;
+    var more = $('.hh-more', box);
+    if (more) more.addEventListener('click', function () { $$('.hh-tl li.old', box).forEach(function (x) { x.hidden = false; }); more.remove(); });
+    var nx = $('.hh-next', box);
+    if (nx) nx.addEventListener('click', function () { tipAt = (tipAt + 1) % home.tips.length; $('.hh-tipt', box).innerHTML = tipHtml(tipAt); });
+  }
+
   async function screenHomeLegacy(why) {
     frame({ title: 'My work', tab: 'home', refresh: true, kicker: 'Aleh Zayis Gemara Team' });
     loading();
@@ -3164,7 +3405,9 @@
     w.innerHTML = '<div class="sheet" role="dialog" aria-modal="true" aria-label="Move ' + esc(row.title) + '">' +
       '<h2>Move ' + esc(row.title) + '</h2><p class="note">Now at ' + esc(row.stage) + (daysIn(row) !== null ? ', ' + (daysIn(row) < 1 ? 'since today' : 'for ' + daysIn(row) + (daysIn(row) === 1 ? ' day' : ' days')) : '') + '. Pick its new stage.</p>' +
       '<div class="sheetlinks"><a class="btn ghost" href="' + esc(openAmudUrl(row)) + '" target="_blank" rel="noopener">' + ICON.ext + 'Open the latest file</a>' +
-      '<a class="btn ghost" href="' + esc(historyUrl(row)) + '" target="_blank" rel="noopener">' + ICON.ext + 'History</a></div>' +
+      '<a class="btn ghost" href="' + esc(historyUrl(row)) + '" target="_blank" rel="noopener">' + ICON.ext + 'History</a>' +
+      (isAzg(row.masechta) ? '<a class="btn ghost" href="' + esc(shtenderRoute(row.title)) + '">' + ICON.shtender + 'Shtender</a>' +
+        (C.editshopPage ? '<a class="btn ghost" href="' + esc(editshopUrl(row)) + '" target="_blank" rel="noopener">' + ICON.edit + 'Edit in the Editing Workshop</a>' : '') : '') + '</div>' +
       '<div class="opts">' + list.map(function (s) {
         var c = stageColor(s);
         return '<button data-act="pickstage" data-s="' + esc(s) + '" aria-current="' + (s === row.stage) + '" style="background:' + c + ';color:' + (LIGHT[c] ? '#1a1814' : '#fff') + '">' + esc(s) + '</button>';
@@ -3331,7 +3574,8 @@
     S.cFilter = S.cFilter || 'All';
     var sub = '<div class="chips scroll" role="group" aria-label="Look-up">' + GUIDE.map(function (x) {
       return '<button class="chipbtn" data-act="gmode" data-k="' + x.key + '" aria-pressed="' + (x.key === mode.key) + '">' + x.key + '</button>';
-    }).join('') + '<a class="chipbtn chip-ask" href="#/ask">' + ICON.ask + 'Ask Chaim Levy</a></div><label class="sr" for="gq">' + esc(mode.ph) + '</label>' +
+    }).join('') + '<a class="chipbtn chip-ask" href="#/ask">' + ICON.ask + 'Ask Chaim Levy</a>' +
+      '<a class="chipbtn chip-ask" href="#/workshop/look">' + ICON.aa + 'English Workshop</a></div><label class="sr" for="gq">' + esc(mode.ph) + '</label>' +
       '<input id="gq" type="search" dir="auto" placeholder="' + esc(mode.ph) + '" value="' + esc(S.guideQ) + '" autocomplete="off" style="margin-top:10px">' +
       (WIDE_KEYS[mode.key] ? '<div class="wopt"><button class="chipbtn" data-act="gexact" aria-pressed="' + exactPref() + '">Exact only</button><span class="wsub">' + (exactPref() ? 'Only the wording as typed.' : WIDE_SUB) + '</span></div>' : '') +
       '<div id="gfilter"></div>';
@@ -3543,6 +3787,10 @@
       '<nav class="card pad0 navlist" aria-label="More pages">' +
       '<a href="#/ask">' + ICON.ask + '<span class="grow">Ask Chaim Levy</span><span class="aside">AI assistant</span>' + ICON.chev + '</a>' +
       '<a href="#/deadlines">' + ICON.cal + '<span class="grow">Deadlines</span>' + ICON.chev + '</a>' +
+      '<a href="#/pace">' + ICON.pace + '<span class="grow">My Pace</span><span class="aside">your deadlines and pace</span>' + ICON.chev + '</a>' +
+      '<a href="#/shtender">' + ICON.shtender + '<span class="grow">Shtender</span><span class="aside">daf, Mesivta, sources</span>' + ICON.chev + '</a>' +
+      '<a href="#/workshop">' + ICON.aa + '<span class="grow">English Workshop</span><span class="aside">dictionaries, grammar</span>' + ICON.chev + '</a>' +
+      (C.editshopPage ? '<a href="' + esc(editshopUrl()) + '" target="_blank" rel="noopener">' + ICON.edit + '<span class="grow">Editing Workshop</span><span class="aside">on the site</span>' + ICON.ext + '</a>' : '') +
       '<a href="#/recent">' + ICON.up + '<span class="grow">Recent uploads</span><span class="aside">newest 15</span>' + ICON.chev + '</a>' +
       '<a href="#/graphics">' + ICON.pic + '<span class="grow">Graphics</span>' + ICON.chev + '</a>' +
       '<a href="#/files">' + ICON.folder + '<span class="grow">Files</span><span class="aside">the team library</span>' + ICON.chev + '</a>' +
@@ -3640,7 +3888,8 @@
     var sub = '<div class="chips dlbar"><span class="chips" role="group" aria-label="Show">' +
       chip('dfilter', 'All', 'All', S.deadlineFilter === 'All') + chip('dfilter', 'Mine', 'Mine', S.deadlineFilter === 'Mine') +
       '</span><span class="chips" role="group" aria-label="Order">' +
-      chip('dsort', 'Date', 'By date', S.dlSort === 'Date') + chip('dsort', 'Masechta', 'By masechta', S.dlSort === 'Masechta') + '</span></div>';
+      chip('dsort', 'Date', 'By date', S.dlSort === 'Date') + chip('dsort', 'Masechta', 'By masechta', S.dlSort === 'Masechta') + '</span>' +
+      '<a class="chipbtn chip-ask" href="#/pace">' + ICON.pace + 'My Pace</a></div>';
     frame({ title: 'Deadlines', tab: 'more', back: '#/more', backLabel: 'More', refresh: true, sub: sub });
     loading();
     var got = await Promise.all([loadDeadlines(), loadTracker().catch(function () { return null; })]);
@@ -4040,6 +4289,7 @@
       else if (name === 'files') { if (!arg) S.fileQ = ''; await screenFiles(r.slice(1).map(decodeURIComponent).join('/')); }
       else if (name === 'contacts') await screenContacts();
       else if (name === 'ask') screenAsk();
+      else if (name === 'shtender' || name === 'workshop' || name === 'pace') await screenSite(name, r.slice(1).map(decodeURIComponent).join('/'));
       else { location.hash = '#/home'; return; }
     } catch (e) {
       if (id === routing) fail(e, route);
@@ -4048,14 +4298,14 @@
   }
   async function refresh() {
     S.deskFresh = true;
-    S.tracker = null; S.deadlines = null; S.edits = null; S.rootKids = null; S.folders = {}; S.cidx = null; S.corp = {}; S.hdr = {}; S.feedback = null; S.rulesIx = null;
+    S.tracker = null; S.deadlines = null; S.edits = null; S.rootKids = null; S.folders = {}; S.cidx = null; S.corp = {}; S.hdr = {}; S.feedback = null; S.rulesIx = null; S.homeSite = null;
     await route();
     toast('Up to date');
   }
 
   /* ---------- events ---------- */
   /* the site's desk (desk.js) runs its own buttons: the app's handlers stay out of it */
-  function inDesk(t) { return !!(t && t.closest && t.closest('.dkhost, .mdyL')); }
+  function inDesk(t) { return !!(t && t.closest && t.closest('.dkhost, .mdyL, .sphost')); }
   document.addEventListener('click', async function (ev) {
     if (inDesk(ev.target)) return;
     var el = ev.target.closest('[data-act]');
@@ -4157,6 +4407,7 @@
     $('#drawer-chat').href = C.chatUrl;
     $('#drawer-site').href = C.siteUrl;
     if (C.questionsPage) $('#drawer-questions').href = C.siteUrl + '/' + C.questionsPage; else $('#drawer-questions').hidden = true;
+    if (C.editshopPage) $('#drawer-editshop').href = editshopUrl(); else $('#drawer-editshop').hidden = true;
     $('#drawer-who').textContent = (S.me && S.me.displayName) || '';
     var base = currentRoute().replace(/^\/?/, '').split('/');
     $$('.drawer-links a').forEach(function (a) {
