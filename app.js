@@ -680,8 +680,25 @@
   }
   /* the stage Submit offers, as the site's My Desk hand-in (dkNextFor): the proofreader hands in to Proofread, never to Final
      (YB, 6 Dec 2026), and a mevaker's hand-in at Mevaker Review leaves the row there, since Proofread is Mrs. Mayer's mark (8 Dec 2026) */
+  /* Training amudim (YB, 20 Dec 2026), as the site's My Desk (DK_TRAIN_RE): a first-round deadline whose Details has a line
+     "Training amudim: R' Ochs" sends each amud the trainee hands in (Edited) to that reviewer for a second style edit. His hand-in
+     goes to Editors > his folder and leaves the tracker at Edited; the content editor then works from his file. */
+  var TRAIN_RE = /training amudim\s*[:\-\u2013\u2014]\s*([^\n.;,(]+)/i;
+  function trainReviewer(r) {
+    if (!r || !S.deadlines || !S.tracker) return '';
+    for (var i = 0; i < S.deadlines.length; i++) {
+      var d = S.deadlines[i], f = d.f || {};
+      if (d.derived || String(f.Target || '').trim() !== 'Edited (first-round editing)') continue;
+      var m = TRAIN_RE.exec(String(f.Details || '').replace(/<[^>]*>/g, ' ')), p = m ? teamBy('', m[1]) : null;
+      if (!p) continue;
+      var c = { f: Object.assign({}, f, { Target: 'Mevukar (content editors)' }), title: d.title, lines: d.lines || [] };
+      if (dlRows(c, S.tracker).some(function (x) { return x.id === r.id; })) return p.key;
+    }
+    return '';
+  }
   function submitStage(r) {
     var n = nextStage(r.stage, r.masechta, r.workflow), t = myTeam(), k = t ? t.key : '';
+    if (k && r.stage === 'Edited' && isAzg(r.masechta) && trainReviewer(r) === k) return r.stage;
     if (k === 'mayer' && (n === 'Final' || r.stage === 'Proofread')) return 'Proofread';
     if (k !== 'mayer' && r.stage === 'Mevaker Review' && n === 'Proofread') return 'Mevaker Review';
     /* never offer a stage this person may not move into: the row stays where it is (YB, 19 Dec 2026) */
