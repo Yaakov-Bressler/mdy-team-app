@@ -2876,8 +2876,11 @@
     if (key === 'shtender') return shtenderRoute(u.searchParams.get('amud') || u.searchParams.get('a') || '');
     if (key === 'workshop') { var h = u.hash.replace(/^#\/?/, ''); return '#/workshop' + (h ? '/' + h : ''); }
     if (key === 'pace') return '#/pace';
-    return '';
+    /* the site pages the app has its own screen for */
+    return SITE_TO_APP[page] || '';
   }
+  var SITE_TO_APP = { 'my-desk.aspx': '#/home', 'workflow.aspx': '#/tracker', 'deadlines.aspx': '#/deadlines', 'ask-chaim-levy.aspx': '#/ask',
+    'graphics.aspx': '#/graphics', 'recent-uploads.aspx': '#/recent', 'files.aspx': '#/files', 'contacts.aspx': '#/contacts', 'feedback.aspx': '#/feedback' };
   var siteSetup = false;
   async function screenSite(key, arg) {
     var m = (C.siteModules || {})[key];
@@ -2917,15 +2920,8 @@
   window.addEventListener('resize', function () { clearTimeout(fitSite._t); fitSite._t = setTimeout(fitSite, 120); });
 
   /* ---------- My work's top: the site Home's new look (20 Dec 2026, mdy-home.js on the site) ----------
-     A greeting, today's date with the Hebrew date and the day's note, the new pages as cards, and What's new and a tip of
-     the day read from the site's Home page, as the site's Home shows them (the weekly Home task keeps them current). */
-  var HE_ONES = ['', 'א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט'], HE_TENS = ['', 'י', 'כ', 'ל', 'מ', 'נ', 'ס', 'ע', 'פ', 'צ'],
-    HE_HUND = ['', 'ק', 'ר', 'ש', 'ת', 'תק', 'תר', 'תש', 'תת', 'תתק'];
-  function heNum(n) {
-    var s = HE_HUND[Math.floor(n / 100)]; n %= 100;
-    s += n === 15 ? 'טו' : n === 16 ? 'טז' : HE_TENS[Math.floor(n / 10)] + HE_ONES[n % 10];
-    return s.length > 1 ? s.slice(0, -1) + '״' + s.slice(-1) : s + '׳';
-  }
+     The day's note (fast days, Rosh Chodesh, Chanukah), the new pages as cards, and What's new and a tip of the day read
+     from the site's Home page, as the site's Home shows them (the weekly Home task keeps them current). */
   function hParts(d) {
     var o = {};
     try {
@@ -2935,7 +2931,6 @@
     o.day = parseInt(o.day, 10); o.year = parseInt(o.year, 10);
     return o.month && o.day ? o : null;
   }
-  function heDate(d) { var p = hParts(d); return p ? heNum(p.day) + ' ' + p.heMonth + ' ' + heNum(p.year % 1000) : ''; }
   /* the same day notes as the site's Home */
   function dayNote(d) {
     var p = hParts(d); if (!p) return '';
@@ -2956,15 +2951,6 @@
     if (n === 30 || n === 1 && m !== 'Tishri') return 'Rosh Chodesh';
     return '';
   }
-  function greeting() {
-    var h = +new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hour12: false, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }).format(new Date());
-    return h < 4 ? 'Good evening' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-  }
-  function heroName() {
-    var w = String((S.me && (S.me.givenName || S.me.displayName)) || '').trim().split(/\s+/);
-    if (/^(r'?|rav|rabbi|r’|mrs\.?)$/i.test(w[0] || '') && w[1]) return w[0] + ' ' + w[1];
-    return w[0] || '';
-  }
   var HOME_CARDS = [
     { h: '#/shtender', t: 'Shtender', s: 'The daf, the Mesivta and mefarshim', i: 'shtender', c: '#8b6348' },
     { h: '#/workshop', t: 'English Workshop', s: 'Dictionaries, grammar, a passage check', i: 'aa', c: '#2b8fa3' },
@@ -2974,15 +2960,14 @@
     { h: '#/graphics', t: 'Graphics', s: 'Charts and pictures', i: 'pic', c: '#b0447a' },
     { h: '#/ask', t: 'Ask Chaim Levy', s: 'Style, process, edits', i: 'ask', c: '#a67c1f' }
   ];
+  /* My Desk (the site's, mounted below) already greets the person with the date and the Hebrew date, so the top here
+     carries what the site's new Home adds: the day's note, the new pages as cards, What's new and a tip of the day */
   function homeHero() {
-    var now = new Date(), note = dayNote(now), name = heroName(), he = heDate(now);
+    var note = dayNote(new Date());
     var el = document.createElement('section');
     el.className = 'hhero';
-    el.innerHTML = '<div class="hh-top"><div class="hh-text"><div class="hh-eye">Aleh Zayis Gemara</div>' +
-      '<h2>' + esc(greeting() + (name ? ', ' + name : '')) + '</h2>' +
-      '<p class="hh-date">' + esc(new Intl.DateTimeFormat('en-GB', { timeZone: C.timeZone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now)) +
-      (he ? '<span class="hh-dot">·</span><span class="hh-he" dir="rtl" lang="he">' + esc(he) + '</span>' : '') + '</p>' +
-      (note ? '<p class="hh-note">' + ICON.news + esc(note) + '</p>' : '') + '</div></div>' +
+    el.innerHTML = '<div class="hh-top"><div class="hh-eye">Aleh Zayis Gemara · the site’s pages</div>' +
+      (note ? '<span class="hh-note">' + ICON.news + esc(note) + '</span>' : '') + '</div>' +
       '<nav class="hh-cards" aria-label="Pages">' + HOME_CARDS.filter(function (c) { return !c.edit || C.editshopPage; }).map(function (c) {
         var ext = !!c.edit, href = ext ? editshopUrl() : c.h;
         return '<a href="' + esc(href) + '"' + (ext ? ' target="_blank" rel="noopener"' : '') + ' style="--tone:' + c.c + '">' +
@@ -3074,7 +3059,7 @@
       var t = home.tips[i]; if (!t) return '';
       return '<b>' + esc((t.lead || '').replace(/\.$/, '')) + '.</b> ' + esc(t.text) + (t.links.length ? '<div class="hh-pills">' + homeLinks(t.links) + '</div>' : '');
     };
-    box.innerHTML = (home.news.length ? '<details class="hh-wn"' + (window.matchMedia('(min-width: 900px)').matches ? ' open' : '') + '><summary>' + ICON.news + '<span class="grow">What’s new</span>' +
+    box.innerHTML = (home.news.length ? '<details class="hh-wn"><summary>' + ICON.news + '<span class="grow">What’s new</span>' +
         '<span class="aside">' + esc(newsDate(home.news[0].lead).title || '') + '</span></summary><ol class="hh-tl">' + home.news.map(li).join('') + '</ol>' +
         (home.news.length > 3 ? '<button type="button" class="hh-more">All updates (' + (home.news.length - 3) + ' more)</button>' : '') + '</details>' : '') +
       (home.tips.length ? '<div class="hh-tip">' + ICON.bulb + '<div class="grow"><div class="hh-tipt">' + tipHtml(tipAt) + '</div></div>' +

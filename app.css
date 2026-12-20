@@ -527,27 +527,24 @@ a.card.ru:hover .ru-name { text-decoration: underline; }
 }
 
 /* ---------- My work's top: the site Home's new look (mdy-home.js), in the app ---------- */
-.hhero { position: relative; overflow: hidden; border-radius: 14px; padding: 18px 18px 14px; color: #fff;
+.hhero { position: relative; overflow: hidden; border-radius: 14px; padding: 14px 14px 12px; color: #fff;
   background: radial-gradient(120% 140% at 0% 0%, #1d3d6b 0%, var(--navy) 55%, #081629 100%); box-shadow: 0 6px 22px rgba(11, 31, 58, .18); }
 .hhero::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: linear-gradient(90deg, transparent, var(--gold), transparent); }
+.hh-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
 .hh-eye { font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); }
-.hhero h2 { margin: 4px 0 2px; font-family: var(--serif); font-size: 26px; line-height: 1.15; font-weight: 700; color: #fff; }
-.hh-date { margin: 2px 0 0; color: var(--on-navy-muted); font-size: 14px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
-.hh-he { font-family: var(--serif); color: var(--gold); font-size: 17px; }
-.hh-dot { opacity: .6; }
-.hh-note { display: inline-flex; align-items: center; gap: 6px; margin: 8px 0 0; padding: 3px 10px; border-radius: 999px; border: 1px solid rgba(214, 168, 70, .45); background: rgba(214, 168, 70, .12); color: #f3dca6; font-size: 13px; font-weight: 600; }
+.hh-note { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 3px 10px; border-radius: 999px; border: 1px solid rgba(214, 168, 70, .45); background: rgba(214, 168, 70, .12); color: #f3dca6; font-size: 13px; font-weight: 600; }
 .hh-note svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; }
-.hh-cards { display: flex; gap: 8px; margin-top: 14px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.hh-cards { display: flex; gap: 8px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
 .hh-cards::-webkit-scrollbar { display: none; }
 .hh-cards a { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; min-width: 180px; padding: 9px 12px; border-radius: 10px; text-decoration: none; color: #fff;
   background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .13); transition: background .15s; }
 .hh-cards a:hover { background: rgba(255, 255, 255, .13); }
 .hh-cards .ic { flex: none; width: 34px; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center; background: var(--tone); }
 .hh-cards .ic svg { width: 19px; height: 19px; fill: none; stroke: #fff; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-.hh-cards .tx { display: flex; flex-direction: column; min-width: 0; }
+.hh-cards .tx { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
 .hh-cards b { font-size: 14px; display: inline-flex; align-items: center; gap: 4px; }
 .hh-cards b svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; opacity: .7; }
-.hh-cards small { font-size: 12px; color: var(--on-navy-muted); white-space: nowrap; }
+.hh-cards small { font-size: 12px; color: var(--on-navy-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hh-news { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
 .hh-wn { background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .12); border-radius: 10px; }
 .hh-wn summary { display: flex; align-items: center; gap: 8px; padding: 9px 12px; cursor: pointer; list-style: none; font-weight: 700; }
@@ -577,8 +574,8 @@ a.card.ru:hover .ru-name { text-decoration: underline; }
 .hh-next svg { width: 16px; height: 16px; fill: none; stroke: var(--gold-text); stroke-width: 2.2; }
 .view[data-screen="home"] > .hhero { margin-bottom: 2px; }
 @media (min-width: 900px) {
-  .hhero { padding: 22px 24px 16px; }
-  .hhero h2 { font-size: 32px; }
-  .hh-cards { flex-wrap: wrap; overflow: visible; }
-  .hh-cards a { flex: 1 1 200px; }
+  .hhero { padding: 16px 20px 14px; }
+  .hh-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); overflow: visible; }
+  .hh-cards a { min-width: 0; }
+  .hh-cards b { white-space: nowrap; }
 }
