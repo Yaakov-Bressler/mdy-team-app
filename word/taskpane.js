@@ -12,13 +12,13 @@
      Ask Claude    the team's Claude relay, as in the workshop
      Chaim Levy    suggested edits to the paragraph, aimed at the words picked; Apply writes one into the document as a
                    tracked change (Track Changes is switched on for the edit and put back as it was). Hebrew is never changed.
-     ⋯             Note, Feedback, Ask Chaim Levy (chat), Shtender, the Editing Workshop page
+     ⋯             Note, Feedback, Ask Chaim Levy (the site's chat, in the pane), Shtender, the Editing Workshop page
    Sign-in: the Team App's Entra app (MDY Team App), the person's own Aleh Zayis account: Office's nested app sign-in where
    Word offers it, otherwise a sign-in window (auth.html). SharePoint is read as the person, as the Team App does.
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.4.8';
+  var VERSION = '1.5.0';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -36,7 +36,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function store() { try { return JSON.parse(localStorage.getItem(LS) || '{}'); } catch (e) { return {}; } }
   function save(k, v) { try { var s = store(); s[k] = v; localStorage.setItem(LS, JSON.stringify(s)); } catch (e) { } }
-  var PREF_DEF = { follow: true, clComment: false, copyOpen: true, copyOffer: true, nikkudWarn: true, pins: [], tab: 'sel', recent: [], outOnTop: true };
+  var PREF_DEF = { wordAuto: true, follow: true, clComment: false, copyOpen: true, copyOffer: true, nikkudWarn: true, pins: [], tab: 'sel', recent: [], outOnTop: true };
   function pref(k) { var p = store().prefs || {}; return k in p ? p[k] : PREF_DEF[k]; }
   function setPref(k, v) { var p = store().prefs || {}; p[k] = v; save('prefs', p); }
   function shortT(t, n) { t = String(t || ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
@@ -463,6 +463,8 @@
     S.pick = t; S.para = s.para; S.at = Date.now(); S.rich = s.rich || null; S.pickMd = S.rich ? marked(S.rich, t) : t;
     drawPicked(); drawActs();
     if (force !== true && pref('follow') && S.tool && FOLLOW[S.tool]) FOLLOW[S.tool]();
+    /* one to three Hebrew words: their card opens by itself, unless a tool that follows the selection is open */
+    else if (force !== true && pref('wordAuto') && isHeb(t) && words(t) <= 3 && !(S.tool && FOLLOW[S.tool])) open('word');
   }
   function drawPicked() {
     if (!S.pick) {
@@ -480,7 +482,7 @@
   function lookKind() { if (!S.pick) return ['look', 'Look up', 'Dictionaries and the house lists for an English word (English Workshop)']; if (isHeb(S.pick)) return ['rend', 'How we rendered it', 'How the delivered amudim translated these Hebrew words (Guide)']; return words(S.pick) <= 3 ? ['look', 'Look up', 'Dictionaries and the house lists for an English word (English Workshop)'] : ['check', 'Check passage', 'The English Workshop’s check of this passage: house style, word choice, grammar']; }
   var TOOLS = {}, FOLLOW = {};
   function open(k, arg) {
-    noteRecent(k); S.tool = k; S.grid = false; var tb = tabOf(k); if (tb && !(S.tab === 'pin' && (pref('pins') || []).indexOf(k) > -1)) S.tab = tb; drawActs();
+    noteRecent(k); S.tool = k; S.grid = false; var tb = tabOf(k); if (tb && !(S.tab === 'pin' && (pref('pins') || []).indexOf(k) > -1) && !(S.tab === 'sel' && selIds().indexOf(k) > -1)) S.tab = tb; drawActs();
     parkAll(k === 'look' || k === 'check' || k === 'ws' ? 'ws' : k);
     panel.innerHTML = '';
     TOOLS[k](arg);
@@ -839,7 +841,7 @@
   var EN_BRIEF = 'You are helping an Aleh Zayis Gemara editor with the ENGLISH of an interlinear Gemara elucidation (Hebrew/Aramaic phrase — English). Help only with the writing: clarity, flow, word choice, grammar, punctuation and style by the house rules. Never change the Hebrew or Aramaic, and never change what the Gemara means. Prefer plain, natural words to fancy ones. Italics are marked *like this*; keep them, and mark italics in what you suggest. When you suggest new wording, put it first, on its own after a line "Rewrite:" (the whole passage I gave, rewritten), then a short reason or two; give two or three options when it is a matter of taste. If I ask what the Gemara means or about a halachah, say in one line that this is for help with the English, and that Sources, the Shtender or Ask Chaim Levy answer that.';
   TOOLS.ai = function () {
     var b = card('Ask Claude · help with the English', '<button class="x lnk" type="button" data-k="new">New chat</button>');
-    b.innerHTML = '<p class="enonly">For the <b>English</b> only: wording, style, clearer sentences, grammar, punctuation. For what the Gemara means: Sources, the Shtender or Ask Chaim Levy ↗.</p>' +
+    b.innerHTML = '<p class="enonly">For the <b>English</b> only: wording, style, clearer sentences, grammar, punctuation. For what the Gemara means: Sources, the Shtender or Ask Chaim Levy.</p>' +
       '<div class="enq">' + EN_ASKS.map(function (q) { return '<button type="button" class="chip" data-q="' + q[0] + '">' + esc(q[1]) + '</button>'; }).join('') + '</div>' +
       '<div class="chat"></div><textarea rows="4" placeholder="Ask about the English of the words you picked: a sentence, a word, a passage… (Ctrl+Enter sends)"></textarea>' +
       '<div class="row"><button class="btn pri" type="button" data-k="send">Ask</button><button class="btn" type="button" data-k="para">Add the paragraph</button><button class="btn" type="button" data-k="edit">Suggest edits to it</button></div>' +
@@ -1360,6 +1362,56 @@
     txC[ref]['catch'](function () { delete txC[ref]; });
     return txC[ref];
   }
+
+  /* ---------- the mefarshim on a pasuk (YB 21 Dec: "why doesnt the pasuk source in the add-in offer mefarshim on the pasuk").
+     Sefaria links the daf to the pasuk, and the pasuk to its mefarshim, so the daf's own links never had them: a second
+     lookup, on the pasuk itself. Targum and the classic mefarshim first, in the order of a Mikraos Gedolos; each one's
+     words on the pasuk open in place. ---------- */
+  var PMEF = ['Onkelos', 'Targum Jonathan', 'Targum', 'Rashi', 'Rashbam', 'Ibn Ezra', 'Ramban', 'Radak', 'Sforno', 'Ralbag', 'Rabbeinu Bahya', 'Chizkuni', 'Daat Zkenim', 'Baal HaTurim', 'Abarbanel', 'Or HaChaim', 'Kli Yakar', 'Metzudat David', 'Metzudat Zion', 'Malbim', 'Haamek Davar', 'Torah Temimah', 'Siftei Chakhamim'];
+  var pmC = {};
+  function pmRank(t) { for (var i = 0; i < PMEF.length; i++) if (t.indexOf(PMEF[i]) === 0 || t.indexOf(' ' + PMEF[i]) > -1) return i; return 99; }
+  function pasukMef(ref) {
+    if (pmC[ref]) return pmC[ref];
+    pmC[ref] = sfFetch(SFX + '/api/links/' + encodeURIComponent(ref) + '?with_text=0').then(function (L) {
+      var g = {}, out = [];
+      (L || []).forEach(function (l) {
+        if (!/^(Commentary|Targum)$/.test(l.category || '')) return;
+        var en = (l.collectiveTitle && l.collectiveTitle.en) || l.index_title || '', it = l.index_title || '';
+        if (!en || SDROP.test(en) || SDROP.test(it) || /Gur Aryeh|Mizrachi|on Rashi|on Ramban|on Ibn Ezra/.test(it) && !/^Siftei/.test(en)) return;
+        if (!g[en]) { g[en] = { en: en, he: (l.collectiveTitle && l.collectiveTitle.he) || en, refs: [] }; out.push(g[en]); }
+        if (g[en].refs.indexOf(l.ref) < 0) g[en].refs.push(l.ref);
+      });
+      out.sort(function (a, c) { return pmRank(a.en) - pmRank(c.en) || a.en.localeCompare(c.en); });
+      return out;
+    });
+    pmC[ref]['catch'](function () { delete pmC[ref]; });
+    return pmC[ref];
+  }
+  function pasukMefFill(box, ref) {
+    if (!box || $('.pmef', box)) return;
+    var w = el('div', 'pmef', '<h5>Mefarshim on this pasuk <span class="tag"><span class="spin"></span></span></h5><div class="pmb"></div>');
+    box.appendChild(w);
+    pasukMef(ref).then(function (M) {
+      $('.tag', w).textContent = M.length || '–';
+      if (!M.length) { $('.pmb', w).innerHTML = '<p class="mut">Sefaria has no mefarshim on this pasuk.</p>'; return; }
+      $('.pmb', w).innerHTML = M.map(function (m, i) {
+        return '<details class="src pm" data-i="' + i + '"><summary><span class="he" dir="rtl" lang="he">' + esc(m.he) + '</span> <span class="mut">' + esc(m.en) + (m.refs.length > 1 ? ' · ' + m.refs.length : '') + '</span></summary><div class="srcb"><p class="mut"><span class="spin"></span></p></div></details>';
+      }).join('');
+      $$('details.pm', w).forEach(function (d) {
+        d.addEventListener('toggle', function () {
+          if (!d.open || d.__f) return; var m = M[+d.dataset.i]; d.__f = 1;
+          Promise.all(m.refs.slice(0, 8).map(function (r) { return sefText(r)['catch'](function () { return { he: '', en: '' }; }); })).then(function (T) {
+            var he = T.map(function (t) { return t.he; }).filter(Boolean), en = T.map(function (t) { return t.en; }).filter(Boolean);
+            var first = m.refs[0].replace(/:\d+$/, '');
+            $('.srcb', d).innerHTML = (he.length ? he.map(function (x) { return '<div class="txt he" dir="rtl" lang="he">' + boldText(x) + '</div>'; }).join('') : '<p class="mut">No Hebrew text on Sefaria.</p>') +
+              (en.length ? '<details class="trd"><summary>English (Sefaria)</summary>' + en.map(function (x) { return '<div class="txt en">' + boldText(x) + '</div>'; }).join('') + '</details>' : '') +
+              '<div class="acts"><a class="btn" target="_blank" rel="noopener" href="' + esc(SFX + '/' + first.replace(/ /g, '_').replace(/:/g, '.') + '?lang=bi') + '">Sefaria ↗</a><button class="btn" type="button" data-k="cp">Copy</button></div>';
+            $('[data-k=cp]', d).addEventListener('click', function () { copy(he.map(stripHtml).join('\n') + (en.length ? '\n\n' + en.map(stripHtml).join('\n') : ''), this); });
+          });
+        });
+      });
+    }, function () { $('.tag', w).textContent = '–'; $('.pmb', w).innerHTML = '<p class="mut">Sefaria did not answer for the mefarshim.</p>'; });
+  }
   var mzIdx = null, gfC = {};
   async function girsaFor(mas, am, q) {
     var key = mas.toLowerCase(), k = key + '/' + am;
@@ -1412,11 +1464,13 @@
     if (!links.length) h += '<p class="mut">Sefaria has no sources on this line.</p>';
     h += KINDS.filter(function (k) { return by[k[0]]; }).map(function (k) {
       return '<section class="gsec" data-g="' + k[0] + '"><h4>' + esc(k[1]) + ' <span class="tag">' + by[k[0]].length + '</span></h4>' + by[k[0]].map(function (l, i) {
-        return '<details class="src" data-ref="' + esc(l.ref) + '"><summary><span class="he" dir="rtl" lang="he">' + esc(srcTitle(l)) + '</span> <span class="mut">' + esc(l.ref) + '</span><span class="dh" dir="rtl" lang="he"></span></summary><div class="srcb"><p class="mut"><span class="spin"></span></p></div></details>';
+        return '<details class="src"' + (k[0] === 'p' ? ' data-pasuk="1"' : '') + ' data-ref="' + esc(l.ref) + '"><summary><span class="he" dir="rtl" lang="he">' + esc(srcTitle(l)) + '</span> <span class="mut">' + esc(l.ref) + '</span><span class="dh" dir="rtl" lang="he"></span></summary><div class="srcb"><p class="mut"><span class="spin"></span></p></div></details>';
       }).join('') + '</section>';
     }).join('');
     h += '<section class="gsec" data-g="girsa"><h4>Girsa: how the manuscripts read these words <span class="tag"><span class="spin"></span></span></h4><div class="gb"></div></section>';
+    h = h.replace('</div>' + lineHtml + '</div>', '</div>' + lineHtml + '<details class="trd" open><summary>Sefaria’s English of this line</summary><div class="trb"><p class="mut"><span class="spin"></span></p></div></details></div>');
     b.innerHTML = h;
+    sefLine(lineRef).then(function (t) { var x = $('.trb', b); if (x) x.innerHTML = trHtml(t); }, function () { var x = $('.trb', b); if (x) x.innerHTML = '<p class="mut">Sefaria did not answer for the English.</p>'; });
     $$('.srck .chip', b).forEach(function (c) { c.addEventListener('click', function () { var s = $('.gsec[data-g="' + c.dataset.g + '"]', b); if (s) s.scrollIntoView({ block: 'start', behavior: 'smooth' }); }); });
     function fillText(d) {
       if (d.__f) return d.__f; var ref = d.getAttribute('data-ref');
@@ -1424,6 +1478,7 @@
         $('.srcb', d).innerHTML = (t.he ? '<div class="txt he" dir="rtl" lang="he">' + boldText(t.he) + '</div>' : '') + (t.en ? '<div class="txt en">' + boldText(t.en) + '</div>' : '') +
           '<div class="acts"><a class="btn" target="_blank" rel="noopener" href="' + esc(SFX + '/' + ref.replace(/ /g, '_').replace(/:/g, '.') + '?lang=bi') + '">Sefaria ↗</a><button class="btn" type="button" data-k="cp">Copy</button></div>';
         $('[data-k=cp]', d).addEventListener('click', function () { copy(stripHtml(t.he) + (t.en ? '\n\n' + stripHtml(t.en) : ''), this); });
+        if (d.getAttribute('data-pasuk')) pasukMefFill($('.srcb', d), ref);
         return t;
       }, function (e) { d.__f = null; $('.srcb', d).innerHTML = '<p class="mut">Sefaria did not answer (' + esc(e.message || e) + ').</p>'; });
       return d.__f;
@@ -1457,23 +1512,263 @@
     }, function () { $('.tag', gs).textContent = '–'; $('.gb', gs).innerHTML = '<p class="mut">The Shtender has no manuscript readings for this amud yet.</p>'; });
   }
 
+
+  /* ---------- THIS HEBREW WORD: the Shtender's word card in the pane (YB 21 Dec: "selecting a hebrew word opens a card
+     like the hover feature of the shtender (dictionaries, girsaos, etc)"; "sefarias translation should be available ...
+     in the addon"). Picking one to three Hebrew words opens it by itself (Settings: wordAuto). The line of the daf with
+     Sefaria's English, the dictionaries (Sefaria's lookup: Jastrow, Klein, BDB; Sefer HeAruch), how the manuscripts read
+     the words, what Sefaria has on the line, and searches. Same sources and order as the Shtender (mdy-mesivta.js
+     wordCard v33). ---------- */
+  function lexName(l) { return /Jastrow/.test(l) ? 'Jastrow' : /BDB/.test(l) ? (/Aramaic/.test(l) ? 'BDB Aramaic' : 'BDB') : /Klein/.test(l) ? 'Klein' : /Talmud/.test(l) ? 'Dict. of the Talmud' : l; }
+  function lexDef(c) {
+    var out = [];
+    (function walk(x) { if (!x || out.join(' ').length > 220) return; if (x.definition) out.push(stripHtml(x.definition)); (x.senses || []).forEach(walk); })(c || {});
+    var s = out.filter(function (t) { return t && t !== 'v'; }).join('; ');
+    return s.length > 230 ? s.slice(0, 227) + '…' : s;
+  }
+  function cutW(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + ' …' : s; }
+  /* Sefer HeAruch (Lublin 1883) on Sefaria: one long list per letter, read once; each entry found by its first word */
+  var ARL = { 'א': 'Alef', 'ב': 'Bet', 'ג': 'Gimel', 'ד': 'Daled', 'ה': 'Heh', 'ו': 'Vav', 'ז': 'Zayin', 'ח': 'Chet', 'ט': 'Tet', 'י': 'Yod', 'כ': 'Kaf', 'ל': 'Lamed', 'מ': 'Mem', 'נ': 'Nun', 'ס': 'Samekh', 'ע': 'Ayin', 'פ': 'Peh', 'צ': 'Tzadi', 'ק': 'Kof', 'ר': 'Resh', 'ש': 'Shin', 'ת': 'Tav' }, arP = {};
+  function aruchLetter(ch) {
+    var X = ARL[ch]; if (!X) return Promise.resolve(null);
+    if (!arP[ch]) arP[ch] = sfFetch(SFX + '/api/v3/texts/' + encodeURIComponent('Sefer HeArukh, Letter ' + X) + '?version=primary&return_format=text_only').then(function (j) {
+      var v = (j.versions || []).filter(function (x) { return x.language === 'he'; })[0] || (j.versions || [])[0] || {}, t = [].concat(v.text || []);
+      var by = {}, sk = {};
+      t.forEach(function (p, i) {
+        p = String(p || ''); var hw = bare((p.split(/[\s\[(:.,]/)[0] || '')); if (!hw) return;
+        (by[hw] = by[hw] || []).push(i); var k = hw.replace(/[יו]/g, ''); if (k) (sk[k] = sk[k] || []).push(i);
+      });
+      return { X: X, t: t, by: by, sk: sk };
+    })['catch'](function () { delete arP[ch]; return null; });
+    return arP[ch];
+  }
+  function aruchCands(w, E) {
+    var out = [], add = function (x) { x = bare(x); if (x.length > 1 && out.indexOf(x) < 0) out.push(x); };
+    (E || []).forEach(function (e) { if (/Jastrow/.test(e.parent_lexicon || '')) add(String(e.headword || '').replace(/\s+[IVX]+$/, '').split(/[\s,]/)[0]); });
+    var b = bare(w); add(b);
+    for (var p = b; p.length > 3 && 'ובדהלשמכ'.indexOf(p[0]) >= 0;) { p = p.slice(1); add(p); }
+    return out.slice(0, 6);
+  }
+  function aruchFill(el, w, E) {
+    if (!el) return;
+    var C = aruchCands(w, E), firsts = C.map(function (x) { return x[0]; }).filter(function (x, i, a) { return a.indexOf(x) === i; });
+    Promise.all(firsts.map(aruchLetter)).then(function (Ls) {
+      if (!el.isConnected) return;
+      var LT = {}, hits = [], seen = {};
+      firsts.forEach(function (f, i) { LT[f] = Ls[i]; });
+      [false, true].forEach(function (lz) {
+        if (hits.length) return;
+        C.forEach(function (x) { var A = LT[x[0]]; if (!A) return; ((lz ? A.sk[x.replace(/[יו]/g, '')] : A.by[x]) || []).forEach(function (i) { if (!seen[A.X + i] && hits.length < 3) { seen[A.X + i] = 1; hits.push({ A: A, i: i }); } }); });
+      });
+      if (!hits.length) { el.innerHTML = '<div class="lex"><span class="lk">Aruch</span> <span class="mut">no entry under this word. <a target="_blank" rel="noopener" href="' + esc(SFX + '/Sefer_HeArukh') + '">Look in the Aruch ↗</a></span></div>'; return; }
+      el.innerHTML = hits.map(function (o) {
+        var p = String(o.A.t[o.i] || ''), hw = p.split(/[\s\[(:.,]/)[0], body = p.slice(hw.length).replace(/^\s*\[[^\]]*\]\s*/, ' ').trim(), sh = cutW(body, 420);
+        return '<div class="lex ar"><span class="lk">Aruch</span> <b class="he" dir="rtl" lang="he">' + esc(hw) + '</b> <a target="_blank" rel="noopener" href="' + esc(SFX + '/Sefer_HeArukh,_Letter_' + o.A.X + '.' + (o.i + 1)) + '">Sefaria ↗</a>' +
+          '<div class="def he" dir="rtl" lang="he">' + esc(sh) + (body.length > sh.length ? '<details><summary>the whole entry</summary>' + esc(cutW(body, 9000)) + '</details>' : '') + '</div></div>';
+      }).join('');
+    });
+  }
+  /* Sefaria's English of one line of the daf (the William Davidson translation, Steinsaltz's explanation woven in) */
+  var trC = {};
+  function sefLine(ref) {
+    if (!trC[ref]) trC[ref] = sfFetch(SFX + '/api/v3/texts/' + encodeURIComponent(ref) + '?version=translation&return_format=text_only').then(function (j) {
+      var V = (j.versions || []).filter(function (v) { return v.language === 'en' || v.actualLanguage === 'en'; })[0] || {};
+      function flat(t) { return Array.isArray(t) ? [].concat.apply([], t.map(flat)) : t ? [String(t)] : []; }
+      return { en: flat(V.text).join(' ').trim(), title: V.versionTitle || '' };
+    });
+    trC[ref]['catch'](function () { delete trC[ref]; });
+    return trC[ref];
+  }
+  function trHtml(t) { return t && t.en ? '<div class="txt en tr">' + boldText(t.en) + '</div><div class="mut sm">Sefaria’s English' + (t.title ? ' (' + esc(t.title) + ')' : '') + '. Not our rendering: for ours, see How we rendered it.</div>' : '<p class="mut">Sefaria has no English for this line.</p>'; }
+  var WKINDS = [['p', 'Pasuk'], ['e', 'Ein Mishpat'], ['h', 'Poskim'], ['r', 'Rashi'], ['t', 'Tosafos'], ['m', 'Rishonim'], ['a', 'Acharonim']];
+  /* one chip per work for the mefarshim (Rashi has several comments on a line), with how many */
+  function wDedupe(L, k) {
+    if ('rtma'.indexOf(k) < 0) return L;
+    var o = [], at = {};
+    L.forEach(function (l) { var t = srcTitle(l); if (at[t]) { at[t].__n++; return; } l.__n = 1; at[t] = l; o.push(l); });
+    return o;
+  }
+  TOOLS.word = function () {
+    var b = card(toolName('word'), '<button class="x lnk" type="button" data-k="src">All sources</button>');
+    $('[data-k=src]', b.parentNode).addEventListener('click', function () { open('src'); });
+    FOLLOW.word = function () { if (isHeb(S.pick || '')) wordRun(b); };
+    wordRun(b);
+  };
+  async function wordRun(b) {
+    var D = S.doc || {}, q = bareToks(hebOnly(S.pick || ''));
+    if (!q.length) { b.innerHTML = '<p>Pick a Hebrew word in the document (double-click it). Its card shows the dictionaries, how the manuscripts read it, Sefaria’s English of its line, and what is on that line.</p>'; return; }
+    var seq = (b.__seq = (b.__seq || 0) + 1), w = hebOnly(S.pick).split(/\s+/)[0], phrase = hebOnly(S.pick).split(/\s+/).slice(0, 3).join(' ');
+    var ok = D.mas && D.p && SEFNAME[D.mas], am = ok ? amudBase(D.p) : '';
+    b.innerHTML = '<div class="wc-h"><div class="wc-w he" dir="rtl" lang="he">' + esc(hebOnly(S.pick).split(/\s+/).slice(0, 4).join(' ')) + '</div><div class="wc-ctx he" dir="rtl" lang="he"></div></div>' +
+      '<section class="wsec" data-s="tr"><h4>On the daf, with Sefaria’s English</h4><div class="wb"><p class="mut"><span class="spin"></span></p></div></section>' +
+      '<section class="wsec" data-s="dict"><h4>Dictionary</h4><div class="wb"><p class="mut"><span class="spin"></span> Looking it up in Jastrow and the Aruch…</p></div></section>' +
+      '<section class="wsec" data-s="gir"><h4>Girsa: how other texts read it</h4><div class="wb"><p class="mut"><span class="spin"></span></p></div></section>' +
+      '<section class="wsec" data-s="line"><h4>On this line</h4><div class="wb"><p class="mut"><span class="spin"></span></p></div></section>' +
+      '<section class="wsec"><h4>Search</h4><div class="row wrap"><button class="btn" type="button" data-k="rend">How we rendered it</button><button class="btn" type="button" data-k="all">Find in all amudim</button>' +
+      '<a class="btn" target="_blank" rel="noopener" href="' + esc(SFX + '/search?q=' + encodeURIComponent(phrase.replace(/[\u0591-\u05C7]/g, '')) + '&tab=text') + '">Sefaria ↗</a></div></section>';
+    $('[data-k=rend]', b).addEventListener('click', function () { open('rend'); });
+    $('[data-k=all]', b).addEventListener('click', function () { open('all'); });
+    function sec(k, h) { if (b.__seq !== seq) return; var s = $('.wsec[data-s=' + k + '] .wb', b); if (s) s.innerHTML = h; }
+    var lineRef = '', A = null, loc = null;
+    if (ok) {
+      try { A = await sefAmud(D.mas, am); loc = locate(A.toks, q) || locate(A.toks, q, true); } catch (e) { A = null; }
+    }
+    if (b.__seq !== seq) return;
+    if (A && loc) {
+      var n = loc.lines[0], qs = {}; q.forEach(function (x) { qs[loose(x)] = 1; });
+      lineRef = A.ref + ':' + n;
+      var words = String(A.segs[n - 1] || '').split(/\s+/), at = -1;
+      words.forEach(function (x, i) { if (at < 0 && qs[loose(bare(x))]) at = i; });
+      var ctx = words.slice(Math.max(0, at - 5), at + 6).map(function (x) { return qs[loose(bare(x))] ? '<b>' + esc(x) + '</b>' : esc(x); }).join(' ');
+      /* the whole line is shown just below, so the word's own few words of context are left out */
+      void ctx;
+      sec('tr', '<div class="mut sm">' + esc(D.mas + ' ' + am) + ', line ' + n + ' · <a target="_blank" rel="noopener" href="' + esc(SFX + '/' + lineRef.replace(/ /g, '_').replace(/:/g, '.') + '?lang=bi&with=all') + '">Sefaria ↗</a></div><div class="txt he" dir="rtl" lang="he">' + words.map(function (x) { return qs[loose(bare(x))] ? '<mark>' + esc(x) + '</mark>' : esc(x); }).join(' ') + '</div><div class="trb"><p class="mut"><span class="spin"></span></p></div>');
+      sefLine(lineRef).then(function (t) { var x = $('.wsec[data-s=tr] .trb', b); if (x && b.__seq === seq) x.innerHTML = trHtml(t); }, function () { var x = $('.wsec[data-s=tr] .trb', b); if (x) x.innerHTML = '<p class="mut">Sefaria did not answer for the English.</p>'; });
+      var by = {}, seen = {};
+      (A.bySeg[n] || []).forEach(function (l) { if (seen[l.ref]) return; seen[l.ref] = 1; var k = srcKind(l); if (k) (by[k] = by[k] || []).push(l); });
+      var lh = WKINDS.filter(function (k) { return by[k[0]]; }).map(function (k) {
+        return '<div class="wrow"><span class="lk">' + esc(k[1]) + '</span>' + wDedupe(by[k[0]], k[0]).slice(0, 12).map(function (l) { return '<a class="chip he" target="_blank" rel="noopener" dir="rtl" lang="he" title="' + esc(l.ref) + '" href="' + esc(SFX + '/' + String(l.ref).replace(/ /g, '_').replace(/:/g, '.') + '?lang=bi') + '">' + esc(srcTitle(l)) + (l.__n > 1 ? ' ×' + l.__n : '') + '</a>'; }).join('') + '</div>';
+      }).join('');
+      sec('line', lh ? lh + '<p class="mut sm"><b>All sources</b> (top right) reads each one here, with Sefaria’s English.</p>' : '<p class="mut">Sefaria has no pasuk, Ein Mishpat or mefarshim on this line.</p>');
+    } else {
+      $('.wc-ctx', b).textContent = '';
+      var why = !ok ? 'This document’s name does not say which amud it is, so the daf cannot be read.' : 'These words are not on ' + esc(D.mas + ' ' + am) + ' as Sefaria has the daf (in the English, or a quote from elsewhere?).';
+      sec('tr', '<p class="mut">' + why + '</p>'); sec('line', '<p class="mut">' + why + '</p>');
+    }
+    /* the dictionaries: Sefaria's lookup for the form on this line, then the Aruch */
+    sfFetch(SFX + '/api/words/' + encodeURIComponent(w) + (lineRef ? '?lookup_ref=' + encodeURIComponent(lineRef) + '&never_split=1' : '?never_split=1')).then(function (E) {
+      E = (E || []).filter(function (e) { return e && e.headword; }).slice(0, 5);
+      var h = E.length ? E.map(function (e) {
+        var nm = lexName(e.parent_lexicon || ''), u = null;
+        if (/Jastrow/.test(e.parent_lexicon)) u = SFX + '/' + encodeURI('Jastrow,_' + e.headword.replace(/ /g, '_')) + '.1';
+        else if (/Klein/.test(e.parent_lexicon)) u = SFX + '/' + encodeURI('Klein_Dictionary,_' + e.headword.replace(/ /g, '_')) + '.1';
+        var it = /Jastrow/.test(e.parent_lexicon) && /^[A-Z]\d{5}$/.test(e.rid || '') ? 'https://dl.ibntibbon.org/jastrow/0.0.1/jastrow-0.0.1.html#' + e.rid : null;
+        return '<div class="lex"><span class="lk">' + esc(nm) + '</span> <b class="he" dir="rtl" lang="he">' + esc(e.headword) + '</b>' + (u ? ' <a target="_blank" rel="noopener" href="' + esc(u) + '">Sefaria ↗</a>' : '') + (it ? ' <a target="_blank" rel="noopener" href="' + esc(it) + '" title="The Ibn Tibbon Jastrow reader, English original beside it">Ibn Tibbon ↗</a>' : '') + '<div class="def">' + esc(lexDef(e.content)) + '</div></div>';
+      }).join('') : '<p class="mut">Sefaria has no dictionary entry for this form.</p>';
+      sec('dict', '<div class="aru"><p class="mut"><span class="spin"></span> Looking in the Aruch…</p></div>' + h);
+      aruchFill($('.wsec[data-s=dict] .aru', b), w, E);
+    }, function () { sec('dict', '<p class="mut">Sefaria did not answer the lookup. <a target="_blank" rel="noopener" href="https://ibntibbon.org/books/jastrow/reader/">Jastrow (Ibn Tibbon) ↗</a></p><div class="aru"></div>'); aruchFill($('.wsec[data-s=dict] .aru', b), w, []); });
+    /* girsa: the Friedberg manuscripts word by word (the Shtender's apparatus) */
+    if (!ok) { sec('gir', '<p class="mut">No amud, so no girsa.</p>'); return; }
+    girsaFor(D.mas, am, q).then(function (G) {
+      if (!G || !G.rows.length) { sec('gir', '<p class="mut">' + (G ? 'The manuscripts read it as our text does.' : 'Not matched to the Shtender’s text of the amud.') + '</p>'); return; }
+      sec('gir', G.rows.map(function (v) {
+        var rd = (v[2] || []).map(function (x) { return '<div><span class="he" dir="rtl" lang="he">' + (x[0] ? esc(x[0]) : '<i>lacks it</i>') + '</span> <span class="mut">' + esc(sigNames(x[1], G.wit).join(', ')) + '</span></div>'; }).join('');
+        return '<div class="hit"><div class="meta"><b class="he" dir="rtl" lang="he">' + esc(G.words[v[0]] || v[1] || '') + '</b>' + (v[3] ? '<span class="tag">adds after it</span>' : '') + '</div>' + rd + '</div>';
+      }).join(''));
+    }, function () { sec('gir', '<p class="mut">The Shtender has no manuscript readings for this amud yet.</p>'); });
+  }
+
   /* ---------- SHTENDER: the site's Shtender in the pane, at this amud ---------- */
   var BOX = {};
   function parkAll(keep) { Object.keys(BOX).forEach(function (k) { if (k !== keep && BOX[k] && BOX[k].parentNode !== hold) hold.appendChild(BOX[k]); }); }
   var hold = null;
+  /* the Shtender fills the pane (YB 21 Dec: "when it opens the daf in the shtender the viewer shouldnt cut off so much of the
+     page"). Its box had a fixed height (the pane less 175 px) under the pane's header, tabs and the card's title, so in a short
+     Word window only a strip of the daf showed. Now the card goes up under the pane's header and the box takes all the
+     height left below it, again whenever the pane is resized. */
+  function shtFit(box) {
+    try {
+      var hdr = $('.wa-top'), hb = hdr ? hdr.getBoundingClientRect().bottom : 0, cardEl = box.closest('.wa-card') || box;
+      var top = cardEl.getBoundingClientRect().top;
+      if (Math.abs(top - hb - 4) > 2) { panel.style.minHeight = Math.max(0, window.innerHeight - hb) + 'px'; window.scrollBy(0, top - hb - 4); }
+      var h = Math.max(380, Math.floor(window.innerHeight - box.getBoundingClientRect().top - 6));
+      if (box.style.getPropertyValue('--wa-shth') !== h + 'px') {
+        box.style.setProperty('--wa-shth', h + 'px');
+        setTimeout(function () { try { window.dispatchEvent(new Event('resize')); } catch (e) { } }, 0);
+      }
+    } catch (e) { }
+  }
+  window.addEventListener('resize', function () { var b = BOX.sht; if (b && b.isConnected && S.tool === 'sht') { clearTimeout(b.__ft); b.__ft = setTimeout(function () { shtFit(b); }, 150); } });
   TOOLS.sht = async function () {
     var D = S.doc || {};
-    var b = card('Shtender' + (D.amud ? ' · ' + D.amud : ''), '<a class="x lnk" target="_blank" rel="noopener" href="' + esc(SITE + '/SitePages/Shtender.aspx' + (D.amud ? '?amud=' + encodeURIComponent(D.amud) : '')) + '">Open on the site ↗</a>');
+    var b = card('Shtender' + (D.amud ? ' · ' + D.amud : ''), '<a class="x lnk" target="_blank" rel="noopener" href="' + esc(SITE + '/SitePages/Shtender.aspx' + (D.amud ? '?amud=' + encodeURIComponent(D.amud) : '')) + '">Site ↗</a>');
     if (!(await need(['sp'], b, function () { open('sht'); }))) return;
     siteSetup();
     var box = BOX.sht || (BOX.sht = el('div', 'wa-sht'));
     b.parentNode.replaceChild(box, b);
     if (!box.firstChild) box.innerHTML = '<p class="mut" style="padding:10px"><span class="spin"></span> Opening the Shtender…</p>';
     try {
+      shtFit(box);
       await MDYSitePages.show('shtender', box, { amud: D.amud || '' });
       $$(':scope > p.mut', box).forEach(function (x) { x.remove(); });
+      shtFit(box);
     } catch (e) { box.innerHTML = '<p class="mut" style="padding:10px">The Shtender did not open (' + esc(e.message || e) + ').</p>'; }
   };
+  /* ---------- ASK CHAIM LEVY in the pane (YB 21 Dec: "chaim levy chat should be available in the addon without opening another
+     popup"). Not a copy: the site's own Ask Chaim Levy page, the live MDY Lookup bundle's 'ask' mode, mounted here the way
+     My Desk is (desk.js), so its answers, its instructions and its tools are the site's, change for change: search_rules over
+     every guidelines document (9 since BUILD 2026-12-21-27d7944), the delivered volumes and their headers, the
+     transliteration and definitions lists, the source texts, live library files, Word files back with tracked changes.
+     Its SharePoint reads go with the person's own sign-in (desk.js) and its relay calls with their Microsoft sign-in
+     (site-pages.js). The conversation stays while other tools are used; New conversation starts again.
+     What is picked goes into the question box (not sent): "Berachos 45a: “…” " and the editor types the question. ---------- */
+  var aclP = null;
+  function aclMount(box) {
+    if (aclP) return aclP;
+    aclP = (async function () {
+      siteSetup();
+      var host = el('div', 'wa-aclh'); box.innerHTML = ''; box.appendChild(host);
+      if (TEST && TEST.askMount) await TEST.askMount(host);
+      else {
+        var bd = await MDYDesk.load();
+        window.__mdySiteLoading = true; window.__mdyFun = 1;   /* no site menu or mascot in the pane */
+        MDYDesk.watch();
+        var wp = new bd.cls();
+        wp.context = { pageContext: { web: { absoluteUrl: SITE } } }; wp.properties = { mode: 'ask' }; wp.domElement = host;
+        wp.render();
+        MDYDesk.fixTree(host);
+      }
+      if (!$('.mdyAsk .ed', host)) throw new Error('the site’s Ask page did not draw');
+      return host;
+    })();
+    aclP['catch'](function () { aclP = null; });
+    return aclP;
+  }
+  function aclEd() { var b = BOX.acl; return b && $('.mdyAsk .ed', b); }
+  function aclCaret(ed) {
+    try { ed.focus(); var sel = window.getSelection(), rg = document.createRange(); rg.selectNodeContents(ed); rg.collapse(false); sel.removeAllRanges(); sel.addRange(rg); } catch (e) { }
+  }
+  /* the picked words into the question box: italics kept (the site's box sends them as *italics*) */
+  function aclPut(force) {
+    var ed = aclEd(); if (!ed || !S.pick) return false;
+    if (!force && ed.textContent.replace(/\s/g, '')) return false;
+    var D = S.doc || {}, pk = S.rich && S.rich.length ? S.rich.map(function (x) { return x[1] ? '<i>' + esc(x[0]) + '</i>' : esc(x[0]); }).join('') : esc(S.pick);
+    var lead = (D.amud ? esc(D.amud) + ': ' : '') + '“' + pk.replace(/^\s+|\s+$/g, '') + '” ';
+    ed.innerHTML = force && ed.textContent.replace(/\s/g, '') ? ed.innerHTML.replace(/(<br>)*$/, '') + '<br>' + lead : lead;
+    aclCaret(ed); S.aclFrom = S.pick;
+    return true;
+  }
+  /* ask straight away (Chaya's "Ask Chaim Levy ›" and the site's ?q= links) */
+  function aclSend(q) {
+    var ed = aclEd(); if (!ed) return;
+    var go = $('.mdyAsk .go', BOX.acl);
+    if (ed.textContent.replace(/\s/g, '')) { var nw = $('.mdyAsk .new', BOX.acl); if (nw) nw.click(); ed = aclEd(); }
+    ed.textContent = String(q).slice(0, 2000); aclCaret(ed);
+    if (go) setTimeout(function () { go.click(); }, 0);
+  }
+  TOOLS.acl = async function (arg) {
+    var b = card(toolName('acl'), '<button class="x lnk" type="button" data-k="pk" title="Put the words you picked into the question">+ Picked</button><a class="x lnk" target="_blank" rel="noopener" href="' + esc(SITE + '/SitePages/Ask-Chaim-Levy.aspx') + '">Site ↗</a>');
+    $('[data-k=pk]', b.parentNode).addEventListener('click', function () { if (!aclPut(true)) status(S.pick ? 'The chat is still opening.' : 'Pick words in the document first.', false, 4000); });
+    if (!(await need(['sp', 'id'], b, function () { open('acl', arg); }))) return;
+    var box = BOX.acl || (BOX.acl = el('div', 'wa-acl'));
+    b.parentNode.replaceChild(box, b);
+    if (!box.firstChild) box.innerHTML = '<p class="mut" style="padding:10px"><span class="spin"></span> Opening Chaim Levy’s chat…</p>';
+    try { await aclMount(box); }
+    catch (e) { box.innerHTML = '<p class="mut" style="padding:10px">The chat did not open (' + esc(e.message || e) + '). <a target="_blank" rel="noopener" href="' + esc(SITE + '/SitePages/Ask-Chaim-Levy.aspx') + '">Ask Chaim Levy on the site ↗</a></p>'; BOX.acl = null; return; }
+    if (arg && arg.q) aclSend(arg.q);
+    else if (S.pick && S.aclFrom !== S.pick) aclPut(arg === 'pick');
+    else { var ed = aclEd(); if (ed) aclCaret(ed); }
+  };
+  /* links to the site's Ask page (Chaya's answers, Help & FAQ) open the chat here instead of the browser */
+  document.addEventListener('click', function (e) {
+    var a = e.target && e.target.closest && e.target.closest('a[href*="/SitePages/Ask-Chaim-Levy.aspx"]');
+    if (!a || (BOX.acl && BOX.acl.contains(a)) || a.closest('.wa-card h3')) return;
+    var q = ''; try { q = new URL(a.href).searchParams.get('q') || ''; } catch (x) { }
+    e.preventDefault(); e.stopPropagation();
+    open('acl', q ? { q: q } : null);
+  }, true);
+
   /* ---------- HISTORY: this paragraph in every file of the amud, stage by stage, with what changed each time ---------- */
   var STAGE_RANK = { writers: 1, editors: 2, mevakrim: 3, 'final editing': 4, proofreading: 5, final: 6 };
   var HSKIP = /^(archive|resources|graphics|forms|old|_)/i;
@@ -2493,7 +2788,7 @@
 
   /* ---------- OPEN QUESTIONS about this amud, and a new one ---------- */
   var QL = "/_api/web/lists(guid'fefbd87a-172f-4960-8e31-c7c54489ba31')";
-  TOOLS.oq = async function () {
+  TOOLS.oq = async function (arg) {
     var D = S.doc || {}, b = card('Open Questions', '<a class="x lnk" target="_blank" rel="noopener" href="' + esc(SITE + '/SitePages/Open-Questions.aspx') + '">Vote on the site ↗</a>');
     if (!(await need(['sp'], b, function () { open('oq'); }))) return;
     b.innerHTML = '<p class="mut"><span class="spin"></span> Reading the questions…</p>';
@@ -2511,6 +2806,7 @@
       '<div class="row"><button class="btn pri" type="button" data-k="post">Post the question</button><span class="mut" data-k="msg"></span></div>' +
       '<p class="mut">It goes up at once, open for votes, with your name. Only R’ Bressler or R’ Waldman settle questions.</p></div></details>';
     $('[data-k=w]', b).value = (D.amud || '') + (S.pick ? (D.amud ? ': ' : '') + '“' + S.pick + '”' : '');
+    if (arg === 'pick' && S.pick) { var askd = $('[data-k=askd]', b); if (askd) { askd.open = true; setTimeout(function () { var t = $('[data-k=t]', b); if (t) { t.focus(); try { t.scrollIntoView({ block: 'center' }); } catch (e) { } } }, 0); } }
     var inp = $('input[type=search]', b);
     function draw() {
       $$('.tabs button', b).forEach(function (x) { x.classList.toggle('on', x.dataset.s === tab); });
@@ -3028,7 +3324,7 @@
   function suggestFor() {
     var D = S.doc || {};
     if (!S.pick) return D.amud ? ['aic', 'house', 'ready'] : ['desk', 'dl', 'tools'];
-    if (isHeb(S.pick)) return ['src', 'rend', 'guide'];
+    if (isHeb(S.pick)) return ['word', 'src', 'rend'];
     if (words(S.pick) <= 3) return ['look', 'guide', 'fix'];
     return ['cl', 'check', 'chk'];
   }
@@ -3042,17 +3338,91 @@
   }
   function sugHtml(shown) {
     /* Recent leaves out what Suggested shows and the buttons of the tab that is open below it (they showed twice) */
-    var sg = S.pick ? suggestFor() : [], rc = (pref('recent') || []).filter(function (k) { return sg.indexOf(k) < 0 && (TOOLS[k] || k === 'look' || k === 'desk') && !(shown && shown !== 'pin' && tabOf(k) === shown); }).slice(0, 4);
+    var sg = S.pick ? suggestFor() : [], rc = (pref('recent') || []).filter(function (k) { return sg.indexOf(k) < 0 && (TOOLS[k] || k === 'look' || k === 'desk') && !(shown && shown !== 'pin' && (tabOf(k) === shown || (shown === 'sel' && selIds().indexOf(k) > -1))); }).slice(0, 4);
     function chip(k) { return '<button type="button" class="chip' + (S.tool === k ? ' on' : '') + '" data-x="' + k + '">' + esc(toolName(k)) + '</button>'; }
     /* only for picked words: with nothing picked it repeated three of the tabs' buttons above the tabs */
     return (S.pick ? '<div class="wa-sug"><span class="lbl">Suggested</span>' + sg.map(chip).join('') + '</div>' : '') +
       (rc.length ? '<div class="wa-sug rec"><span class="lbl">Recent</span>' + rc.map(chip).join('') + '</div>' : '');
   }
 
+  /* ---------- the Selection tab (YB 21 Dec: "redo the selction menu to have more available actions"): every action on
+     picked words, from all the tabs, grouped by what you want to do with them. An action that does not fit what is picked
+     stays in its place, dimmed, and says what it needs when clicked, so the menu does not jump about as you pick. ---------- */
+  function selGroups() {
+    var lk = lookKind(), pk = !!S.pick, he = pk && isHeb(S.pick), am = !!(S.doc && S.doc.p);
+    function w(ok, why) { return ok ? '' : why; }
+    return [
+      ['Understand', [['word', 'This Hebrew word', w(he, 'Pick a Hebrew word in the document (double-click it).')],
+        ['src', 'Sources on this line', w(am, 'This document’s name does not say which amud it is.')],
+        [lk[0], lk[1], w(pk, 'Pick words in the document first.')], ['guide', 'Search the Guide', '']]],
+      ['Find', [['find', 'Find in this amud', w(pk, 'Pick the words to find first.')], ['all', 'Find in all amudim', w(pk, 'Pick the words to find first.')],
+        ['cref', 'Copy with the amud', w(pk, 'Pick words in the document first.')]]],
+      ['Edit', [['chk', 'Grammar of this paragraph', ''], ['cl', 'Chaim Levy edits this paragraph', ''],
+        ['ai', 'Ask Claude about the English', w(!he, 'Ask Claude helps with the English: pick English words, or ask Chaim Levy about the Hebrew.')],
+        ['fix', 'Replace in this amud', w(pk && !he, 'Pick the English word or spelling to replace.')], ['cmt', 'Add a Word comment', w(pk, 'Pick the words the comment is about.')]]],
+      ['Ask & keep', [['acl', 'Ask Chaim Levy about this', ''], ['oq', 'Open Question about this', ''],
+        ['fbk', 'Feedback on this', ''], ['note', 'Add to my notes', w(pk, 'Pick words in the document first.')]]]
+    ];
+  }
+  function selIds() { var o = []; selGroups().forEach(function (g) { g[1].forEach(function (x) { o.push(x[0]); }); }); return o.concat(['look', 'rend', 'check']); }
+  function selHtml(fold) {
+    var KEY = {}; KEYS.forEach(function (k) { KEY[k[1]] = k[0]; }); KEY.rend = KEY.check = KEY.look;
+    var R = {}; REG().forEach(function (x) { R[x[0]] = x; });
+    return '<div class="wa-sel' + (fold ? ' fold' : '') + '">' + (S.pick ? '' : '<p class="wa-selh">Pick words in the document: these act on what you pick.</p>') + selGroups().map(function (g) {
+      return '<div class="wa-sg"><span class="lbl">' + esc(g[0]) + '</span><div class="wa-tools">' + g[1].map(function (x) {
+        var tip = x[2] || (R[x[0]] ? R[x[0]][3] : x[1]), cls = (x[2] ? 'dim' : '') + (S.tool === x[0] ? ' on' : '');
+        return '<button type="button" data-x="' + x[0] + '"' + (x[2] ? ' data-why="' + esc(x[2]) + '"' : '') + (cls.trim() ? ' class="' + cls.trim() + '"' : '') + ' title="' + esc(tip) + (KEY[x[0]] ? ' (Ctrl+Alt+Shift+' + KEY[x[0]] + ')' : '') + '">' + esc(x[1]) + '</button>';
+      }).join('') + '</div></div>';
+    }).join('') + '</div>';
+  }
+  /* Copy with the amud: “…” (Berachos 45a), for pasting into an email or a question */
+  function copyRef() {
+    if (!S.pick) return status('Pick words in the document first.', false, 4000);
+    var D = S.doc || {}, t = '“' + S.pick.trim() + '”' + (D.amud ? ' (' + D.amud + ')' : '');
+    copy(t); status('Copied: ' + shortT(t, 80), false, 4000);
+  }
+  /* ---------- ADD A WORD COMMENT on the picked words, under the editor's own name (WordApi 1.4) ---------- */
+  var CMT_QUICK = ['Please check this.', 'Source?', 'Is this our rule?', 'Clearer wording?', 'Italics?'];
+  TOOLS.cmt = function () {
+    var b = card(toolName('cmt'));
+    if (!S.pick) { b.innerHTML = '<p>Pick the words in the document that the comment is about, then open this again.</p>'; return; }
+    var pick = S.pick;
+    b.innerHTML = '<div class="txt" dir="auto">“' + hebSpan(shortT(pick, 240)) + '”</div><textarea rows="3" dir="auto" placeholder="Your comment… (Ctrl+Enter adds it)"></textarea>' +
+      '<div class="enq">' + CMT_QUICK.map(function (q) { return '<button type="button" class="chip" data-q="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') + '</div>' +
+      '<div class="row"><button class="btn pri" type="button" data-k="add">Add the comment</button><span class="mut" data-k="msg"></span></div>' +
+      '<p class="mut">A Word comment on these words, under your name, as Review › New comment would make it. It shows in All comments in this file.</p>';
+    var ta = $('textarea', b), msg = $('[data-k=msg]', b);
+    $$('.enq .chip', b).forEach(function (c) { c.addEventListener('click', function () { ta.value = (ta.value.trim() ? ta.value.trim() + ' ' : '') + c.dataset.q; ta.focus(); }); });
+    ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); add(); } });
+    $('[data-k=add]', b).addEventListener('click', add);
+    setTimeout(function () { ta.focus(); }, 0);
+    async function add() {
+      var text = ta.value.trim(); if (!text) { ta.focus(); return; }
+      if (!canTrack()) { msg.textContent = 'This Word cannot add comments from an add-in. Use Review › New comment.'; return; }
+      var btn = $('[data-k=add]', b); btn.disabled = true; msg.textContent = 'Adding…';
+      try {
+        var done = await run(async function (ctx) {
+          var r = ctx.document.getSelection(); r.load('text'); await ctx.sync();
+          var same = function (a, c) { return clean(a).replace(/\s+/g, ' ') === clean(c).replace(/\s+/g, ' '); };
+          if (!same(r.text, pick)) {
+            /* the cursor moved since the words were picked: the same words, if they are in the document once */
+            var hs = ctx.document.body.search(clean(pick).slice(0, 250), { matchCase: true }); hs.load('items'); await ctx.sync();
+            if (hs.items.length !== 1) return false;
+            r = hs.items[0];
+          }
+          r.insertComment(text); await ctx.sync(); return true;
+        });
+        btn.disabled = false;
+        if (!done) { msg.textContent = 'The words are no longer picked. Pick them again in the document, then Add.'; return; }
+        msg.textContent = ''; ta.value = '';
+        status('Comment added on “' + shortT(pick, 40) + '”.', false, 5000);
+      } catch (e) { msg.textContent = 'Not added: ' + (e.message || e); btn.disabled = false; }
+    }
+  };
+
   /* ---------- the tabs, the tool search and pins ---------- */
   var TABS = [['sel', 'Selection'], ['amud', 'Amud'], ['rules', 'Rules'], ['ask', 'Ask'], ['work', 'My work']];
   var EXT = {
-    acl: function () { return SITE + '/SitePages/Ask-Chaim-Levy.aspx' + (S.pick ? '?q=' + encodeURIComponent(S.pick) : ''); },
     shop: function () { var D = S.doc || {}; return SITE + '/SitePages/Editing-Workshop.aspx' + (D.amud ? '?amud=' + encodeURIComponent(D.amud) + (D.path ? '&file=' + encodeURIComponent(D.path) : '') : ''); },
     wf: function () { return SITE + '/SitePages/Workflow.aspx'; }
   };
@@ -3060,9 +3430,9 @@
   function REG() {
     var lk = lookKind();
     return [
-      ['find', 'Find in this amud', 'sel', 'Find the picked words in this document'], ['all', 'Find in all amudim', 'sel', 'Find the picked words in every amud of the masechta, or only its Finals'],
+      ['word', 'This Hebrew word', 'sel', 'The picked Hebrew word: dictionaries, how the manuscripts read it, its line with Sefaria’s English, what is on the line'], ['find', 'Find in this amud', 'sel', 'Find the picked words in this document'], ['all', 'Find in all amudim', 'sel', 'Find the picked words in every amud of the masechta, or only its Finals'],
       [lk[0], lk[1], 'sel', lk[2]], ['chk', 'Grammar of this paragraph', 'sel', 'Grammar and spelling of this paragraph; each fix you Apply goes in as a tracked change'],
-      ['fix', 'Replace in this amud', 'sel', 'Change one word or spelling everywhere in this document, as tracked changes'], ['note', 'Add to my notes', 'sel', 'Add the picked words to my private notes on this amud'],
+      ['fix', 'Replace in this amud', 'sel', 'Change one word or spelling everywhere in this document, as tracked changes'], ['cmt', 'Add a Word comment', 'sel', 'A Word comment on the picked words, under your name'], ['note', 'Add to my notes', 'sel', 'Add the picked words to my private notes on this amud'],
       ['src', 'Sources on this line', 'amud', 'The Shtender’s sources on this line of the daf: Rashi, Tosafos, mefarshim, girsa'], ['sht', 'Daf & Mesivta (Shtender)', 'amud', 'The Shtender at this amud: the daf, the Mesivta and every source, here in the pane'],
       ['ds', 'Dikdukei Soferim', 'amud', 'The scanned Dikdukei Soferim pages for this amud'], ['hist', 'This paragraph in earlier files', 'amud', 'This paragraph in every file of the amud, stage by stage'],
       ['gfx', 'Graphics for this amud', 'amud', 'This amud’s graphics, and a new idea for one'], ['oq', 'Open Questions on this amud', 'amud', 'The team’s Open Questions about this amud; ask a new one'],
@@ -3071,7 +3441,7 @@
       ['guide', 'Search the Guide', 'rules', 'Every look-up of the Guide at once: renderings, spelling, definitions, rulings, style'], ['gram', 'Grammar cards', 'rules', 'The English Workshop’s grammar cards: short rules with examples'],
       ['house', 'House spellings & italics', 'rules', 'The whole document against the Transliteration list: spellings and italics, fixed as tracked changes'], ['ws', 'Dictionaries (English Workshop)', 'rules', 'The English Workshop: dictionaries, grammar cards, the passage check, headers'], ['faq', 'Help & FAQ', 'rules', 'The site’s Help & FAQ, searchable'],
       ['ai', 'Ask Claude (English)', 'ask', 'Help with the English of what you picked: style, clearer wording, punctuation, the right word; a rewrite goes in as a tracked change'], ['cl', 'Chaim Levy edits this paragraph', 'ask', 'Chaim Levy suggests edits to this paragraph; you Apply the ones you want, as tracked changes'],
-      ['chaya', 'Ask Chaya: site & desk', 'ask', 'The team secretary: the site, your desk, deadlines, how things work'], ['acl', 'Ask Chaim Levy: Gemara ↗', 'ask', 'The site’s Ask Chaim Levy page (opens in the browser), with what you picked'],
+      ['chaya', 'Ask Chaya: site & desk', 'ask', 'The team secretary: the site, your desk, deadlines, how things work'], ['acl', 'Ask Chaim Levy', 'ask', 'Chaim Levy’s chat, here in the pane, as on the site’s Ask page: house style and every guidelines document, the Gemara, the delivered volumes; what you picked goes into the question'],
       ['ready', 'Before you submit', 'work', 'What is still open in this document: comments, AI changes, Hebrew, house spellings, typing slips'], ['go', 'Open another amud', 'work', 'Any amud’s files, the latest first: edit your own copy or read the file'], ['desk', 'My Desk', 'work', 'Your desk, as on the site'], ['shelf', 'My shelf (copies)', 'work', 'Your own copies of amudim: open or delete them'], ['dl', 'My deadlines', 'work', 'What is on your desk and when it is due'],
       ['pace', 'My Pace', 'work', 'Your hours and pace (the site’s My Pace)'], ['enotes', 'Notes on my editing', 'work', 'What later rounds said about your editing (My Desk)'],
       ['note', 'My private notes', 'work', 'Your own notes on this amud, kept on this computer only'], ['shop', 'Editing Workshop page ↗', 'work', 'This amud on the site’s Editing Workshop page (opens in the browser)'],
@@ -3089,9 +3459,9 @@
     var fold = !!S.tool && !S.grid;
     acts.innerHTML = sugHtml(fold ? null : tab) + '<div class="wa-tabs' + (fold ? ' fold' : '') + '" role="tablist">' + T.map(function (t) { return '<button type="button" role="tab" data-t="' + t[0] + '"' + (t[0] === tab ? ' class="on" aria-selected="true"' : '') + (t[0] === 'pin' ? ' title="Your pinned tools"' : (fold ? ' title="Show the ' + esc(t[1]) + ' tools"' : '')) + '>' + esc(t[1]) + '</button>'; }).join('') +
       '<button type="button" class="srch" data-t="tools" title="Find a tool, pin your favourites (Ctrl+Alt+Shift+O)" aria-label="Find a tool">⌕</button></div>' +
-      '<div class="wa-tools' + (fold ? ' fold' : '') + '">' + items.map(function (b) { return '<button type="button" data-x="' + b[0] + '" title="' + esc(b[3]) + (KEY[b[0]] ? ' (Ctrl+Alt+Shift+' + KEY[b[0]] + ')' : '') + '"' + (S.tool === b[0] ? ' class="on"' : '') + '>' + esc(b[1]) + '</button>'; }).join('') + '</div>';
+      (tab === 'sel' ? selHtml(fold) : '<div class="wa-tools' + (fold ? ' fold' : '') + '">' + items.map(function (b) { return '<button type="button" data-x="' + b[0] + '" title="' + esc(b[3]) + (KEY[b[0]] ? ' (Ctrl+Alt+Shift+' + KEY[b[0]] + ')' : '') + '"' + (S.tool === b[0] ? ' class="on"' : '') + '>' + esc(b[1]) + '</button>'; }).join('') + '</div>');
     $$('.wa-tabs button', acts).forEach(function (b) { b.addEventListener('click', function () { if (b.dataset.t === 'tools') return open('tools'); S.grid = !(S.tool && S.grid && S.tab === b.dataset.t); S.tab = b.dataset.t; setPref('tab', S.tab); drawActs(); }); });
-    $$('.wa-tools button, .wa-sug .chip', acts).forEach(function (b) { b.addEventListener('click', function () { act(b.dataset.x); }); });
+    $$('.wa-tools button, .wa-sug .chip', acts).forEach(function (b) { b.addEventListener('click', function () { if (b.dataset.why) return status(b.dataset.why, false, 5000); act(b.dataset.x, b.closest('.wa-sel') ? 'pick' : undefined); }); });
   }
   /* every tool, searchable, with a pin each */
   TOOLS.tools = function () {
@@ -3122,10 +3492,12 @@
     ['A', 'ai', 'Ask Claude (English)'], ['C', 'cl', 'Chaim Levy edits this paragraph'], ['T', 'sht', 'The Shtender at this amud'], ['D', 'desk', 'My Desk'],
     ['U', 'submit', 'Submit (hand in) this amud'], ['N', 'next', 'Next amud on my desk'], ['K', 'help', 'Help and shortcuts'],
     ['O', 'tools', 'All tools: find one, pin your favourites'], ['R', 'chk', 'Check this paragraph (grammar and spelling)'], ['Q', 'oq', 'Open Questions about this amud'], ['Y', 'chaya', 'Ask Chaya (the site, your desk)'],
-    ['S', 'house', 'House spellings & italics, whole amud'], ['B', 'ready', 'Before you submit: what is still open'], ['J', 'go', 'Open another amud']
+    ['S', 'house', 'House spellings & italics, whole amud'], ['B', 'ready', 'Before you submit: what is still open'], ['J', 'go', 'Open another amud'], ['I', 'acl', 'Ask Chaim Levy (chat, in the pane)'], ['X', 'cmt', 'Add a Word comment on the picked words']
   ];
-  function act(k) {
+  function act(k, from) {
     if (k === 'look') return open(lookKind()[0]);
+    if (k === 'cref') return copyRef();
+    if ((k === 'acl' || k === 'oq') && from === 'pick') return open(k, 'pick');
     if (k === 'submit') return submitDoc();
     if (k === 'next') return nextAmud();
     if (k === 'desk') return open('desk', 'sheet');
@@ -3199,6 +3571,7 @@
   TOOLS.set = function () {
     var b = card('Settings');
     b.innerHTML = '<div class="set"><label><input type="checkbox" data-p="follow"><span><b>Follow my selection.</b> While Find, Everywhere, Look up or Rendered is open, picking new words runs it again.</span></label>' +
+      '<label><input type="checkbox" data-p="wordAuto"><span><b>Open a Hebrew word’s card when I pick it.</b> One to three Hebrew words picked in the document open This Hebrew word: dictionaries, girsa, the line with Sefaria’s English.</span></label>' +
       '<label><input type="checkbox" data-p="copyOpen"><span><b>Open my own copy.</b> Opening an amud from the desk here, or Next ›, makes your copy (or reuses it), puts it on your shelf and opens it, as the site’s Editing Workshop does.</span></label>' +
       '<label><input type="checkbox" data-p="copyOffer"><span><b>Offer to make my copy</b> when the document open is an amud’s original file.</span></label>' +
       '<label><input type="checkbox" data-p="outOnTop"><span><b>Open site pages over Word.</b> In Word on a computer, a page outside Word (the Guide, the Workshop page, Ask Chaim Levy…) opens in a window over Word instead of a browser behind it. The first time, that window may ask you to sign in once.</span></label>' +
@@ -3219,15 +3592,19 @@
       find: 'Body and side notes. Nikkud and capitals are ignored unless you tick the box. Click a hit to go to it.',
       all: 'Through the site’s search, a few minutes behind the saves. Open at this place opens that amud at the words.',
       guide: 'How the phrase was rendered, headers, the Transliteration list, Definitions, House Rulings, the Style Guide and how editors usually change it. Hebrew is searched without nikkud.',
-      src: 'Pasuk, Rashi and Tosafos (the ones on your words first), Rishonim, Acharonim, Ein Mishpat, Masores HaShas, and how the manuscripts read those words. English words work too: the pane takes the Hebrew of their paragraph.',
+      src: 'Pasuk, Rashi and Tosafos (the ones on your words first), Rishonim, Acharonim, Ein Mishpat, Masores HaShas, and how the manuscripts read those words. Open a pasuk for the mefarshim on it (Targum, Rashi, Ibn Ezra, Ramban and more), each with Sefaria’s English. English words work too: the pane takes the Hebrew of their paragraph.',
       hist: 'From the writer’s draft through each editor, the mevaker and the final: what changed at each step, or the first draft against now.',
       ai: 'The way you would ask a chat: Check for style, Make it clearer, Punctuation only, Simpler words, Right word?, Shorter, Other options. Use this wording puts its rewrite in as a tracked change. For what the Gemara means, use Sources, the Shtender or Ask Chaim Levy.',
+      acl: 'The site’s own Ask Chaim Levy, here in the pane: the same answers and searches as the Ask page (every guidelines document, the delivered volumes, the source texts, library files). What you picked goes into the question box; type your question after it. The chat stays while you use other tools; New conversation starts again. + Picked adds what you picked now.',
+      cmt: 'Pick the words first. The quick buttons add a common note; Ctrl+Enter adds it. It goes in under your own name.',
+      sht: 'The Shtender fills the pane under the title; Site ↗ opens it full size in the browser.',
       cl: 'Aimed at the words you picked. Apply writes one in as a tracked change; Hebrew is never changed.',
       house: 'Body and side notes. Titles, headers, side notes set in italics, quoted words and source names before a daf are left alone. Tick what to fix; it goes in as tracked changes.',
       ready: 'Comments not resolved (and whose), the AI’s tracked changes still waiting, nikkud Word split off, house spellings and italics, typing slips (two spaces, a space before a stop, *asterisk* italics, placeholders). Then Submit.'
     };
     var tools = [];
     TABS.forEach(function (tb) { tools.push(['§', tb[1]]); REG().forEach(function (x) { if (x[2] === tb[0]) tools.push([x[1], x[3] + (MORE[x[0]] ? '. ' + MORE[x[0]] : '')]); }); });
+    tools.push(['The Selection tab', 'every action on the words you picked, from all the tabs, in four groups: Understand, Find, Edit, Ask & keep. A dimmed button cannot work on what is picked: click it and it says what it needs.']);
     tools.push(['Suggested · Recent', 'the lines above the tabs: the best tools for the words you picked (Hebrew, a word, a passage), and the tools you used last.']);
     b.innerHTML = '<details class="hs" open><summary>Getting started</summary><ol><li>Open an amud’s file in Word. Its name tells the pane which amud it is (BER17a…), shown under the title.</li><li>Press <b>Sign in</b> once with your Aleh Zayis account. Word remembers it.</li><li><b>Pick words</b> in the document: double-click a word or drag over a phrase. They show under Picked.</li><li>Press a button below them. With <i>Follow my selection</i> on (Settings), picking new words runs the open tool again.</li></ol></details>' +
       '<details class="hs" open><summary>The tools</summary><p>They sit in five tabs: <b>Selection</b> (what you picked), <b>Amud</b>, <b>Rules</b>, <b>Ask</b> and <b>My work</b>. <b>⌕</b> finds any tool by name; ☆ there pins it to a ★ tab of your own. <b>×</b> under Picked clears your words and closes the tool; × on a tool closes it.</p>' + tools.map(function (t) { return t[0] === '§' ? '<h4>' + esc(t[1]) + '</h4>' : '<p><b>' + esc(t[0]) + '</b>: ' + esc(t[1]) + '</p>'; }).join('') + '</details>' +
