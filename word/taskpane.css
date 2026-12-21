@@ -164,3 +164,7 @@ kbd { font: 600 10.5px/1 "Segoe UI", system-ui, sans-serif; border: 1px solid #c
 .pk-x:hover, .wa-card h3 .cx:hover { background: #ece6d6; color: var(--n); }
 .wa-card h3 .cx { margin-left: auto; }
 .wa-card h3 .x + .cx { margin-left: 2px; }
+.dsimg { overflow: auto; }
+.dsimg img { cursor: zoom-in; }
+.dsimg.big img { width: 220%; max-width: none; cursor: zoom-out; }
+.clmoved { background: #fff6e0; border: 1px solid #f0d58a; border-radius: 8px; padding: 6px 8px; margin: 0 0 8px; font-size: 12.5px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }

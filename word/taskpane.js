@@ -264,7 +264,8 @@
   async function paraMarked() {
     try {
       return await run(async function (ctx) {
-        var p = ctx.document.getSelection().paragraphs.getFirst(), ox = p.getOoxml(), t = canReviewed() ? p.getReviewedText('Current') : null; if (!t) p.load('text');
+        var s = ctx.document.getSelection(); s.load('text'); await ctx.sync();
+        var p = await selParagraph(ctx, s, s.text), ox = p.getOoxml(), t = canReviewed() ? p.getReviewedText('Current') : null; if (!t) p.load('text');
         await ctx.sync();
         var plain = clean(t ? t.value : p.text);
         return marked(ooxmlRuns(ox.value), plain) || plain;
@@ -295,11 +296,29 @@
     if (reviewedOk === null) { try { reviewedOk = TEST ? true : Office.context.requirements.isSetSupported('WordApi', '1.4'); } catch (e) { reviewedOk = false; } }
     return reviewedOk;
   }
+  /* the paragraph a selection is about: the one holding most of the selected words. Word's paragraphs.getFirst() is the
+     paragraph where the selection starts, which is the one above when a drag starts at the end of it (YB 21 Dec: "i search
+     a paragraph in ask chaim levy, and results came back for a different paragraph") */
+  async function selParagraph(ctx, s, selText) {
+    var ps = s.paragraphs; ps.load('items'); await ctx.sync();
+    if (ps.items.length <= 1) return ps.items[0] || s.paragraphs.getFirst();
+    var rv = canReviewed(), T = ps.items.map(function (p) { if (rv) return p.getReviewedText('Current'); p.load('text'); return null; });
+    await ctx.sync();
+    var chunks = clean(selText).split(/\n+/).map(function (c) { return c.replace(/\s+/g, ' ').trim(); }).filter(Boolean), best = 0, bestN = -1;
+    ps.items.forEach(function (p, i) {
+      var t = clean(rv ? T[i].value : p.text).replace(/\s+/g, ' '), n = 0;
+      chunks.forEach(function (c) { if (c.length > 1 && t.indexOf(c) > -1) n += c.length; });
+      if (n > bestN) { bestN = n; best = i; }
+    });
+    return ps.items[best];
+  }
   async function readSelection() {
     if (canReviewed()) {
       try {
         return await run(async function (ctx) {
-          var s = ctx.document.getSelection(), st = s.getReviewedText('Current'), p = s.paragraphs.getFirst(), pt = p.getReviewedText('Current');
+          var s = ctx.document.getSelection(), st = s.getReviewedText('Current');
+          await ctx.sync();
+          var p = await selParagraph(ctx, s, st.value), pt = p.getReviewedText('Current');
           await ctx.sync();
           var o = { text: clean(st.value), para: clean(pt.value), rich: null };
           if (o.text && o.text.length < 2000) { try { var ox = s.getOoxml(); await ctx.sync(); var pcs = ooxmlRuns(ox.value); if (marked(pcs, o.text)) o.rich = pcs; } catch (e) { } }
@@ -309,9 +328,9 @@
     }
     return run(async function (ctx) {
       var s = ctx.document.getSelection(); s.load('text');
-      var p = null;
-      try { p = s.paragraphs.getFirst(); p.load('text'); } catch (e) { p = null; }
       await ctx.sync();
+      var p = null;
+      try { p = await selParagraph(ctx, s, s.text); p.load('text'); await ctx.sync(); } catch (e) { p = null; }
       return { text: clean(s.text), para: p ? clean(p.text) : '' };
     });
   }
@@ -323,6 +342,15 @@
       try { await ctx.sync(); } catch (e) { if (!fns) throw e; fns = null; ps = ctx.document.body.paragraphs; ps.load('items/text'); await ctx.sync(); }
       var out = ps.items.map(function (p, i) { return { kind: 'Text', p: i, text: p.text || '' }; });
       if (fns) fns.items.forEach(function (f, i) { out.push({ kind: 'Side note', fn: i, text: (f.body && f.body.text) || '' }); });
+      /* the text as it reads now: what a tracked change deleted is left out, as in Picked (a Word without WordApi 1.4 keeps it) */
+      if (canReviewed()) {
+        try {
+          var rv = ps.items.map(function (p) { return p.getReviewedText('Current'); }), fv = fns ? fns.items.map(function (f) { return f.body.getReviewedText('Current'); }) : [];
+          await ctx.sync();
+          rv.forEach(function (r, i) { out[i].text = r.value || ''; });
+          fv.forEach(function (r, i) { out[ps.items.length + i].text = r.value || ''; });
+        } catch (e) { }
+      }
       return out;
     });
   }
@@ -336,6 +364,16 @@
       if (!host) throw new Error('That place is gone: the document changed. Find again.');
       var rs = host.search(wq(h.exact), { matchCase: true }); rs.load('items'); await ctx.sync();
       var r = rs.items[h.occ] || rs.items[0];
+      /* Word's own search can miss words with a tracked deletion between them: find the first and last words, and take
+         everything from one to the other */
+      if (!r) {
+        var w = h.exact.split(/\s+/), a = w.slice(0, Math.min(4, w.length)).join(' '), z = w.slice(-Math.min(4, w.length)).join(' ');
+        if (w.length > 1) {
+          var ra = host.search(wq(a), { matchCase: true }), rz = host.search(wq(z), { matchCase: true }); ra.load('items'); rz.load('items'); await ctx.sync();
+          var s0 = ra.items[Math.min(h.occ || 0, ra.items.length - 1)], e0 = rz.items.length === 1 ? rz.items[0] : rz.items[Math.min(h.occ || 0, rz.items.length - 1)];
+          if (s0 && e0) { try { r = s0.expandTo(e0); } catch (e) { r = s0; } }
+        }
+      }
       if (!r) throw new Error('Not found any more: the document changed. Find again.');
       r.select(); await ctx.sync();
     });
@@ -350,7 +388,7 @@
     var s; try { s = await readSelection(); } catch (e) { return; }
     nikkudCheck();
     var t = s.text.replace(/\s+/g, ' ').trim();
-    if (!t && s.para && s.para !== S.para) { S.para = s.para; if (pref('follow') && (S.tool === 'hist') && FOLLOW.hist) FOLLOW.hist(); return; }
+    if (!t && s.para && s.para !== S.para) { S.para = s.para; if (pref('follow') && (S.tool === 'hist' || S.tool === 'cl') && FOLLOW[S.tool]) FOLLOW[S.tool](); return; }
     if (t.length < 1 || t.length > 2000 || (t === S.pick && force !== true)) return;
     S.pick = t; S.para = s.para; S.at = Date.now(); S.rich = s.rich || null; S.pickMd = S.rich ? marked(S.rich, t) : t;
     drawPicked(); drawActs();
@@ -367,13 +405,16 @@
     $('[data-k=copy]', picked).addEventListener('click', function () { copy(S.pick, this); });
     $('[data-k=clr]', picked).addEventListener('click', clearPick);
   }
-  function lookKind() { if (!S.pick) return ['look', 'Look up', 'Dictionaries and house lists (English Workshop)']; if (isHeb(S.pick)) return ['rend', 'Rendered', 'How the delivered amudim rendered it (Guide)']; return words(S.pick) <= 3 ? ['look', 'Look up', 'Dictionaries and house lists (English Workshop)'] : ['check', 'Check', 'Check this passage (English Workshop)']; }
+  /* the third button on the Selection tab changes with what is picked: English words -> Look up, an English passage ->
+     Check passage, Hebrew -> How we rendered it */
+  function lookKind() { if (!S.pick) return ['look', 'Look up', 'Dictionaries and the house lists for an English word (English Workshop)']; if (isHeb(S.pick)) return ['rend', 'How we rendered it', 'How the delivered amudim translated these Hebrew words (Guide)']; return words(S.pick) <= 3 ? ['look', 'Look up', 'Dictionaries and the house lists for an English word (English Workshop)'] : ['check', 'Check passage', 'The English Workshop’s check of this passage: house style, word choice, grammar']; }
   var TOOLS = {}, FOLLOW = {};
   function open(k, arg) {
     S.tool = k; var tb = tabOf(k); if (tb && !(S.tab === 'pin' && (pref('pins') || []).indexOf(k) > -1)) S.tab = tb; drawActs();
     parkAll(k === 'look' || k === 'check' || k === 'ws' ? 'ws' : k);
     panel.innerHTML = '';
-    panel.scrollTop = 0; try { window.scrollTo(0, 0); } catch (e) { }
+    /* bring the tool into view: in a short pane the banner and Picked can push it below the fold (seen in Word on the web) */
+    try { var tp = acts.getBoundingClientRect().top; if (panel.getBoundingClientRect().top > window.innerHeight * 0.55) window.scrollBy(0, tp - 4); } catch (e) { }
     TOOLS[k](arg);
   }
   function card(title, extra) {
@@ -675,13 +716,25 @@
   TOOLS.cl = function () {
     var b = card('Chaim Levy · suggested edits');
     if (!S.para) { b.innerHTML = '<p>Select a few words in a paragraph (or click into it and double-click a word), then press <b>Chaim Levy</b>: he suggests edits to that paragraph, aimed at what you picked.</p><p class="mut"><b>Apply</b> writes an edit into the document as a tracked change, which you accept or reject as usual. The Hebrew is never changed.</p>'; return; }
-    clRun(b, S.para, S.pick);
+    var at = S.para;
+    clRun(b, at, S.pick);
+    /* picking words in another paragraph leaves these suggestions as they are, and says so */
+    FOLLOW.cl = function () {
+      if (!S.para || S.para === at) { var o = $('.clmoved', b.parentNode); if (o) o.remove(); return; }
+      if ($('.clmoved', b.parentNode)) return;
+      var n = el('div', 'clmoved', 'These edits are for the paragraph you picked before. <button class="btn pri" type="button">Suggest edits for this paragraph</button>');
+      b.parentNode.insertBefore(n, b);
+      $('button', n).addEventListener('click', function () { open('cl'); });
+    };
   };
   async function clRun(b, para, focus) {
     focus = focus && para.replace(/\s+/g, ' ').indexOf(focus.replace(/\s+/g, ' ').trim()) > -1 ? focus.trim() : '';
     if (!(await need(['id'], b, function () { clRun(b, para, focus); }))) return;
     b.innerHTML = '<p class="mut"><span class="spin"></span> Chaim Levy is reading the paragraph…</p>';
-    var pmd = await paraMarked(), itNote = pmd !== para && hasMarks(pmd) ? 'Italics in the paragraph are marked *like this*. In "find", copy the text WITHOUT the asterisks. In "replace", mark every italic word with *asterisks*, including italics you keep. ' : 'In "replace", mark italics with *asterisks*. ';
+    var pmd = await paraMarked();
+    /* the selection may have moved since: the italics are only used when they are of this very paragraph */
+    if (unmark(pmd).plain.replace(/\s+/g, ' ').trim() !== para.replace(/\s+/g, ' ').trim()) pmd = para;
+    var itNote = pmd !== para && hasMarks(pmd) ? 'Italics in the paragraph are marked *like this*. In "find", copy the text WITHOUT the asterisks. In "replace", mark every italic word with *asterisks*, including italics you keep. ' : 'In "replace", mark italics with *asterisks*. ';
     var prompt = 'You are Chaim Levy, the Aleh Zayis Gemara editor. Suggest edits to this paragraph from ' + (S.doc && S.doc.amud || 'an amud') + ' by the house rules (English only; never change any Hebrew). ' +
       (focus && focus !== para ? 'The editor selected these words; look at them first and at what is near them: "' + focus + '". ' : '') +
       itNote + 'Answer ONLY with JSON: {"edits":[{"find":"exact text from the paragraph, unique, at most 12 words","replace":"the new text","why":"short reason"}]} and at most 8 edits; {"edits":[]} if it is fine.\n\nPARAGRAPH:\n' + (hasMarks(pmd) ? pmd : para);
@@ -1844,7 +1897,7 @@
     } else {
       var hid = false; try { hid = sessionStorage.getItem('mdyWAnocopy') === D.path; } catch (e) { }
       if (S.copyMade) { box.className = 'wa-copy offer'; box.innerHTML = '<span><b>Your copy is open in its own ' + (onWeb() ? 'tab' : 'window') + '.</b> This one is still the original: close it so you don’t edit the original by mistake.</span><button type="button" class="lnk" data-k="shelf">My shelf</button>'; }
-      else if (!pref('copyOffer') || hid || !D.amud) { box.innerHTML = ''; box.className = 'wa-copy'; return; }
+      else if (!pref('copyOffer') || hid || !D.amud || !D.path || /^\/Shared Documents\/Claude\//i.test(D.path)) { box.innerHTML = ''; box.className = 'wa-copy'; return; }
       else {
       box.className = 'wa-copy offer';
       box.innerHTML = '<span><b>This is the original.</b> Work on your own copy instead: it goes on your shelf, as in the site’s Editing Workshop.</span>' +
@@ -1968,10 +2021,10 @@
     return houseP;
   }
   TOOLS.chk = function () {
-    var b = card('Check this paragraph', '<button class="x lnk" type="button" data-k="ws">English Workshop ›</button>');
+    var b = card('Fix grammar · this paragraph', '<button class="x lnk" type="button" data-k="ws">Check passage ›</button>');
     $('[data-k=ws]', b.parentNode).addEventListener('click', function () { open('check'); });
     FOLLOW.chk = function () { if (S.para) chkRun(b, S.para); };
-    if (!S.para) { b.innerHTML = '<p>Click into a paragraph (or pick words in it), then press <b>Check</b>: the English Workshop’s grammar and spelling check runs on the whole paragraph.</p><p class="mut"><b>Apply</b> writes a fix in as a tracked change. The Hebrew is skipped and never changed.</p>'; return; }
+    if (!S.para) { b.innerHTML = '<p>Click into a paragraph (or pick words in it), then press <b>Fix grammar</b>: a grammar and spelling check runs on the whole paragraph.</p><p class="mut"><b>Apply</b> writes a fix in as a tracked change. The Hebrew is skipped and never changed.</p>'; return; }
     chkRun(b, S.para);
   };
   async function chkRun(b, para) {
@@ -2115,7 +2168,7 @@
       $('[data-k=hb]', b).href = 'https://hebrewbooks.org/pdfpager.aspx?req=' + j.hb + '&pgnum=' + pg;
       $('[data-k=p]', b).disabled = at === 0; $('[data-k=n]', b).disabled = at === list.length - 1;
       var box = $('.dsimg', b); box.innerHTML = '<p class="mut"><span class="spin"></span></p>';
-      try { var buf = await spBuf(MZ + key + '/ds/' + ('00' + pg).slice(-3) + '.webp'); if (list[at] !== pg) return; var u = URL.createObjectURL(new Blob([buf], { type: 'image/webp' })); box.innerHTML = '<img alt="Dikdukei Soferim, page ' + pg + '" src="' + u + '">'; }
+      try { var buf = await spBuf(MZ + key + '/ds/' + ('00' + pg).slice(-3) + '.webp'); if (list[at] !== pg) return; var u = URL.createObjectURL(new Blob([buf], { type: 'image/webp' })); box.innerHTML = '<img alt="Dikdukei Soferim, page ' + pg + '" title="Click to enlarge; click again to fit" src="' + u + '">'; $('img', box).addEventListener('click', function () { box.classList.toggle('big'); }); }
       catch (e) { box.innerHTML = '<p class="mut">That page did not load (' + esc(e.message || e) + ').</p>'; }
     }
     $('[data-k=p]', b).addEventListener('click', function () { if (at > 0) { at--; show(); } });
@@ -2125,7 +2178,7 @@
 
   /* ---------- GRAPHICS for this amud (Graphics Requests), and a new idea ---------- */
   var GP_REQ = 'Graphics Requests', GP_THR = 'Graphics Thread';
-  var GP_SHORT = { 'Ideas': 'Idea', 'Making': 'With Claude', 'First-round approval': 'First-round editor', 'Content approval': 'Mevaker', 'Final approval': 'R’ Shonek', 'Designing': 'Designing', 'Ready to Go': 'Ready to Go', 'No graphic': 'No graphic', 'Dropped': 'Dropped' };
+  var GP_SHORT = { 'Ideas': 'An idea, not started', 'Making': 'Claude is making it', 'First-round approval': 'Waiting for the first-round editor', 'Content approval': 'Waiting for the mevaker', 'Final approval': 'Waiting for R’ Shonek', 'Designing': 'Being designed', 'Ready to Go': 'Ready to Go', 'No graphic': 'No graphic', 'Dropped': 'Dropped' };
   function gpApi(list) { return "/_api/web/lists/getbytitle('" + list + "')/items"; }
   TOOLS.gfx = async function () {
     var D = S.doc || {}, b = card('Graphics' + (D.amud ? ' · ' + D.amud.replace(/ \(\d\)$/, '') : ''), '<a class="x lnk" target="_blank" rel="noopener" href="' + esc(SITE + '/SitePages/Graphics.aspx?gtab=amud') + '">Graphics page ↗</a>');
@@ -2255,7 +2308,7 @@
     function go(c) { return run(async function (ctx) { var cs = ctx.document.body.getComments(); cs.load('items/id'); await ctx.sync(); var x = cs.items.filter(function (y) { return y.id === c.id; })[0]; if (x) { x.getRange().select(); await ctx.sync(); } }).then(null, function (e) { status(e.message || String(e), true); }); }
     function draw() {
       var c = list[at];
-      b.innerHTML = '<div class="row"><button class="btn" type="button" data-k="p">‹ Back</button><span class="mut">' + (at + 1) + ' of ' + list.length + (open1.length ? ' open' : '') + '</span><button class="btn pri" type="button" data-k="n">Next ›</button></div>' +
+      b.innerHTML = '<div class="row"><button class="btn" type="button" data-k="p">‹ Previous comment</button><span class="mut">' + (at + 1) + ' of ' + list.length + (open1.length ? ' open' : ' (all resolved)') + '</span><button class="btn pri" type="button" data-k="n">Next comment ›</button></div>' +
         '<div class="hit"><div class="meta"><b>' + esc(c.who || '') + '</b>' + (c.done ? '<span class="tag ok">resolved</span>' : '') + '</div>' + (c.on ? '<div class="mut">on “' + hebSpan(shortT(c.on, 120)) + '”</div>' : '') + '<div dir="auto" style="white-space:pre-wrap">' + hebSpan(c.text || '') + '</div>' +
         '<div class="acts"><button class="btn" type="button" data-k="go">Show it</button>' + (!c.done ? '<button class="btn" type="button" data-k="res">Mark resolved</button>' : '') + '</div></div>' +
         '<p class="mut">' + L.length + ' AI comment' + (L.length === 1 ? '' : 's') + ' in this document, ' + open1.length + ' open.</p>';
@@ -2400,7 +2453,7 @@
     var P = {}, order = [];
     L.forEach(function (f) {
       var seg = f.where.split(' › '), who = seg[1] || '';
-      if (!who || /^(claude|chaim levy|ai|ready)/i.test(who)) return;
+      if (!who || /^(claude|chaim levy|ai\b|ready|r[’'] ?draftowitz)/i.test(who) || /^writers$/i.test(seg[0] || '')) return;
       var sur = who.replace(/^(R[’']|Mrs\.?)\s*/i, '').trim().split(/\s+/).pop().toLowerCase();
       var t = (C.team || []).filter(function (p) { return p.key === sur; })[0];
       var k = t ? t.key : who;
@@ -2449,22 +2502,22 @@
   function REG() {
     var lk = lookKind();
     return [
-      ['find', 'Find', 'sel', 'Find the picked words in this document'], ['all', 'Everywhere', 'sel', 'Find them in every amud of the masechta, or its Finals'],
-      [lk[0], lk[1], 'sel', lk[2]], ['chk', 'Check', 'sel', 'Grammar and spelling of this paragraph; fixes go in as tracked changes'],
-      ['fix', 'Replace all', 'sel', 'Change one spelling everywhere in the document, as tracked changes'], ['note', 'Note it', 'sel', 'Add the picked words to my notes on this amud'],
-      ['src', 'Sources', 'amud', 'The Shtender’s sources on this line of the daf: Rashi, Tosafos, mefarshim, girsa'], ['sht', 'Shtender', 'amud', 'The daf and the Mesivta for this amud, here in the pane'],
-      ['ds', 'Dikdukei Soferim', 'amud', 'The scanned Dikdukei Soferim pages for this amud'], ['hist', 'History', 'amud', 'This paragraph in every file of the amud, stage by stage'],
-      ['gfx', 'Graphics', 'amud', 'This amud’s graphics, and a new idea for one'], ['oq', 'Questions', 'amud', 'Open Questions about this amud; ask a new one'],
-      ['aic', 'AI notes', 'amud', 'The AI Check’s comments in this document, one at a time'], ['notes', 'Comments', 'amud', 'Every Word comment in this document'],
-      ['who', 'People', 'amud', 'Who has worked on this amud, with their email'], ['fbk', 'Feedback', 'amud', 'Feedback to R’ Bressler, with the amud and phrase filled in'],
-      ['guide', 'Guide', 'rules', 'Every look-up of the Guide: renderings, spelling, definitions, rulings, style'], ['gram', 'Grammar', 'rules', 'The English Workshop’s grammar cards'],
+      ['find', 'Find here', 'sel', 'Find the picked words in this document'], ['all', 'Find in all amudim', 'sel', 'Find the picked words in every amud of the masechta, or only its Finals'],
+      [lk[0], lk[1], 'sel', lk[2]], ['chk', 'Fix grammar', 'sel', 'Grammar and spelling of this paragraph; each fix you Apply goes in as a tracked change'],
+      ['fix', 'Replace all', 'sel', 'Change one word or spelling everywhere in this document, as tracked changes'], ['note', 'Add to my notes', 'sel', 'Add the picked words to my private notes on this amud'],
+      ['src', 'Sources on this line', 'amud', 'The Shtender’s sources on this line of the daf: Rashi, Tosafos, mefarshim, girsa'], ['sht', 'Shtender (daf, Mesivta)', 'amud', 'The Shtender at this amud: the daf, the Mesivta and every source, here in the pane'],
+      ['ds', 'Dikdukei Soferim', 'amud', 'The scanned Dikdukei Soferim pages for this amud'], ['hist', 'Paragraph history', 'amud', 'This paragraph in every file of the amud, stage by stage'],
+      ['gfx', 'Graphics', 'amud', 'This amud’s graphics, and a new idea for one'], ['oq', 'Open Questions', 'amud', 'The team’s Open Questions about this amud; ask a new one'],
+      ['aic', 'AI Check comments', 'amud', 'The AI Check’s and Chaim Levy’s comments in this document, one at a time'], ['notes', 'All comments', 'amud', 'Every Word comment in this document; click one to go to it'],
+      ['who', 'Who worked on it', 'amud', 'Everyone whose file of this amud is on the site, with their email'], ['fbk', 'Send feedback', 'amud', 'Feedback to R’ Bressler, with the amud and the picked words filled in'],
+      ['guide', 'Search the Guide', 'rules', 'Every look-up of the Guide at once: renderings, spelling, definitions, rulings, style'], ['gram', 'Grammar cards', 'rules', 'The English Workshop’s grammar cards: short rules with examples'],
       ['ws', 'English Workshop', 'rules', 'Dictionaries, grammar cards, the passage check, headers'], ['faq', 'Help & FAQ', 'rules', 'The site’s Help & FAQ, searchable'],
-      ['ai', 'Ask Claude', 'ask', 'Ask Claude about the words you picked'], ['cl', 'Chaim Levy', 'ask', 'Suggested edits to this paragraph, applied as tracked changes'],
-      ['chaya', 'Ask Chaya', 'ask', 'The team secretary: the site, your desk, deadlines, how things work'], ['acl', 'Chaim Levy chat ↗', 'ask', 'The site’s Ask Chaim Levy page, with what you picked'],
-      ['desk', 'My Desk', 'work', 'Your desk, as on the site'], ['shelf', 'My shelf', 'work', 'Your own copies of amudim'], ['dl', 'Deadlines', 'work', 'What is on your desk and when it is due'],
+      ['ai', 'Ask Claude', 'ask', 'Ask Claude about the words you picked'], ['cl', 'Chaim Levy’s edits', 'ask', 'Chaim Levy suggests edits to this paragraph; you Apply the ones you want, as tracked changes'],
+      ['chaya', 'Ask Chaya', 'ask', 'The team secretary: the site, your desk, deadlines, how things work'], ['acl', 'Ask Chaim Levy ↗', 'ask', 'The site’s Ask Chaim Levy page (opens in the browser), with what you picked'],
+      ['desk', 'My Desk', 'work', 'Your desk, as on the site'], ['shelf', 'My shelf (copies)', 'work', 'Your own copies of amudim: open or delete them'], ['dl', 'My deadlines', 'work', 'What is on your desk and when it is due'],
       ['pace', 'My Pace', 'work', 'Your hours and pace (the site’s My Pace)'], ['enotes', 'Notes on my editing', 'work', 'What later rounds said about your editing (My Desk)'],
-      ['note', 'My notes', 'work', 'Your own notes on this amud, kept on this computer'], ['shop', 'Editing Workshop ↗', 'work', 'This amud on the site’s Editing Workshop page'],
-      ['set', 'Settings', 'work', 'Settings and the version'], ['help', 'Help', 'work', 'How to use the Workshop in Word, and the shortcuts']
+      ['note', 'My private notes', 'work', 'Your own notes on this amud, kept on this computer only'], ['shop', 'Workshop page ↗', 'work', 'This amud on the site’s Editing Workshop page (opens in the browser)'],
+      ['set', 'Settings', 'work', 'Settings and the version'], ['help', 'Help & shortcuts', 'work', 'How to use the Workshop in Word, and the keyboard shortcuts']
     ];
   }
   function tabOf(k) { if (k === 'look' || k === 'rend' || k === 'check') return 'sel'; var r = REG().filter(function (x) { return x[0] === k; })[0]; return r ? r[2] : null; }
