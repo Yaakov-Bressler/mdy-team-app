@@ -89,6 +89,16 @@
       "id": "azg_chaya",
       "type": "ExecuteFunction",
       "name": "AZG Workshop: Ask Chaya (the site, your desk)"
+    },
+    {
+      "id": "azg_house",
+      "type": "ExecuteFunction",
+      "name": "AZG Workshop: House style check of the whole document"
+    },
+    {
+      "id": "azg_ready",
+      "type": "ExecuteFunction",
+      "name": "AZG Workshop: Before you submit"
     }
   ],
   "shortcuts": [
@@ -216,6 +226,20 @@
       "key": {
         "default": "Ctrl+Alt+Shift+Y",
         "mac": "Command+Alt+Shift+Y"
+      }
+    },
+    {
+      "action": "azg_house",
+      "key": {
+        "default": "Ctrl+Alt+Shift+S",
+        "mac": "Command+Alt+Shift+S"
+      }
+    },
+    {
+      "action": "azg_ready",
+      "key": {
+        "default": "Ctrl+Alt+Shift+B",
+        "mac": "Command+Alt+Shift+B"
       }
     }
   ]

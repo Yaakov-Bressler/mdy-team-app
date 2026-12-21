@@ -168,3 +168,19 @@ kbd { font: 600 10.5px/1 "Segoe UI", system-ui, sans-serif; border: 1px solid #c
 .dsimg img { cursor: zoom-in; }
 .dsimg.big img { width: 220%; max-width: none; cursor: zoom-out; }
 .clmoved { background: #fff6e0; border: 1px solid #f0d58a; border-radius: 8px; padding: 6px 8px; margin: 0 0 8px; font-size: 12.5px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+
+/* 1.4: Suggested / Recent line, Before you submit rows, House style hits, Start here */
+.wa-sug { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 2px 0 6px; }
+.wa-sug .lbl { font-size: 11px; font-weight: 700; color: var(--m); text-transform: uppercase; letter-spacing: .04em; margin-right: 2px; }
+.wa-sug .chip.on { background: var(--n); color: #fff; border-color: var(--n); }
+.wa-sug.rec .chip { font-weight: 500; }
+.rdl { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.rd { display: flex; gap: 8px; align-items: flex-start; border: 1px solid var(--b); border-radius: 8px; padding: 6px 8px; }
+.rd .ic { flex: none; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; color: #fff; background: var(--m); }
+.rd.ok .ic { background: var(--ok); }
+.rd.bad .ic { background: var(--warn); }
+.rd .acts { margin-top: 4px; display: flex; gap: 4px; flex-wrap: wrap; }
+.rd .slip { display: block; margin-top: 3px; font-size: 12px; }
+.hsh .hsw { font-size: 12px; }
+ol.home { padding-left: 18px; margin: 4px 0 8px; }
+ol.home li { margin-bottom: 4px; }
