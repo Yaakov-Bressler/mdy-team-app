@@ -1550,7 +1550,7 @@
      1.2.0 (YB 21 Dec 2026: "when i open an amud on my desk it should automatical open a copy like the workshop on the site, and
      save it to my shelf" ... "this should be an option whenever someone opens an online version to create a copy and put on the
      shelf"): the site Editing Workshop's working copies, from Word.
-     Each editor's copies live in Shared Documents › Workshop copies › <their folder> (only they and the site owners can open it),
+     Each editor's copies live in Shared Documents › Claude › Workshop copies › <their folder> (only they and the site owners can open it),
      with shelf.json beside them ({items:{name:{src,srcMod,made,amud,sent}}}), exactly as the site's workshop keeps them, so the
      same copy shows on the site's shelf and here. A copy keeps the original's name, so My Desk's own hand-in form names and files
      it as usual. The original is never written.
@@ -1558,7 +1558,7 @@
        the banner on an original                        "Make my copy": the same, for the document that is open
        My shelf                                         every copy: open, delete (to the site's Recycle bin), handed in or not
      ====================================================================================================================== */
-  var COPIES = '/Shared Documents/Workshop copies', SHELF_FILE = 'shelf.json';
+  var COPIES = '/Shared Documents/Claude/Workshop copies', SHELF_FILE = 'shelf.json';
   /* site user id -> the editor's folder (both sign-ins of each person), the same table as the site's mdy-editshop.js */
   var COPY_FOLDER = { 11: "R' Bressler", 31: "R' Bressler", 28: "R' Waldman", 95: "R' Waldman", 19: "R' Goodman", 96: "R' Goodman", 18: "R' Muller", 97: "R' Muller",
     23: "R' Ochs", 90: "R' Ochs", 83: "R' Rosenfeld", 53: "R' Rosenfeld", 22: "R' Langer", 88: "R' Langer", 16: "R' Spetner", 91: "R' Spetner",
