@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.4.0';
+  var VERSION = '1.4.1';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -504,10 +504,47 @@
       res.innerHTML = '<p class="mut">' + list.length + ' file' + (list.length === 1 ? '' : 's') + ' (the site’s search, a few minutes behind the saves).</p>' + list.map(function (o, i) {
         var sum = esc(o.HitHighlightedSummary || '').replace(/&lt;c0&gt;/g, '<mark>').replace(/&lt;\/c0&gt;/g, '</mark>').replace(/&lt;ddd\/&gt;/g, '…');
         var rel = ''; try { rel = decodeURIComponent(new URL(o.Path).pathname).replace(F.ServerRelativeUrl + '/', '').replace(/\/[^\/]*$/, ''); } catch (e) { }
-        return '<div class="hit"><div class="meta"><b>' + esc(o.FileName || o.Title) + '</b><span>' + esc(rel) + '</span><span>' + esc(fmtTime(o.LastModifiedTime)) + '</span></div><div class="txt" dir="auto">' + sum + '</div>' +
-          '<div class="acts"><a class="btn" target="_blank" rel="noopener" href="' + esc(o.Path + '?web=1') + '">Open in the browser</a>' + (desk ? '<a class="btn" href="' + esc('ms-word:ofv|u|' + o.Path) + '">Open in Word (read)</a>' : '') + '</div></div>';
-      }).join('');
+        var here = D.path && allPath(o.Path) === D.path;
+        return '<div class="hit" data-i="' + i + '"><div class="meta"><b>' + esc(o.FileName || o.Title) + '</b><span>' + esc(rel) + '</span><span>' + esc(fmtTime(o.LastModifiedTime)) + '</span>' + (here ? '<span class="tag ok">this document</span>' : '') + '</div><div class="txt pas" dir="auto">' + sum + '</div>' +
+          '<div class="acts">' + (here ? '<button class="btn pri" type="button" data-go="' + i + '">Go to it</button>' : '<a class="btn pri" target="_blank" rel="noopener" data-at="' + i + '" href="' + esc(o.Path + '?web=1') + '">Open at this place ↗</a>' + (desk ? '<a class="btn" data-at="' + i + '" href="' + esc('ms-word:ofv|u|' + o.Path) + '">Open in Word (read)</a>' : '')) + '<button class="btn" type="button" data-cp="' + i + '">Copy the passage</button></div></div>';
+      }).join('') + '<p class="mut">Open at this place opens the file in a new tab; open the Workshop pane there (Home › Workshop) and it goes straight to your words.</p>';
+      /* each hit shows its whole paragraph, as the file reads now, with the words marked (as the Guide shows its passages;
+         YB 21 Dec: "the find in all amudim option opens the beginning of the amud, not the result") */
+      var PAS = [];
+      async function passage(i) {
+        var o = list[i], box = o && $('.hit[data-i="' + i + '"] .pas', res); if (!box) return;
+        try {
+          var P = await fileParas({ path: allPath(o.Path), mod: o.LastModifiedTime }), fq = fold(unpointed(q)), out = [];
+          P.forEach(function (t) { if (out.length >= 3) return; var m = foldMap(t.replace(/\u05BE/g, ' ')), k = m.f.indexOf(fq); if (k < 0) return; var a = m.map[k], z = m.map[k + fq.length - 1] + 1; while (z < t.length && /[\u0591-\u05C7]/.test(t[z])) z++; out.push({ t: t, a: a, z: z }); });
+          if (!out.length) return;
+          PAS[i] = out.map(function (x) { return x.t; }).join('\n\n');
+          box.innerHTML = out.map(function (x) { return '<p>' + hebSpan(x.t.slice(0, x.a)) + '<mark>' + hebSpan(x.t.slice(x.a, x.z)) + '</mark>' + hebSpan(x.t.slice(x.z)) + '</p>'; }).join('');
+        } catch (e) { }
+      }
+      (async function () { for (var i = 0; i < list.length && i < 12; i += 3) await Promise.all([passage(i), passage(i + 1), passage(i + 2)]); })();
+      $$('[data-at]', res).forEach(function (a) { a.addEventListener('click', function () { try { localStorage.setItem('mdyWaGoTo', JSON.stringify({ path: allPath(list[+a.dataset.at].Path), q: q, at: Date.now() })); } catch (e) { } }); });
+      $$('[data-go]', res).forEach(function (x) { x.addEventListener('click', function () { goToWords(q); }); });
+      $$('[data-cp]', res).forEach(function (x) { x.addEventListener('click', function () { var i = +x.dataset.cp; copy(PAS[i] || $('.hit[data-i="' + i + '"] .pas', res).textContent, x); }); });
     } catch (e) { res.innerHTML = '<p class="mut">The search did not answer (' + esc(e.message || e) + ').</p>'; }
+  }
+  function allPath(u) { try { return decodeURIComponent(new URL(u).pathname); } catch (e) { return String(u || ''); } }
+  /* Find in this document, then go to the first place (Find in all amudim's "Go to it" and "Open at this place") */
+  async function goToWords(q) {
+    S.pick = q; S.rich = null; S.pickMd = q; drawPicked(); open('find');
+    for (var n = 0; n < 40; n++) {
+      await new Promise(function (r) { setTimeout(r, 150); });
+      var h = $('.wa-panel .res .hit'); if (h) { h.click(); return; }
+      if (/Not in this/.test(($('.wa-panel .res') || {}).textContent || '')) return;
+    }
+  }
+  /* the file was opened from Find in all amudim in another tab: go to the words it was found for */
+  function pendingGoTo() {
+    try {
+      var j = JSON.parse(localStorage.getItem('mdyWaGoTo') || 'null'), D = S.doc || {};
+      if (!j || !D.path || j.path !== D.path || Date.now() - j.at > 15 * 60000) return;
+      localStorage.setItem('mdyWaGoTo', 'null');
+      setTimeout(function () { goToWords(j.q); }, 600);
+    } catch (e) { }
   }
   function fmtTime(s) { var d = new Date(s); if (isNaN(d)) return ''; return d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
   function platform() { try { return String(Office.context.diagnostics.platform || ''); } catch (e) { return ''; } }
@@ -2938,6 +2975,7 @@
       else Office.context.document.addHandlerAsync(Office.EventType.DocumentSelectionChanged, onSelection);
     } catch (e) { }
     pickUp();
+    pendingGoTo();
   }
   window.MDYWordAddin = { version: VERSION, _t: { tabOf: tabOf, parseName: parseName, docInfo: docInfo, phraseSearch: phraseSearch, fold: fold, foldMap: foldMap, clean: clean, isHeb: isHeb, wdiff: wdiff, guardRepair: guardRepair, guardFind: guardFind, locate: locate, bareToks: bareToks, docxEntries: docxEntries, likeness: function (a, b) { return likeness(bag(a), bag(b)); }, deskRead: deskRead, nextSheet: nextSheet, parseAmud: parseAmud, unpointed: unpointed } };
   /* a tool that fails out of sight (an error no card shows) says so in the status line instead of spinning */
