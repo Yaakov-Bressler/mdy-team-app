@@ -582,7 +582,7 @@
     }
     return out;
   }
-  function heTok(s) { return String(s || '').normalize('NFKD').replace(/[\u0591-\u05C7]/g, '').replace(/[^\u05d0-\u05ea\s]/g, ' ').split(/\s+/).filter(Boolean); }
+  function heTok(s) { return String(s || '').normalize('NFKD').replace(/[\u05BE\u05C0\u05C3]/g, ' ').replace(/[\u0591-\u05C7]/g, '').replace(/[^\u05d0-\u05ea\s]/g, ' ').split(/\s+/).filter(Boolean); }
   function enKey(s) { return fold(s).replace(/\s+/g, ' ').trim().replace(/^[\s.,;:!?"'()\[\]\u2014\u2013-]+|[\s.,;:!?"'()\[\]\u2014\u2013-]+$/g, ''); }
   function seqAt(t, s, q) { for (var k = 0; k < q.length; k++) if (t[s + k] !== q[k]) return false; return true; }
   /* the Guide's phrase search (Team App phraseSearch, Hebrew, whole words): a phrase may run on into the next line or two */
@@ -646,14 +646,15 @@
     return { groups: list, total: total };
   }
   TOOLS.rend = function () {
-    var b = card('How we rendered it', '<a class="x lnk" target="_blank" rel="noopener" href="' + esc(SITE + '/SitePages/Guide.aspx' + (S.pick ? '?rendered=' + encodeURIComponent(S.pick) : '')) + '">Guide ↗</a>');
-    b.innerHTML = '<div class="row"><input type="search" dir="rtl" class="he" placeholder="Hebrew phrase…"><button class="btn pri" type="button" data-k="go">Show</button></div><div class="res"></div>';
+    var b = card('How we rendered it', '<a class="x lnk" target="_blank" rel="noopener" href="' + esc(SITE + '/SitePages/Guide.aspx' + (S.pick && HEB.test(S.pick) ? '?rendered=' + encodeURIComponent(unpointed(hebOnly(S.pick))) : '')) + '">Guide ↗</a>');
+    b.innerHTML = '<div class="row"><input type="search" dir="rtl" class="he" placeholder="Hebrew phrase (nikkud is ignored)…"><button class="btn pri" type="button" data-k="go">Show</button></div><div class="res"></div>';
     var inp = $('input', b);
-    inp.value = S.pick && HEB.test(S.pick) ? hebOnly(S.pick) : '';
-    function go() { rendRun(b, inp.value.trim()); }
+    inp.value = S.pick && HEB.test(S.pick) ? unpointed(hebOnly(S.pick)) : '';
+    /* the search is without nikkud (YB 21 Dec: "why doesn't the search rendered in the addon strip nikkud?"): the box shows it so */
+    function go() { inp.value = unpointed(inp.value); rendRun(b, inp.value); }
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
     $('[data-k=go]', b).addEventListener('click', go);
-    FOLLOW.rend = function () { if (!isHeb(S.pick)) return; inp.value = hebOnly(S.pick); go(); };
+    FOLLOW.rend = function () { if (!isHeb(S.pick)) return; inp.value = unpointed(hebOnly(S.pick)); go(); };
     if (inp.value) go(); else inp.focus();
   };
   async function rendRun(b, q) {
@@ -819,7 +820,7 @@
     MDYDesk.setup({ siteUrl: SITE, token: function () { return token('sp', false); } });
     MDYSitePages.setup({ idToken: function (force) { return token('id', false, force); } });
   }
-  function unpointed(s) { return String(s || '').replace(/\u05BE/g, ' ').replace(/[\u0591-\u05C7]/g, '').replace(/\s+/g, ' ').trim(); }
+  function unpointed(s) { return String(s || '').normalize('NFKD').replace(/[\u05BE\u05C0\u05C3]/g, ' ').replace(/[\u0591-\u05C7]/g, '').replace(/\s+/g, ' ').trim(); }
   var FIN = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' };
   function bare(w) { return String(w || '').replace(/<[^>]*>/g, '').replace(/[\u0591-\u05C7]/g, '').replace(/[^\u05D0-\u05EA]/g, '').replace(/[ךםןףץ]/g, function (c) { return FIN[c]; }); }
   function bareToks(s) { return String(s || '').replace(/\u05BE/g, ' ').split(/\s+/).map(bare).filter(Boolean); }
