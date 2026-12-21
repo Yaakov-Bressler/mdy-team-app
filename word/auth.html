@@ -4,6 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sign in · Editing Workshop</title>
+  <script>
+    /* Returning to the task pane's own sign-in popup (MSAL in the pane reads this address and closes the window):
+       load nothing and leave the address alone. The Office sign-in window (opened by Word, another site) goes on below. */
+    (function () {
+      var mine = false;
+      try { mine = !!window.opener && window.opener.location.origin === location.origin; } catch (e) { mine = false; }
+      if (mine && /(^|[#&?])(code|error)=/.test(location.hash + location.search)) { window.__mdyPopupReturn = true; if (window.stop) window.stop(); }
+    })();
+  </script>
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
   <script src="../vendor/msal-browser.min.js"></script>
   <script src="../config.js"></script>
@@ -62,6 +71,7 @@
     }
     var started = false;
     function start() { if (started) return; started = true; go().catch(function (e) { msg('The sign-in did not finish: ' + (e.message || e), true); send({ ok: false, error: e.message || String(e) }); }); }
+    if (window.__mdyPopupReturn) return;
     if (window.Office && Office.onReady) Office.onReady(start); else start();
   })();
   </script>

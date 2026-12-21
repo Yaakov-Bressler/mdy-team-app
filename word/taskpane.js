@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.0.0';
+  var VERSION = '1.0.1';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -109,7 +109,8 @@
     loadTok();
     try {
       if (Office.context.requirements.isSetSupported('NestedAppAuth', '1.1') && msal.createNestablePublicClientApplication) {
-        A.pca = await msal.createNestablePublicClientApplication({ auth: { clientId: C.clientId, authority: 'https://login.microsoftonline.com/' + C.tenantId } });
+        /* where Word offers no nested sign-in, MSAL falls back to a popup: it returns to auth.html (registered), which stands aside */
+        A.pca = await msal.createNestablePublicClientApplication({ auth: { clientId: C.clientId, authority: 'https://login.microsoftonline.com/' + C.tenantId, redirectUri: new URL('auth.html', location.href).href } });
         A.mode = 'naa';
       }
     } catch (e) { A.pca = null; }
@@ -136,11 +137,14 @@
     if (!force) { var have = fresh(kind); if (have) return have; }
     if (A.mode === 'naa') {
       var req = { scopes: kind === 'sp' ? SP_SCOPES : ID_SCOPES, forceRefresh: !!force };
-      try { took(naaResult(kind, await A.pca.acquireTokenSilent(req))); return fresh(kind); }
+      try { took(naaResult(kind, await withTimeout(A.pca.acquireTokenSilent(req), 20000))); return fresh(kind); }
       catch (e) {
         if (!interactive) throw signInNeeded(e);
-        try { took(naaResult(kind, await A.pca.acquireTokenPopup(req))); return fresh(kind); }
+        try { took(naaResult(kind, await withTimeout(A.pca.acquireTokenPopup(req), 90000))); return fresh(kind); }
         catch (e2) {
+          A.lastErr = (e2.errorCode ? e2.errorCode + ': ' : '') + (e2.message || e2);
+          /* Office's sign-in hung or was refused: the next press of Sign in uses the sign-in window (auth.html) */
+          if (e2.timeout) { A.mode = 'dialog'; throw new Error('Office’s sign-in did not answer. Press Sign in again to use a sign-in window.'); }
           /* this Word, or this tenant's app registration, does not take the nested sign-in: the sign-in window does it instead */
           if (/redirect|50011|nested|broker|not.?supported|unsupported|9002326|invalid_request/i.test((e2.errorCode || '') + ' ' + (e2.message || ''))) { A.mode = 'dialog'; return token(kind, true, force); }
           throw e2;
@@ -152,6 +156,7 @@
     var v = fresh(kind); if (!v) throw new Error('The sign-in did not give the app what it needs.');
     return v;
   }
+  function withTimeout(p, ms) { return Promise.race([p, new Promise(function (res, rej) { setTimeout(function () { var e = new Error('timeout'); e.timeout = true; rej(e); }, ms); })]); }
   function signInNeeded(e) { var x = new Error('Sign in first.'); x.signIn = true; x.cause = e; return x; }
   function dialogSignIn() {
     if (A.busy) return A.busy;
@@ -175,7 +180,7 @@
   async function signIn(btn) {
     if (btn) { btn.disabled = true; btn.textContent = 'Signing in…'; }
     try { await token('sp', true); await token('id', true); status('Signed in as ' + (A.name || A.user) + '.'); return true; }
-    catch (e) { status(e.message || String(e), true, 8000); return false; }
+    catch (e) { A.lastErr = A.lastErr || ((e.errorCode ? e.errorCode + ': ' : '') + (e.message || e)); status(e.message || String(e), true, 12000); return false; }
     finally { drawWho(); if (btn) { btn.disabled = false; btn.textContent = 'Sign in'; } }
   }
   /* a tool that needs the site or Claude: signed in silently, or a card asking to sign in */
@@ -690,9 +695,12 @@
     var b = card('Settings');
     b.innerHTML = '<div class="set"><label><input type="checkbox" data-p="follow"><span><b>Follow my selection.</b> While Find, Everywhere, Look up or Rendered is open, picking new words runs it again.</span></label>' +
       '<label><input type="checkbox" data-p="clComment"><span><b>Mark Chaim Levy’s edits with a comment</b> (“Chaim Levy: …”, his reason). Word writes tracked changes under your own name; the comment shows they were his.</span></label></div>' +
-      '<p class="mut">Editing Workshop in Word ' + VERSION + (A.mode ? ' · sign-in: ' + (A.mode === 'naa' ? 'Office' : A.mode === 'dialog' ? 'window' : A.mode) : '') + (A.user ? ' · ' + esc(A.user) : '') + '</p>' +
+      '<p class="mut">Editing Workshop in Word ' + VERSION + (A.mode ? ' · sign-in: ' + (A.mode === 'naa' ? 'Office' : A.mode === 'dialog' ? 'window' : A.mode) : '') + (A.user ? ' · ' + esc(A.user) : '') + ' · ' + esc(platform()) + '</p>' +
+      (A.lastErr ? '<p class="mut">Last sign-in error: ' + esc(A.lastErr) + '</p>' : '') +
+      '<div class="row"><button class="btn" type="button" data-k="win">Sign in with a window instead</button></div>' +
       (fresh('sp') || fresh('id') ? '<div class="row"><button class="btn" type="button" data-k="out">Sign out of the add-in</button></div>' : '');
     $$('[data-p]', b).forEach(function (c) { c.checked = !!pref(c.dataset.p); c.addEventListener('change', function () { setPref(c.dataset.p, c.checked); }); });
+    $('[data-k=win]', b).addEventListener('click', function () { A.mode = 'dialog'; signIn(this).then(function () { TOOLS.set(); }); });
     var o = $('[data-k=out]', b); if (o) o.addEventListener('click', function () { A.tok = {}; A.name = A.user = ''; keepTok(); drawWho(); TOOLS.set(); });
   };
   TOOLS.help = function () {
