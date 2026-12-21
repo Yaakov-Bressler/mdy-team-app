@@ -8,11 +8,11 @@
            xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
            xsi:type="TaskPaneApp">
   <Id>f1ef1600-c7ec-4547-9c78-f92face3bcdb</Id>
-  <Version>1.0.0.0</Version>
+  <Version>1.1.0.0</Version>
   <ProviderName>Aleh Zayis Gemara</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="AZG Editing Workshop"/>
-  <Description DefaultValue="The Editing Workshop inside Word: pick words and Find, search every amud, look up, see how a Hebrew phrase was rendered, ask Claude, and take Chaim Levy's suggested edits as tracked changes."/>
+  <Description DefaultValue="The Editing Workshop inside Word: pick words and Find, search every amud and the Guide, read the Shtender sources and the amud history, ask Claude, take Chaim Levy's edits as tracked changes, and hand the amud in from My Desk."/>
   <IconUrl DefaultValue="https://yaakov-bressler.github.io/mdy-team-app/word/icon-32.png"/>
   <HighResolutionIconUrl DefaultValue="https://yaakov-bressler.github.io/mdy-team-app/word/icon-64.png"/>
   <SupportUrl DefaultValue="https://alehzayisgemara.sharepoint.com/SitePages/Editing-Workshop.aspx"/>
@@ -36,13 +36,18 @@
   <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
     <Hosts>
       <Host xsi:type="Document">
+        <!-- 1.1 (21 Dec 2026): one runtime for the pane and the keyboard shortcuts (shortcuts.json), so a shortcut pressed in the
+             document runs in the same page as the pane -->
+        <Runtimes>
+          <Runtime resid="Taskpane.Url" lifetime="long"/>
+        </Runtimes>
         <DesktopFormFactor>
           <GetStarted>
             <Title resid="GetStarted.Title"/>
             <Description resid="GetStarted.Description"/>
             <LearnMoreUrl resid="GetStarted.LearnMoreUrl"/>
           </GetStarted>
-          <FunctionFile resid="Commands.Url"/>
+          <FunctionFile resid="Taskpane.Url"/>
           <ExtensionPoint xsi:type="PrimaryCommandSurface">
             <OfficeTab id="TabHome">
               <Group id="AZG.Group">
@@ -91,9 +96,10 @@
         <bt:String id="Button.Label" DefaultValue="Workshop"/>
       </bt:ShortStrings>
       <bt:LongStrings>
-        <bt:String id="GetStarted.Description" DefaultValue="Open it from Home > Workshop. Pick words in the document and the pane offers Find, Everywhere, Look up, Ask Claude and Chaim Levy."/>
+        <bt:String id="GetStarted.Description" DefaultValue="Open it from Home > Workshop (or Ctrl+Alt+Shift+W). Pick words and the pane offers Find, the Guide, the Shtender sources, the amud history, Ask Claude and Chaim Levy; your desk, Submit and Next amud are on top."/>
         <bt:String id="Button.Tooltip" DefaultValue="Open the Editing Workshop: Find, Everywhere, Look up, Rendered, Ask Claude and Chaim Levy on the words you pick."/>
       </bt:LongStrings>
     </Resources>
   </VersionOverrides>
+  <ExtendedOverrides Url="https://yaakov-bressler.github.io/mdy-team-app/word/shortcuts.json"/>
 </OfficeApp>

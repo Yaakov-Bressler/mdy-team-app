@@ -1,0 +1,174 @@
+{
+  "actions": [
+    {
+      "id": "azgShow",
+      "type": "ExecuteFunction",
+      "name": "Open the AZG Editing Workshop"
+    },
+    {
+      "id": "azg_find",
+      "type": "ExecuteFunction",
+      "name": "AZG Workshop: Find the picked words in this document"
+    },
+    {
+      "id": "azg_all",
+      "type": "ExecuteFunction",
+      "name": "AZG Workshop: Everywhere: every amud of the masechta"
+    },
+    {
+      "id": "azg_guide",
+      "type": "ExecuteFunction",
+      "name": "AZG Workshop: Search the Guide (Hebrew without nikkud)"
+    },
+    {
+      "id": "azg_src",
+      "type": "ExecuteFunction",
+      "name": "AZG Workshop: Sources: the Shtender’s mefarshim on the words"
+    },
+    {
+      "id": "azg_hist",
+      "type": "ExecuteFunction",
+      "name": "AZG Workshop: History of this paragraph, stage by stage"
+    },
+    {
+      "id": "azg_look",
+      "type": "ExecuteFunction",
+      "name": "AZG Workshop: Look up / Rendered / Check"
+    },
+    {
+      "id": "azg_ai",
+      "type": "ExecuteFunction",
+      "name": "AZG Workshop: Ask Claude"
+    },
+    {
+      "id": "azg_cl",
+      "type": "ExecuteFunction",
+      "name": "AZG Workshop: Chaim Levy’s edits"
+    },
+    {
+      "id": "azg_sht",
+      "type": "ExecuteFunction",
+      "name": "AZG Workshop: The Shtender at this amud"
+    },
+    {
+      "id": "azg_desk",
+      "type": "ExecuteFunction",
+      "name": "AZG Workshop: My Desk"
+    },
+    {
+      "id": "azg_submit",
+      "type": "ExecuteFunction",
+      "name": "AZG Workshop: Submit (hand in) this amud"
+    },
+    {
+      "id": "azg_next",
+      "type": "ExecuteFunction",
+      "name": "AZG Workshop: Next amud on my desk"
+    },
+    {
+      "id": "azg_help",
+      "type": "ExecuteFunction",
+      "name": "AZG Workshop: Help and shortcuts"
+    }
+  ],
+  "shortcuts": [
+    {
+      "action": "azgShow",
+      "key": {
+        "default": "Ctrl+Alt+Shift+W",
+        "mac": "Command+Alt+Shift+W"
+      }
+    },
+    {
+      "action": "azg_find",
+      "key": {
+        "default": "Ctrl+Alt+Shift+F",
+        "mac": "Command+Alt+Shift+F"
+      }
+    },
+    {
+      "action": "azg_all",
+      "key": {
+        "default": "Ctrl+Alt+Shift+E",
+        "mac": "Command+Alt+Shift+E"
+      }
+    },
+    {
+      "action": "azg_guide",
+      "key": {
+        "default": "Ctrl+Alt+Shift+G",
+        "mac": "Command+Alt+Shift+G"
+      }
+    },
+    {
+      "action": "azg_src",
+      "key": {
+        "default": "Ctrl+Alt+Shift+M",
+        "mac": "Command+Alt+Shift+M"
+      }
+    },
+    {
+      "action": "azg_hist",
+      "key": {
+        "default": "Ctrl+Alt+Shift+H",
+        "mac": "Command+Alt+Shift+H"
+      }
+    },
+    {
+      "action": "azg_look",
+      "key": {
+        "default": "Ctrl+Alt+Shift+L",
+        "mac": "Command+Alt+Shift+L"
+      }
+    },
+    {
+      "action": "azg_ai",
+      "key": {
+        "default": "Ctrl+Alt+Shift+A",
+        "mac": "Command+Alt+Shift+A"
+      }
+    },
+    {
+      "action": "azg_cl",
+      "key": {
+        "default": "Ctrl+Alt+Shift+C",
+        "mac": "Command+Alt+Shift+C"
+      }
+    },
+    {
+      "action": "azg_sht",
+      "key": {
+        "default": "Ctrl+Alt+Shift+T",
+        "mac": "Command+Alt+Shift+T"
+      }
+    },
+    {
+      "action": "azg_desk",
+      "key": {
+        "default": "Ctrl+Alt+Shift+D",
+        "mac": "Command+Alt+Shift+D"
+      }
+    },
+    {
+      "action": "azg_submit",
+      "key": {
+        "default": "Ctrl+Alt+Shift+U",
+        "mac": "Command+Alt+Shift+U"
+      }
+    },
+    {
+      "action": "azg_next",
+      "key": {
+        "default": "Ctrl+Alt+Shift+N",
+        "mac": "Command+Alt+Shift+N"
+      }
+    },
+    {
+      "action": "azg_help",
+      "key": {
+        "default": "Ctrl+Alt+Shift+K",
+        "mac": "Command+Alt+Shift+K"
+      }
+    }
+  ]
+}

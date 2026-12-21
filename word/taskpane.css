@@ -90,3 +90,47 @@ ins { color: var(--ok); text-decoration: none; border-bottom: 1px solid var(--ok
 .wa-ws #mdyW .w-tabs button { padding: 7px 8px !important; font-size: 12.5px !important; }
 .wa-ws #mdyW .w-tabs button span { display: none !important; }
 .wa-ws #mdyW .lk-word { font-size: 26px !important; }
+
+/* 1.1.0: the amud bar, Guide/Sources/History sections, the desk and the Shtender in the pane, help */
+.wa-bar { display: flex; align-items: center; gap: 6px; padding: 5px 8px 5px 10px; background: #13294a; color: #e8ecf2; font-size: 12px; border-top: 1px solid rgba(255,255,255,.08); }
+.wa-bar:empty { display: none; }
+.wa-bar .ab-l { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wa-bar .ab-l b { color: var(--g); }
+.wa-bar .ab-b { display: flex; gap: 4px; }
+.wa-bar button { border: 1px solid rgba(214,170,71,.7); background: transparent; color: #fff; border-radius: 6px; padding: 2px 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.wa-bar button:hover, .wa-bar button:focus { background: var(--g); color: var(--n); outline: 0; }
+.wa-bar button[data-a=submit] { background: var(--g); color: var(--n); }
+.wa-bar button.hot { animation: wa-pulse 1.6s ease-in-out infinite; background: var(--g); color: var(--n); }
+@keyframes wa-pulse { 50% { box-shadow: 0 0 0 4px rgba(214,170,71,.45); } }
+.gsec { margin-top: 10px; }
+.gsec h4 { margin: 0 0 2px; font-size: 12.5px; color: var(--n); display: flex; align-items: center; gap: 6px; border-bottom: 1px solid #eef0f3; padding-bottom: 3px; }
+.gsec h4 .tag { font-weight: 600; }
+.wa-more { margin: 4px 0; }
+.srck { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.chip { border: 1px solid var(--b); background: var(--p); color: var(--n); border-radius: 999px; padding: 1px 9px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.chip span { color: var(--m); font-weight: 400; }
+details.src { border-top: 1px solid #eef0f3; padding: 5px 0; }
+details.src summary { cursor: pointer; font-size: 13px; }
+details.src summary .mut { font-size: 11px; }
+details.src summary .dh { color: var(--m); font-family: var(--hf); }
+details.src.on > summary { background: #fff6dc; border-radius: 5px; }
+details.src .srcb { padding: 4px 0 2px 8px; }
+details.src .txt.en { margin-top: 4px; color: #333; font-size: 12.5px; }
+.hit.gone { opacity: .6; }
+.hit.now { background: #f6f9ff; border-radius: 6px; padding-left: 4px; }
+.tag.stg { background: #e9e2cf; color: var(--n); }
+.rep { margin: 3px 0 0 10px; padding-left: 6px; border-left: 2px solid var(--b); font-size: 12.5px; }
+.wa-desk, .wa-sht, .wa-ws { background: #fff; border: 1px solid #dde1e6; border-radius: 10px; overflow: hidden; }
+.wa-desk { padding: 4px; }
+.wa-sht .sphost { min-width: 0; }
+.wa-sht .sphost.sp-shtender .mzpage { margin-left: 0 !important; width: auto !important; }
+.wa-sht .sphost.sp-shtender .mzpage:not(.mzmax) .mzbox { height: calc(100vh - 175px) !important; }
+details.hs { border-top: 1px solid #eef0f3; padding: 6px 0; }
+details.hs summary { cursor: pointer; font-weight: 700; color: var(--n); }
+details.hs p, details.hs ol { margin: 5px 0; }
+details.hs ol { padding-left: 18px; }
+table.keys { border-collapse: collapse; width: 100%; font-size: 12px; }
+table.keys td { border-top: 1px solid #eef0f3; padding: 3px 2px; vertical-align: top; }
+table.keys td:first-child { white-space: nowrap; padding-right: 6px; }
+kbd { font: 600 10.5px/1 "Segoe UI", system-ui, sans-serif; border: 1px solid #c9ccd2; border-bottom-width: 2px; border-radius: 4px; padding: 1px 4px; background: #fff; }
+.wa-acts button { flex: 1 1 30%; }

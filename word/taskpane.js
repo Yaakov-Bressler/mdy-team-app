@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.0.4';
+  var VERSION = '1.1.0';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -180,7 +180,7 @@
   }
   async function signIn(btn) {
     if (btn) { btn.disabled = true; btn.textContent = 'Signing in…'; }
-    try { await token('sp', true); await token('id', true); status('Signed in as ' + (A.name || A.user) + '.'); return true; }
+    try { await token('sp', true); await token('id', true); status('Signed in as ' + (A.name || A.user) + '.'); setTimeout(function () { barRefresh(); }, 500); return true; }
     catch (e) { A.lastErr = A.lastErr || ((e.errorCode ? e.errorCode + ': ' : '') + (e.message || e)); status(e.message || String(e), true, 12000); return false; }
     finally { drawWho(); if (btn) { btn.disabled = false; btn.textContent = 'Sign in'; } }
   }
@@ -266,13 +266,16 @@
   /* ---------- picked text ---------- */
   var selT = null;
   function onSelection() { clearTimeout(selT); selT = setTimeout(pickUp, 220); }
-  async function pickUp() {
+  /* force: read it even if it is the same (a shortcut from the document); a click into a paragraph (nothing picked)
+     still sets the paragraph, for History and Sources */
+  async function pickUp(force) {
     var s; try { s = await readSelection(); } catch (e) { return; }
     var t = s.text.replace(/\s+/g, ' ').trim();
-    if (t.length < 1 || t.length > 2000 || t === S.pick) return;
+    if (!t && s.para && s.para !== S.para) { S.para = s.para; if (pref('follow') && (S.tool === 'hist') && FOLLOW.hist) FOLLOW.hist(); return; }
+    if (t.length < 1 || t.length > 2000 || (t === S.pick && force !== true)) return;
     S.pick = t; S.para = s.para; S.at = Date.now();
     drawPicked(); drawActs();
-    if (pref('follow') && S.tool && FOLLOW[S.tool]) FOLLOW[S.tool]();
+    if (force !== true && pref('follow') && S.tool && FOLLOW[S.tool]) FOLLOW[S.tool]();
   }
   function drawPicked() {
     if (!S.pick) {
@@ -286,16 +289,19 @@
   }
   function lookKind() { if (!S.pick) return ['look', 'Look up', 'Dictionaries and house lists (English Workshop)']; if (isHeb(S.pick)) return ['rend', 'Rendered', 'How the delivered amudim rendered it (Guide)']; return words(S.pick) <= 3 ? ['look', 'Look up', 'Dictionaries and house lists (English Workshop)'] : ['check', 'Check', 'Check this passage (English Workshop)']; }
   function drawActs() {
-    var B = [['find', 'Find', 'Find it in this document'], ['all', 'Everywhere', 'Find it in every amud of the masechta'], lookKind(),
-      ['ai', 'Ask Claude', 'Ask Claude about it'], ['cl', 'Chaim Levy', 'Chaim Levy suggests edits to this paragraph; you choose what goes in, as tracked changes'], ['more', '⋯', 'More: note, feedback, Ask Chaim Levy, Shtender…']];
-    acts.innerHTML = B.map(function (b) { return '<button type="button" data-x="' + b[0] + '" title="' + esc(b[2]) + '"' + (S.tool === b[0] ? ' class="on"' : '') + '>' + esc(b[1]) + '</button>'; }).join('');
+    var B = [['find', 'Find', 'Find it in this document'], ['all', 'Everywhere', 'Find it in every amud of the masechta'], ['guide', 'Guide', 'Search the Guide: renderings, spelling, definitions, rulings, style (Hebrew without nikkud)'],
+      ['src', 'Sources', 'The Shtender’s sources on this line of the daf: Rashi, Tosafos, mefarshim, girsa'], ['hist', 'History', 'This paragraph in every file of the amud, stage by stage'], lookKind(),
+      ['ai', 'Ask Claude', 'Ask Claude about it'], ['cl', 'Chaim Levy', 'Chaim Levy suggests edits to this paragraph; you choose what goes in, as tracked changes'], ['more', '⋯', 'More: the Shtender, comments, notes, feedback, help…']];
+    var KEY = {}; KEYS.forEach(function (k) { KEY[k[1]] = k[0]; }); KEY.rend = KEY.check = KEY.look;
+    acts.innerHTML = B.map(function (b) { return '<button type="button" data-x="' + b[0] + '" title="' + esc(b[2]) + (KEY[b[0]] ? ' (Ctrl+Alt+Shift+' + KEY[b[0]] + ')' : '') + '"' + (S.tool === b[0] ? ' class="on"' : '') + '>' + esc(b[1]) + '</button>'; }).join('');
     $$('button', acts).forEach(function (b) { b.addEventListener('click', function () { open(b.dataset.x); }); });
   }
   var TOOLS = {}, FOLLOW = {};
   function open(k, arg) {
     S.tool = k; drawActs();
-    if (k !== 'look' && k !== 'check' && k !== 'ws') wsPark();
+    parkAll(k === 'look' || k === 'check' || k === 'ws' ? 'ws' : k);
     panel.innerHTML = '';
+    panel.scrollTop = 0; try { window.scrollTo(0, 0); } catch (e) { }
     TOOLS[k](arg);
   }
   function card(title, extra) {
@@ -391,18 +397,16 @@
 
   /* ---------- LOOK UP / CHECK: the site's own English Workshop, mounted here ---------- */
   var wsBox = null;
-  function wsPark() { if (wsBox && wsBox.parentNode) wsBox.parentNode.removeChild(wsBox); }
   async function wsShow(hash, after) {
     var b = card('English Workshop', '<a class="x lnk" target="_blank" rel="noopener" href="' + esc(SITE + '/SitePages/English-Workshop.aspx') + '">Open on the site ↗</a>');
     if (!(await need(['sp', 'id'], b, function () { open(S.tool); }))) return;
-    if (!wsBox) { wsBox = el('div', 'wa-ws'); wsBox.innerHTML = '<p class="mut" style="padding:10px"><span class="spin"></span> Opening the English Workshop…</p>'; }
+    if (!wsBox) { wsBox = BOX.ws = el('div', 'wa-ws'); wsBox.innerHTML = '<p class="mut" style="padding:10px"><span class="spin"></span> Opening the English Workshop…</p>'; }
     b.parentNode.replaceChild(wsBox, b);
     /* Office.js switches off history.replaceState/pushState in the pane (they are null there): set the hash itself */
     if (location.hash !== hash) location.hash = hash;
     if (!S.wsMounted) {
       try {
-        MDYDesk.setup({ siteUrl: SITE, token: function () { return token('sp', false); } });
-        MDYSitePages.setup({ idToken: function (force) { return token('id', false, force); } });
+        siteSetup();
         var host = el('div'); wsBox.innerHTML = ''; wsBox.appendChild(host);
         await MDYSitePages.show('workshop', host, {});
         S.wsMounted = true;
@@ -467,6 +471,7 @@
   /* the Guide's phrase search (Team App phraseSearch, Hebrew, whole words): a phrase may run on into the next line or two */
   function phraseSearch(sets, q) {
     var qt = heTok(q), n = qt.length, groups = {}, list = [], total = 0, CAP = 6000;
+    if (!HEB.test(q)) return engPhrase(sets, q);
     if (!n) return { groups: [], total: 0 };
     function add(rows, i, span, exact) {
       if (total >= CAP) return; total++;
@@ -492,6 +497,32 @@
           if (hit) { add(rows, i, span, false); break; }
           if (joined.length >= r.tok.length - 1 + n) break;
         }
+      }
+    });
+    list.sort(function (a, b) { return (b.exact - a.exact) || (b.hits.length - a.hits.length); });
+    return { groups: list, total: total };
+  }
+  /* English: the delivered amudim whose English has the words (a phrase may run on into the next line) */
+  function engPhrase(sets, q) {
+    var nq = enKey(q), groups = {}, list = [], total = 0;
+    if (nq.length < 2) return { groups: [], total: 0 };
+    var multi = nq.indexOf(' ') > -1;
+    function add(rows, i, span, exact) {
+      total++;
+      var parts = rows.slice(i, i + span), eng = parts.map(function (r) { return r.eng; }).join(' '), key = enKey(eng), gr = groups[key];
+      if (!gr) { gr = groups[key] = { eng: eng, rich: parts.every(function (r) { return r.rich; }) ? [].concat.apply([], parts.map(function (r, k) { return k ? [[' ', false]].concat(r.rich) : r.rich; })) : null, heb: parts.map(function (r) { return r.heb; }).join(' '), hits: [], exact: false }; list.push(gr); }
+      if (exact) gr.exact = true;
+      gr.hits.push({ m: rows[i].m, daf: rows[i].daf, part: rows[i].part });
+    }
+    sets.forEach(function (rows) {
+      for (var i = 0; i < rows.length && total < 6000; i++) {
+        var r = rows[i]; if (r.ne == null) r.ne = enKey(r.eng);
+        if (r.ne.indexOf(nq) > -1) { add(rows, i, 1, r.ne === nq); continue; }
+        if (!multi) continue;
+        var nr = rows[i + 1]; if (!nr || nr.daf !== r.daf || nr.part !== r.part) continue;
+        if (nr.ne == null) nr.ne = enKey(nr.eng);
+        var both = r.ne + ' ' + nr.ne, at = both.indexOf(nq);
+        if (at > -1 && at < r.ne.length) add(rows, i, 2, false);
       }
     });
     list.sort(function (a, b) { return (b.exact - a.exact) || (b.hits.length - a.hits.length); });
@@ -641,23 +672,936 @@
     });
   }
 
+  /* ======================================================================================================================
+     1.1.0 (YB 21 Dec 2026: "make this workshop almost replace using the sharepoint by supplying everything an editor needs
+     in one place"; Guide search with Hebrew searched without nikkud, the Shtender's sources on the picked words, the amud's
+     history of the picked words, submitting the amud and opening the next one, keyboard shortcuts, a help section).
+     ====================================================================================================================== */
+
+  /* ---------- shared helpers ---------- */
+  var siteReady = false;
+  function siteSetup() {
+    if (siteReady || !window.MDYDesk || !window.MDYSitePages) return;
+    siteReady = true;
+    MDYDesk.setup({ siteUrl: SITE, token: function () { return token('sp', false); } });
+    MDYSitePages.setup({ idToken: function (force) { return token('id', false, force); } });
+  }
+  function unpointed(s) { return String(s || '').replace(/\u05BE/g, ' ').replace(/[\u0591-\u05C7]/g, '').replace(/\s+/g, ' ').trim(); }
+  var FIN = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' };
+  function bare(w) { return String(w || '').replace(/<[^>]*>/g, '').replace(/[\u0591-\u05C7]/g, '').replace(/[^\u05D0-\u05EA]/g, '').replace(/[ךםןףץ]/g, function (c) { return FIN[c]; }); }
+  function bareToks(s) { return String(s || '').replace(/\u05BE/g, ' ').split(/\s+/).map(bare).filter(Boolean); }
+  function loose(w) { return w.length > 2 ? w[0] + w.slice(1).replace(/[וי]/g, '') : w; }
+  function folderApi(p) { return "/_api/web/GetFolderByServerRelativePath(decodedurl='" + encodeURIComponent(String(p).replace(/'/g, "''")) + "')"; }
+  async function spBuf(path) { return (await sp(fileApi(path) + '/$value', { raw: true })).arrayBuffer(); }
+  async function spJsonFile(path) { return (await sp(fileApi(path) + '/$value', { raw: true })).json(); }
+  function stripHtml(s) { var t = document.createElement('div'); t.innerHTML = String(s || ''); return (t.textContent || '').replace(/\s+/g, ' ').trim(); }
+  /* Sefaria's text with its bold (the dibbur hamaschil) kept and everything else as plain text */
+  function boldText(s) {
+    var t = String(s || '').replace(/<b>([\s\S]*?)<\/b>/gi, '\u0001$1\u0002').replace(/<br\s*\/?>/gi, ' ');
+    return hebSpan(stripHtml(t)).replace(/\u0001/g, '<b>').replace(/\u0002/g, '</b>');
+  }
+  function parseAmud(t) {
+    var m = /^\s*(.+?)\s+0*(\d{1,3})([ab])(?:\s*\(\s*(\d)\s*\))?\s*$/i.exec(String(t || '').replace(/\s*\(now[^)]*\)\s*$/, ''));
+    return m ? { mas: m[1].trim(), daf: +m[2], side: m[3].toLowerCase(), part: m[4] ? +m[4] : null } : null;
+  }
+  function sameAmud(t, a) { var b = parseAmud(t); a = typeof a === 'string' ? parseAmud(a) : a; return !!(a && b && b.mas.toLowerCase() === a.mas.toLowerCase() && b.daf === a.daf && b.side === a.side && (b.part || null) === (a.part || null)); }
+  function pool(items, n, fn) {
+    var i = 0, out = new Array(items.length);
+    function one() { if (i >= items.length) return Promise.resolve(); var k = i++; return Promise.resolve(fn(items[k], k)).then(function (v) { out[k] = v; }, function (e) { out[k] = { err: e }; }).then(one); }
+    var w = []; for (var j = 0; j < Math.min(n, items.length); j++) w.push(one());
+    return Promise.all(w).then(function () { return out; });
+  }
+  /* word-level differences (the Guide's edits look-up does the same): '=' same, '-' gone, '+' new */
+  function wtoks(x) { return String(x || '').match(/\S+/g) || []; }
+  function wkey(w) { return w.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/^[^A-Za-z0-9'\u05D0-\u05EA\u0591-\u05C7]+|[^A-Za-z0-9'\u05D0-\u05EA\u0591-\u05C7]+$/g, '') || w; }
+  function wdiff(a, b) {
+    var A = wtoks(a), B = wtoks(b), n = A.length, m = B.length;
+    if (n * m > 160000) return [['-', A], ['+', B]];
+    var ka = A.map(wkey), kb = B.map(wkey), L = [], i, j;
+    for (i = 0; i <= n; i++) L[i] = new Int32Array(m + 1);
+    for (i = n - 1; i >= 0; i--) for (j = m - 1; j >= 0; j--) L[i][j] = ka[i] === kb[j] && A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    var out = [];
+    function push(op, w) { if (out.length && out[out.length - 1][0] === op) out[out.length - 1][1].push(w); else out.push([op, [w]]); }
+    i = 0; j = 0;
+    while (i < n && j < m) {
+      if (A[i] === B[j]) { push('=', B[j]); i++; j++; }
+      else if (L[i + 1][j] >= L[i][j + 1]) push('-', A[i++]); else push('+', B[j++]);
+    }
+    while (i < n) push('-', A[i++]);
+    while (j < m) push('+', B[j++]);
+    return out;
+  }
+  function diffHtml(ops) {
+    return ops.map(function (o) { var t = hebSpan(o[1].join(' ')); return o[0] === '=' ? t : o[0] === '-' ? '<del>' + t + '</del>' : '<ins>' + t + '</ins>'; }).join(' ');
+  }
+  function diffCount(ops) { var n = 0; ops.forEach(function (o) { if (o[0] !== '=') n += o[1].length; }); return n; }
+  /* mark the picked words inside a passage (nikkud and capitals ignored), as escaped HTML */
+  function markIn(text, q) {
+    text = String(text || ''); q = String(q || '').replace(/\s+/g, ' ').trim();
+    if (!q) return hebSpan(text);
+    var fm = foldMap(text), fq = fold(q), at = fq ? fm.f.indexOf(fq) : -1;
+    if (at < 0) return hebSpan(text);
+    var s = fm.map[at], e = fm.map[at + fq.length - 1] + 1;
+    while (e < text.length && /[\u0591-\u05C7]/.test(text[e])) e++;
+    return hebSpan(text.slice(0, s)) + '<mark>' + hebSpan(text.slice(s, e)) + '</mark>' + hebSpan(text.slice(e));
+  }
+  function more(box, items, render, first, unit) {
+    first = first || 4;
+    function draw(all) {
+      box.innerHTML = items.slice(0, all ? 60 : first).map(render).join('') +
+        (!all && items.length > first ? '<button type="button" class="lnk wa-more">Show ' + Math.min(items.length, 60) + ' ' + (unit || 'results') + '</button>' : '');
+      var b = $('.wa-more', box); if (b) b.addEventListener('click', function () { draw(true); });
+    }
+    draw(false);
+  }
+
+  /* ---------- a docx's paragraphs as the file reads with every tracked change accepted ---------- */
+  var WNS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  function docxText(node) {
+    var s = '';
+    (function walk(n) {
+      for (var i = 0; i < n.childNodes.length; i++) {
+        var c = n.childNodes[i]; if (c.nodeType !== 1) continue;
+        var ln = c.localName;
+        if (ln === 't') s += c.textContent;
+        else if (ln === 'tab') s += '\t';
+        else if (ln === 'br' || ln === 'cr') s += ' ';
+        else if (ln === 'del' || ln === 'delText' || ln === 'instrText' || ln === 'moveFrom' || ln === 'footnoteReference' || ln === 'commentReference') continue;
+        else walk(c);
+      }
+    })(node);
+    return s;
+  }
+  function docxEntries(xml) {
+    var doc = new DOMParser().parseFromString(xml, 'application/xml'), body = doc.getElementsByTagNameNS(WNS, 'body')[0], out = [], heading = '';
+    function styleOf(p) { var ps = p.getElementsByTagNameNS(WNS, 'pStyle')[0]; return ps ? (ps.getAttributeNS(WNS, 'val') || ps.getAttribute('w:val') || '') : ''; }
+    function each(cn) {
+      for (var i = 0; i < cn.childNodes.length; i++) {
+        var n = cn.childNodes[i]; if (n.nodeType !== 1) continue;
+        if (n.localName === 'sdt') { var sc = n.getElementsByTagNameNS(WNS, 'sdtContent')[0]; if (sc) each(sc); continue; }
+        if (n.localName === 'p') {
+          var t = docxText(n).replace(/\u00a0/g, ' '), st = styleOf(n);
+          if (!t.trim()) continue;
+          if (/^(heading|title|berschrift)/i.test(st) || /^[1-6]$/.test(st)) { heading = t.trim(); out.push({ kind: 'h', text: heading }); continue; }
+          var cells = t.indexOf('\t') > -1 ? t.split(/\t+/).map(function (x) { return x.trim(); }).filter(Boolean) : null;
+          out.push({ kind: 'p', text: t.replace(/\t+/g, '   ').trim(), cells: cells && cells.length > 1 ? cells : null, heading: heading });
+        } else if (n.localName === 'tbl') {
+          var trs = n.getElementsByTagNameNS(WNS, 'tr');
+          for (var r = 0; r < trs.length; r++) {
+            var tcs = [];
+            for (var k = 0; k < trs[r].childNodes.length; k++) { var tc = trs[r].childNodes[k]; if (tc.nodeType === 1 && tc.localName === 'tc') tcs.push(docxText(tc).replace(/\s+/g, ' ').trim()); }
+            if (tcs.some(Boolean)) out.push({ kind: 'row', cells: tcs.filter(Boolean), text: tcs.filter(Boolean).join(' · '), heading: heading });
+          }
+        }
+      }
+    }
+    if (body) each(body);
+    out.forEach(function (e) { e.n = fold(e.text); });
+    return out;
+  }
+  async function docxXml(buf) {
+    if (!window.JSZip) throw new Error('The Word-file reader did not load.');
+    var z = await JSZip.loadAsync(buf), f = z.file('word/document.xml');
+    if (!f) throw new Error('not a Word file');
+    return f.async('string');
+  }
+
+  /* ---------- GUIDE: every look-up of the site's Guide page at once (Hebrew searched without nikkud) ---------- */
+  var GD = { res: null, docs: {}, edits: null, hdr: {}, lines: {} };
+  var GDOCS = [
+    { key: 'spell', label: 'Spelling (Transliteration list)', match: /translit/i, table: true },
+    { key: 'def', label: 'Definitions', match: /definition/i },
+    { key: 'rule', label: 'House Rulings: what’s our rule on it?', match: /rulings/i },
+    { key: 'style', label: 'Style Guide', match: /style guide/i }
+  ];
+  var SKIP_HEADS = /^(search words|notes to claude|open questions from claude|recent changes|start here)/i;
+  async function resFiles() {
+    if (!GD.res) GD.res = ((await sp(folderApi('/Shared Documents/' + (C.resourcesFolder || 'Resources')) + '/Files?$select=Name,ServerRelativeUrl,TimeLastModified,Length')).value || [])
+      .filter(function (f) { return /\.docx$/i.test(f.Name) && !/^~/.test(f.Name); });
+    return GD.res;
+  }
+  async function guideDoc(d) {
+    if (GD.docs[d.key]) return GD.docs[d.key];
+    GD.docs[d.key] = (async function () {
+      var fs = (await resFiles()).filter(function (f) { return d.match.test(f.Name); });
+      if (!fs.length) return null;
+      fs.sort(function (a, b) { return a.TimeLastModified < b.TimeLastModified ? 1 : -1; });
+      var f = fs[0], tag = f.TimeLastModified + '|' + f.Length, k = 'doc:' + f.Name, hit = await idbGet(k);
+      if (hit && hit.tag === tag) return { file: f, entries: hit.data };
+      var entries = docxEntries(await docxXml(await spBuf(f.ServerRelativeUrl)));
+      idbPut(k, { tag: tag, data: entries.map(function (e) { return { kind: e.kind, text: e.text, cells: e.cells, heading: e.heading }; }) });
+      return { file: f, entries: entries };
+    })();
+    GD.docs[d.key]['catch'](function () { delete GD.docs[d.key]; });
+    return GD.docs[d.key];
+  }
+  function searchDoc(doc, q, d) {
+    var nq = fold(q).trim(); if (!nq) return [];
+    var ws = nq.split(/\s+/).filter(Boolean), hits = [];
+    doc.entries.forEach(function (e) {
+      if (e.kind === 'h') return;
+      if (e.n == null) e.n = fold(e.text);
+      if (!d.table && SKIP_HEADS.test(e.heading || '')) return;
+      if (d.table && !(e.cells && e.cells.length > 1) && e.kind !== 'row') return;
+      if (!ws.every(function (w) { return e.n.indexOf(w) > -1; })) return;
+      var cells = (e.cells || []).map(fold), sc = 3;
+      if (cells.some(function (c) { return c === nq; })) sc = 0; else if (cells.some(function (c) { return c.indexOf(nq) === 0; })) sc = 1; else if (e.n.indexOf(nq) > -1) sc = 2;
+      hits.push({ e: e, sc: sc });
+    });
+    hits.sort(function (a, b) { return a.sc - b.sc; });
+    return hits.slice(0, 60).map(function (h) { return h.e; });
+  }
+  async function corpusPart(key, field) {
+    if (!CORP.idx) CORP.idx = await assetJson('corpus-index.json');
+    var out = [];
+    for (var i = 0; i < CORP.idx.masechtos.length; i++) {
+      var e = CORP.idx.masechtos[i], fn = e[field];
+      if (!fn) continue;
+      if (!GD[key][e.name]) {
+        var raw = await assetJson(fn);
+        GD[key][e.name] = raw.map(function (r) { return { m: e.name, daf: r[0], text: r[1] || '', rich: Array.isArray(r[2]) ? r[2] : null, kind: r[3], part: r[5] || 1 }; });
+      }
+      out.push(GD[key][e.name]);
+    }
+    return out;
+  }
+  /* headers and English-only lines: grouped by wording, the closest wording first, then the most used */
+  function textSearch(sets, q) {
+    var nq = enKey(q); if (nq.length < 2) return [];
+    var map = {}, list = [];
+    sets.forEach(function (rows) {
+      rows.forEach(function (h) {
+        if (h.ne == null) h.ne = enKey(h.text);
+        var at = h.ne.indexOf(nq); if (at < 0) return;
+        var sc = h.ne === nq ? 3 : at === 0 ? 2 : /[^a-z0-9']/.test(h.ne[at - 1]) ? 1 : 0, gr = map[h.ne];
+        if (!gr) { gr = map[h.ne] = { text: h.text, rich: h.rich, items: [], sc: sc }; list.push(gr); }
+        gr.sc = Math.max(gr.sc, sc); gr.items.push(h);
+      });
+    });
+    list.sort(function (a, b) { return b.sc - a.sc || b.items.length - a.items.length; });
+    return list;
+  }
+  function richOrText(rich, text) { return rich ? rich.map(function (s) { return s[1] ? '<em>' + hebSpan(s[0]) + '</em>' : hebSpan(s[0]); }).join('') : hebSpan(text); }
+  function whereList(hits) { return hits.slice(0, 6).map(function (h) { return h.m + ' ' + h.daf + (h.part > 1 ? ' (' + h.part + ')' : ''); }).join(' · ') + (hits.length > 6 ? ' · +' + (hits.length - 6) : ''); }
+  function guideQuery(t) { t = String(t || '').trim(); return isHeb(t) ? unpointed(hebOnly(t)) : t.replace(/^[^\w\u0590-\u05FF’']+|[^\w\u0590-\u05FF’']+$/g, ''); }
+  TOOLS.guide = function () {
+    var b = card('Guide', '<a class="x lnk" target="_blank" rel="noopener" data-k="gp">Guide page ↗</a>');
+    b.innerHTML = '<div class="row"><input type="search" dir="auto" placeholder="A word or phrase, English or Hebrew…"><button class="btn pri" type="button" data-k="go">Search</button></div><p class="mut" data-k="nk" style="margin:0"></p><div class="res"></div>';
+    var inp = $('input', b), gp = $('[data-k=gp]', b.parentNode);
+    function go() {
+      var raw = inp.value.trim(), q = HEB.test(raw) ? unpointed(raw) : raw;
+      if (q !== raw) inp.value = q;
+      var pointed = /[\u0591-\u05C7]/.test(raw) || (HEB.test(raw) && raw === guideQuery(S.pick) && /[\u0591-\u05C7]/.test(S.pick || ''));
+      $('[data-k=nk]', b).textContent = pointed ? 'Searching without nikkud, as the Guide does.' : '';
+      gp.href = SITE + '/SitePages/Guide.aspx' + (q && HEB.test(q) ? '?rendered=' + encodeURIComponent(q) : '');
+      guideRun(b, q);
+    }
+    inp.value = guideQuery(S.pick);
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
+    $('[data-k=go]', b).addEventListener('click', go);
+    FOLLOW.guide = function () { inp.value = guideQuery(S.pick); go(); };
+    if (inp.value) go(); else { gp.href = SITE + '/SitePages/Guide.aspx'; inp.focus(); }
+  };
+  async function guideRun(b, q) {
+    var res = $('.res', b); if (!q) { res.innerHTML = ''; return; }
+    if (!(await need(['sp'], res, function () { guideRun(b, q); }))) return;
+    var he = HEB.test(q), seq = (guideRun.seq = (guideRun.seq || 0) + 1);
+    var secs = [['rend', 'How was this phrase rendered?']].concat(he ? [] : [['hdr', 'Which header was used?'], ['line', 'English with no Hebrew before it']])
+      .concat(GDOCS.map(function (d) { return [d.key, d.label]; })).concat([['edit', 'How do editors usually change this?']]);
+    res.innerHTML = secs.map(function (s) { return '<section class="gsec" data-s="' + s[0] + '"><h4>' + esc(s[1]) + ' <span class="tag"><span class="spin"></span></span></h4><div class="gb"></div></section>'; }).join('') + '<p class="mut" data-k="none"></p>';
+    var none = [];
+    if (!res.__cp) { res.__cp = 1; res.addEventListener('click', function (e) { var x = e.target.closest && e.target.closest('[data-c]'); if (x) copy(x.getAttribute('data-c'), x); }); }
+    function fill(key, items, render, unit) {
+      if (seq !== guideRun.seq) return;
+      var sec = $('.gsec[data-s="' + key + '"]', res); if (!sec) return;
+      if (!items || !items.length) { none.push($('h4', sec).firstChild.textContent.trim()); sec.remove(); $('[data-k=none]', res).textContent = 'Nothing in: ' + none.join(' · ') + '.'; return; }
+      $('.tag', sec).textContent = items.length >= 60 ? '60+' : String(items.length);
+      more($('.gb', sec), items, render, 3, unit);
+    }
+    function failed(key, e) { var sec = $('.gsec[data-s="' + key + '"]', res); if (sec) { $('.tag', sec).textContent = '!'; $('.gb', sec).innerHTML = '<p class="mut">Did not load (' + esc(e.message || e) + ').</p>'; } }
+    var copyBtn = function (t) { return '<button class="btn" type="button" data-c="' + esc(t) + '">Copy</button>'; };
+    /* rendered: the delivered amudim */
+    corpus().then(function (sets) {
+      var r = phraseSearch(sets, q);
+      fill('rend', r.groups, function (g) {
+        return '<div class="hit"><div class="meta"><span class="tag' + (g.exact ? ' ok' : '') + '">×' + g.hits.length + '</span><span>' + esc(whereList(g.hits)) + '</span></div><div class="txt he" dir="rtl" lang="he">' + markIn(shortT(g.heb, 160), he ? q : '') + '</div><div class="txt">' + (g.rich ? richOrText(g.rich, g.eng) : markIn(g.eng, he ? '' : q)) + '</div><div class="acts">' + copyBtn(g.eng) + '</div></div>';
+      }, 'renderings');
+    }, function (e) { failed('rend', e); });
+    if (!he) {
+      corpusPart('hdr', 'hfile').then(function (sets) {
+        fill('hdr', textSearch(sets, q), function (g) { return '<div class="hit"><div class="meta"><span class="tag">×' + g.items.length + '</span><span>' + esc(whereList(g.items)) + '</span></div><div class="txt"><b>' + richOrText(g.rich, g.text) + '</b></div></div>'; }, 'headers');
+      }, function (e) { failed('hdr', e); });
+      corpusPart('lines', 'lfile').then(function (sets) {
+        fill('line', textSearch(sets, q), function (g) { return '<div class="hit"><div class="meta"><span class="tag">×' + g.items.length + '</span><span>' + esc(whereList(g.items)) + '</span></div><div class="txt">' + richOrText(g.rich, shortT(g.text, 260)) + '</div></div>'; }, 'lines');
+      }, function (e) { failed('line', e); });
+    }
+    GDOCS.forEach(function (d) {
+      guideDoc(d).then(function (doc) {
+        if (!doc) return fill(d.key, []);
+        fill(d.key, searchDoc(doc, q, d), function (e) {
+          var body = e.cells && e.cells.length > 1 ? '<b>' + markIn(e.cells[0], q) + '</b> · ' + e.cells.slice(1).map(function (c) { return markIn(c, q); }).join(' · ') : markIn(e.text, q);
+          return '<div class="hit">' + (e.heading ? '<div class="meta"><span>' + esc(shortT(e.heading, 80)) + '</span></div>' : '') + '<div class="txt" dir="auto">' + body + '</div></div>';
+        }, 'entries');
+      }, function (e) { failed(d.key, e); });
+    });
+    (GD.edits ? Promise.resolve(GD.edits) : assetJson('edits-index.json').then(function (j) {
+      GD.edits = (j.rows || []).map(function (r) { return { m: r[0], daf: r[1], who: r[2], heb: r[3], pre: r[4], fin: r[5], ch: !!r[6] }; });
+      return GD.edits;
+    })).then(function (rows) {
+      var f = fold(q), list = rows.filter(function (r) {
+        if (he) { if (r.hb == null) r.hb = fold(r.heb); return r.hb.indexOf(f) > -1; }
+        if (r.np == null) r.np = fold(r.pre); return r.np.indexOf(f) > -1;
+      });
+      list.sort(function (a, b) { return b.ch - a.ch; });
+      fill('edit', list.slice(0, 60), function (r) {
+        return '<div class="hit"><div class="meta"><span class="tag' + (r.ch ? ' fix' : ' ok') + '">' + (r.ch ? 'changed' : 'kept') + '</span><span>' + esc(r.m + ' ' + r.daf + (r.who ? ' · ' + r.who : '')) + '</span></div>' + (r.heb ? '<div class="txt he" dir="rtl" lang="he">' + esc(shortT(r.heb, 120)) + '</div>' : '') + '<div class="txt">' + (r.ch ? diffHtml(wdiff(r.pre, r.fin)) : markIn(r.fin, he ? '' : q)) + '</div></div>';
+      }, 'passages');
+    }, function (e) { failed('edit', e); });
+  }
+
+  /* ---------- SOURCES: the Shtender's sources (Sefaria, line by line) on the picked words, and the manuscripts ---------- */
+  var SFX = 'https://www.sefaria.org', SEFNAME = { Berachos: 'Berakhot', Shabbos: 'Shabbat' };
+  var MZ = '/Shared Documents/Claude/Mesivta/';
+  var srcC = {}, txC = {};
+  function sfFetch(u) { return (window.__mdyOrigFetch || fetch)(u).then(function (r) { if (!r.ok) throw new Error('Sefaria answered ' + r.status); return r.json(); }); }
+  function amudBase(p) { return p.daf + p.side; }
+  function sefAmud(mas, am) {
+    var k = mas + ' ' + am; if (srcC[k]) return srcC[k];
+    var ref = SEFNAME[mas] + '.' + am;
+    srcC[k] = Promise.all([sfFetch(SFX + '/api/v3/texts/' + encodeURIComponent(ref)), sfFetch(SFX + '/api/links/' + encodeURIComponent(ref) + '?with_text=0')['catch'](function () { return []; })]).then(function (r) {
+      var ver = (r[0].versions || []).filter(function (v) { return v.language === 'he' || v.actualLanguage === 'he'; })[0] || (r[0].versions || [])[0] || {};
+      var segs = (ver.text || []).map(stripHtml), bySeg = {};
+      (r[1] || []).forEach(function (l) {
+        if (!l || !l.ref) return;
+        var mm = new RegExp(am + ':(\\d+)(?:-(\\d+))?').exec(l.anchorRef || '') || /:(\d+)(?:-(\d+))?$/.exec(l.anchorRef || ''); if (!mm) return;
+        var s0 = +mm[1], s1 = mm[2] ? +mm[2] : s0;
+        for (var s = s0; s <= Math.min(s1, s0 + 40); s++) (bySeg[s] = bySeg[s] || []).push(l);
+      });
+      return { ref: SEFNAME[mas] + ' ' + am, segs: segs, toks: segs.map(bareToks), bySeg: bySeg };
+    });
+    srcC[k]['catch'](function () { delete srcC[k]; });
+    return srcC[k];
+  }
+  /* the line(s) of the amud the words are on: the words in a row, else the line with most of them */
+  function locate(T, q, lz) {
+    var f = lz ? loose : function (x) { return x; }, qq = q.map(f), flat = [], at = [];
+    T.forEach(function (t, i) { t.forEach(function (w) { flat.push(f(w)); at.push(i); }); });
+    for (var s = 0; s + qq.length <= flat.length; s++) {
+      var ok = true; for (var k = 0; k < qq.length; k++) if (flat[s + k] !== qq[k]) { ok = false; break; }
+      if (ok) { var a = at[s], z = at[s + qq.length - 1], L = []; for (var x = a; x <= z; x++) L.push(x + 1); return { lines: L, exact: true }; }
+    }
+    return null;
+  }
+  function bestLine(T, q) {
+    var best = -1, bn = 0, set = {}; q.forEach(function (w) { set[loose(w)] = 1; });
+    T.forEach(function (t, i) { var n = 0, seen = {}; t.forEach(function (w) { var l = loose(w); if (set[l] && !seen[l]) { seen[l] = 1; n++; } }); if (n > bn) { bn = n; best = i; } });
+    return best >= 0 && bn >= Math.max(2, Math.ceil(Object.keys(set).length * 0.5)) ? { lines: [best + 1], exact: false } : null;
+  }
+  var RISH = ['Rabbeinu Chananel', 'Rif', 'HaMaor', 'Rosh', 'Tosafot HaRosh', 'Tosafot Rid', 'Ramban', 'Chiddushei Ramban', 'Rashba', "Ra'ah", 'Ritva', 'Ran', 'Rabbeinu Yonah', 'Meiri', 'Shita Mekubetzet', 'Piskei Tosafot', "Chiddushei HaRa'ah", 'Rav Nissim Gaon', 'Tosafot Yeshanim', 'Nimukei Yosef', 'Yad Ramah', 'Rabbeinu Gershom', 'Tosafot HaRid', 'Tosafot Ri HaZaken', 'Tosafot Shantz', 'Sirilio', 'Shibolei HaLeket'];
+  var SDROP = /Abraham Cohen|Steinsaltz|Reshimot Shiurim|Sha'arei Torat|Tziyyun LeNefesh|Kehati|Hartman|Peninei Halakhah|Mareh HaBazak|Footnotes|Notes and Corrections|Introductions to|English Explanation|Sources and References/;
+  var KINDS = [['p', 'Pasuk'], ['r', 'Rashi'], ['t', 'Tosafos'], ['m', 'Rishonim'], ['a', 'Acharonim'], ['e', 'Ein Mishpat'], ['h', 'Poskim'], ['s', 'Masores HaShas'], ['f', 'Rif'], ['i', 'Ein Yaakov'], ['j', 'Yerushalmi']];
+  function srcKind(l) {
+    var c = l.category || '', ct = (l.collectiveTitle && l.collectiveTitle.en) || '', it = l.index_title || '';
+    if (SDROP.test(it) || SDROP.test(ct)) return '';
+    if (/^Jerusalem Talmud/.test(it)) return 'j';
+    if (/^Rif /.test(it)) return 'f';
+    if (/^Ein Yaakov/.test(it)) return 'i';
+    if (/mesorat hashas/i.test(l.type || '')) return 's';
+    if (c === 'Tanakh') return 'p';
+    if (/ein mishpat/i.test(l.type || '') || c === 'Halakhah' && /^(Mishneh Torah|Shulchan Arukh|Tur|Sefer Mitzvot Gadol)/.test(it)) return 'e';
+    if (c === 'Commentary' && ct === 'Rashi') return 'r';
+    if (c === 'Commentary' && ct === 'Tosafot') return 't';
+    if (c === 'Commentary') return RISH.indexOf(ct) >= 0 ? 'm' : 'a';
+    if (c === 'Halakhah') return 'h';
+    return '';
+  }
+  function srcTitle(l) { var he = l.collectiveTitle && l.collectiveTitle.he, k = srcKind(l); return k === 'p' || k === 'e' || k === 'h' || k === 's' ? (l.sourceHeRef || l.ref) : (he || (l.collectiveTitle && l.collectiveTitle.en) || l.index_title || l.ref); }
+  function sefText(ref) {
+    if (txC[ref]) return txC[ref];
+    txC[ref] = sfFetch(SFX + '/api/v3/texts/' + encodeURIComponent(ref) + '?version=hebrew&version=english').then(function (j) {
+      var V = j.versions || [], he = V.filter(function (v) { return v.language === 'he' || v.actualLanguage === 'he'; })[0], en = V.filter(function (v) { return v.language === 'en' || v.actualLanguage === 'en'; })[0];
+      function flat(t) { return Array.isArray(t) ? [].concat.apply([], t.map(flat)) : t ? [String(t)] : []; }
+      return { he: flat(he && he.text).join(' '), en: flat(en && en.text).join(' ') };
+    });
+    txC[ref]['catch'](function () { delete txC[ref]; });
+    return txC[ref];
+  }
+  var mzIdx = null, gfC = {};
+  async function girsaFor(mas, am, q) {
+    var key = mas.toLowerCase(), k = key + '/' + am;
+    if (!gfC[k]) gfC[k] = Promise.all([spJsonFile(MZ + key + '/w/' + am + '.json'), spJsonFile(MZ + key + '/fs/' + am + '.json')]);
+    gfC[k]['catch'](function () { delete gfC[k]; });
+    var r = await gfC[k], W = (r[0].w || []).map(bare), F = r[1] || {};
+    var loc = locate([W], q) || locate([W], q, true); if (!loc) return null;
+    /* the index range in our words: find the run again (locate gives lines, here the one "line" is the whole amud) */
+    var i0 = -1, qq = q.map(loose), WW = W.map(loose);
+    for (var s = 0; s + qq.length <= WW.length && i0 < 0; s++) { var ok = true; for (var j = 0; j < qq.length; j++) if (WW[s + j] !== qq[j]) { ok = false; break; } if (ok) i0 = s; }
+    if (i0 < 0) return null;
+    var i1 = i0 + q.length - 1, wit = {};
+    (F.wit || []).forEach(function (w) { wit[w[0]] = w[1]; });
+    var rows = (F.v || []).filter(function (v) { return v[0] >= i0 && v[0] <= i1; });
+    return { rows: rows, wit: wit, words: r[0].w, t: F.t || '' };
+  }
+  function sigNames(sig, wit) {
+    var L = Array.isArray(sig) ? sig : String(sig || '').split(/[\s,]+/).filter(Boolean);
+    return L.map(function (s) { return wit[s] || s; });
+  }
+  TOOLS.src = function () {
+    var D = S.doc || {}, b = card('Sources on the words', '<button class="x lnk" type="button" data-k="sht">Shtender</button>');
+    $('[data-k=sht]', b.parentNode).addEventListener('click', function () { open('sht'); });
+    FOLLOW.src = function () { srcRun(b); };
+    srcRun(b);
+  };
+  async function srcRun(b) {
+    var D = S.doc || {};
+    if (!D.mas || !D.p || !SEFNAME[D.mas]) { b.innerHTML = '<p class="mut">This document’s name does not say which amud it is (e.g. BER17a…), so the Shtender cannot tell which daf to read.</p>'; return; }
+    var hq = hebOnly(S.pick || ''), from = 'the words you picked';
+    if (bareToks(hq).length < 1) { hq = hebOnly(S.para || ''); from = 'the Hebrew of this paragraph'; }
+    var q = bareToks(hq);
+    if (!q.length) { b.innerHTML = '<p>Pick words in the document: Hebrew words, or English in a paragraph with Hebrew in it. The Sources show what the Shtender has on that line of the daf.</p>'; return; }
+    var am = amudBase(D.p);
+    b.innerHTML = '<p class="mut"><span class="spin"></span> Reading ' + esc(D.mas + ' ' + am) + ' on Sefaria…</p>';
+    var A; try { A = await sefAmud(D.mas, am); } catch (e) { b.innerHTML = '<p class="mut">Sefaria did not answer (' + esc(e.message || e) + '). <a target="_blank" rel="noopener" href="' + esc(SFX + '/' + SEFNAME[D.mas] + '.' + am + '?lang=bi&with=all') + '">Open the amud on Sefaria ↗</a></p>'; return; }
+    var loc = locate(A.toks, q) || locate(A.toks, q, true) || (q.length > 1 ? bestLine(A.toks, q) : null);
+    if (!loc && from === 'the words you picked' && S.para) { var q2 = bareToks(hebOnly(S.para)); if (q2.length) { loc = locate(A.toks, q2) || bestLine(A.toks, q2); if (loc) { q = q2; from = 'the Hebrew of this paragraph'; } } }
+    if (!loc) { b.innerHTML = '<p class="mut">These words are not on ' + esc(D.mas + ' ' + am) + ' as Sefaria has the daf' + (D.p.part ? '' : '') + '. Pick a few words of the Gemara’s Hebrew.</p><div class="row"><button class="btn" type="button" data-k="sht">Open the Shtender</button></div>'; $('[data-k=sht]', b).addEventListener('click', function () { open('sht'); }); return; }
+    var qs = {}; q.forEach(function (w) { qs[loose(w)] = 1; });
+    var lineHtml = loc.lines.map(function (n) {
+      return '<div class="txt he" dir="rtl" lang="he">' + String(A.segs[n - 1] || '').split(/\s+/).map(function (w) { var x = bare(w); return x && qs[loose(x)] ? '<mark>' + esc(w) + '</mark>' : esc(w); }).join(' ') + '</div>';
+    }).join('');
+    var links = [], seen = {};
+    loc.lines.forEach(function (n) { (A.bySeg[n] || []).forEach(function (l) { if (!seen[l.ref]) { seen[l.ref] = 1; links.push(l); } }); });
+    var by = {}; links.forEach(function (l) { var k = srcKind(l); if (k) (by[k] = by[k] || []).push(l); });
+    var lineRef = A.ref + ':' + loc.lines[0] + (loc.lines.length > 1 ? '-' + loc.lines[loc.lines.length - 1] : '');
+    var h = '<div class="hit" style="border:0;padding-top:0"><div class="meta"><b>' + esc(D.mas + ' ' + am) + ', line ' + loc.lines.join('–') + '</b><span>' + (loc.exact ? 'from ' + esc(from) : 'the closest line to ' + esc(from)) + '</span><a target="_blank" rel="noopener" href="' + esc(SFX + '/' + lineRef.replace(/ /g, '_').replace(/:/g, '.') + '?lang=bi&with=all') + '">Sefaria ↗</a></div>' + lineHtml + '</div>';
+    h += '<div class="srck">' + KINDS.filter(function (k) { return by[k[0]]; }).map(function (k) { return '<button type="button" class="chip" data-g="' + k[0] + '">' + esc(k[1]) + ' <span>' + by[k[0]].length + '</span></button>'; }).join('') + '</div>';
+    if (!links.length) h += '<p class="mut">Sefaria has no sources on this line.</p>';
+    h += KINDS.filter(function (k) { return by[k[0]]; }).map(function (k) {
+      return '<section class="gsec" data-g="' + k[0] + '"><h4>' + esc(k[1]) + ' <span class="tag">' + by[k[0]].length + '</span></h4>' + by[k[0]].map(function (l, i) {
+        return '<details class="src" data-ref="' + esc(l.ref) + '"><summary><span class="he" dir="rtl" lang="he">' + esc(srcTitle(l)) + '</span> <span class="mut">' + esc(l.ref) + '</span><span class="dh" dir="rtl" lang="he"></span></summary><div class="srcb"><p class="mut"><span class="spin"></span></p></div></details>';
+      }).join('') + '</section>';
+    }).join('');
+    h += '<section class="gsec" data-g="girsa"><h4>Girsa: how the manuscripts read these words <span class="tag"><span class="spin"></span></span></h4><div class="gb"></div></section>';
+    b.innerHTML = h;
+    $$('.srck .chip', b).forEach(function (c) { c.addEventListener('click', function () { var s = $('.gsec[data-g="' + c.dataset.g + '"]', b); if (s) s.scrollIntoView({ block: 'start', behavior: 'smooth' }); }); });
+    function fillText(d) {
+      if (d.__f) return d.__f; var ref = d.getAttribute('data-ref');
+      d.__f = sefText(ref).then(function (t) {
+        $('.srcb', d).innerHTML = (t.he ? '<div class="txt he" dir="rtl" lang="he">' + boldText(t.he) + '</div>' : '') + (t.en ? '<div class="txt en">' + boldText(t.en) + '</div>' : '') +
+          '<div class="acts"><a class="btn" target="_blank" rel="noopener" href="' + esc(SFX + '/' + ref.replace(/ /g, '_').replace(/:/g, '.') + '?lang=bi') + '">Sefaria ↗</a><button class="btn" type="button" data-k="cp">Copy</button></div>';
+        $('[data-k=cp]', d).addEventListener('click', function () { copy(stripHtml(t.he) + (t.en ? '\n\n' + stripHtml(t.en) : ''), this); });
+        return t;
+      }, function (e) { d.__f = null; $('.srcb', d).innerHTML = '<p class="mut">Sefaria did not answer (' + esc(e.message || e) + ').</p>'; });
+      return d.__f;
+    }
+    $$('details.src', b).forEach(function (d) { d.addEventListener('toggle', function () { if (d.open) fillText(d); }); });
+    /* Rashi and Tosafos: read the dibbur hamaschil of each, and put the ones on the picked words first, open */
+    ['r', 't'].forEach(function (k) {
+      var sec = $('.gsec[data-g="' + k + '"]', b); if (!sec) return;
+      var ds = $$('details.src', sec).slice(0, 14);
+      pool(ds, 4, function (d) { return fillText(d); }).then(function () {
+        var hits = [];
+        ds.forEach(function (d) {
+          var bb = $('.srcb .he b', d), dh = bb ? bb.textContent : '';
+          if (dh) $('.dh', d).textContent = ' · ' + shortT(dh, 50);
+          var dt = bareToks(dh), n = 0; dt.forEach(function (w) { if (qs[loose(w)]) n++; });
+          if (dt.length && n >= Math.min(2, dt.length)) hits.push(d);
+        });
+        hits.reverse().forEach(function (d) { d.classList.add('on'); d.parentNode.insertBefore(d, $('details.src', sec)); });
+        if (hits.length) { hits[hits.length - 1].open = true; $('h4 .tag', sec).textContent = hits.length + ' on these words · ' + ds.length; }
+      });
+    });
+    var gs = $('.gsec[data-g=girsa]', b);
+    girsaFor(D.mas, am, q).then(function (G) {
+      if (!G || !G.rows.length) { $('.tag', gs).textContent = '0'; $('.gb', gs).innerHTML = '<p class="mut">' + (G ? 'The manuscripts read these words as our text does.' : 'Not matched to the Shtender’s text of the amud.') + '</p>'; return; }
+      $('.tag', gs).textContent = G.rows.length;
+      more($('.gb', gs), G.rows, function (v) {
+        var rd = (v[2] || []).map(function (x) { return '<div><span class="he" dir="rtl" lang="he">' + (x[0] ? esc(x[0]) : '<i>missing</i>') + '</span> <span class="mut">' + esc(sigNames(x[1], G.wit).join(', ')) + '</span></div>'; }).join('');
+        return '<div class="hit"><div class="meta"><b class="he" dir="rtl" lang="he">' + esc(G.words[v[0]] || v[1] || '') + '</b>' + (v[3] ? '<span class="tag">adds after it</span>' : '') + '</div>' + rd + '</div>';
+      }, 4, 'words');
+    }, function () { $('.tag', gs).textContent = '–'; $('.gb', gs).innerHTML = '<p class="mut">The Shtender has no manuscript readings for this amud yet.</p>'; });
+  }
+
+  /* ---------- SHTENDER: the site's Shtender in the pane, at this amud ---------- */
+  var BOX = {};
+  function parkAll(keep) { Object.keys(BOX).forEach(function (k) { if (k !== keep && BOX[k] && BOX[k].parentNode !== hold) hold.appendChild(BOX[k]); }); }
+  var hold = null;
+  TOOLS.sht = async function () {
+    var D = S.doc || {};
+    var b = card('Shtender' + (D.amud ? ' · ' + D.amud : ''), '<a class="x lnk" target="_blank" rel="noopener" href="' + esc(SITE + '/SitePages/Shtender.aspx' + (D.amud ? '?amud=' + encodeURIComponent(D.amud) : '')) + '">Open on the site ↗</a>');
+    if (!(await need(['sp'], b, function () { open('sht'); }))) return;
+    siteSetup();
+    var box = BOX.sht || (BOX.sht = el('div', 'wa-sht'));
+    b.parentNode.replaceChild(box, b);
+    if (!box.firstChild) box.innerHTML = '<p class="mut" style="padding:10px"><span class="spin"></span> Opening the Shtender…</p>';
+    try {
+      await MDYSitePages.show('shtender', box, { amud: D.amud || '' });
+      $$(':scope > p.mut', box).forEach(function (x) { x.remove(); });
+    } catch (e) { box.innerHTML = '<p class="mut" style="padding:10px">The Shtender did not open (' + esc(e.message || e) + ').</p>'; }
+  };
+  /* ---------- HISTORY: this paragraph in every file of the amud, stage by stage, with what changed each time ---------- */
+  var STAGE_RANK = { writers: 1, editors: 2, mevakrim: 3, 'final editing': 4, proofreading: 5, final: 6 };
+  var HSKIP = /^(archive|resources|graphics|forms|old|_)/i;
+  var hC = {};
+  async function walkFolder(path, depth, out) {
+    var d = await sp(folderApi(path) + '?$select=Name&$expand=Files,Folders');
+    (d.Files || []).forEach(function (f) { out.push({ Name: f.Name, path: f.ServerRelativeUrl, mod: f.TimeLastModified, len: +f.Length || 0 }); });
+    if (depth <= 0) return;
+    var subs = (d.Folders || []).filter(function (x) { return !HSKIP.test(x.Name); });
+    await pool(subs, 6, function (x) { return walkFolder(x.ServerRelativeUrl, depth - 1, out); });
+  }
+  async function amudFiles(D) {
+    var k = D.mas + '|' + D.p.daf + D.p.side + '|' + (D.p.part || '');
+    var c = hC[k]; if (c && Date.now() - c.at < 300000) return c.p;
+    var p = (async function () {
+      var F = await masFolder(D.mas); if (!F) throw new Error('There is no folder for ' + D.mas + ' in the library.');
+      var top = ((await sp(folderApi(F.ServerRelativeUrl) + '/Folders?$select=Name,ServerRelativeUrl')).value || []).filter(function (x) { return !HSKIP.test(x.Name) && x.Name !== 'Forms'; });
+      var all = [];
+      await pool(top, 4, function (st) { var L = []; return walkFolder(st.ServerRelativeUrl, 3, L).then(function () { L.forEach(function (f) { f.stage = st.Name; }); all = all.concat(L); }); });
+      var mine = all.filter(function (f) {
+        if (!/\.docx$/i.test(f.Name) || /^~/.test(f.Name)) return false;
+        var q = parseName(f.Name); if (!q || q.daf !== D.p.daf || q.side !== D.p.side) return false;
+        return !D.p.part || !q.part || q.part === D.p.part;
+      });
+      mine.forEach(function (f) { f.rank = STAGE_RANK[f.stage.toLowerCase()] || 7; f.where = f.path.replace(F.ServerRelativeUrl + '/', '').replace(/\/[^\/]*$/, '').replace(/\//g, ' › '); });
+      mine.sort(function (a, b) { return a.rank - b.rank || (a.mod < b.mod ? -1 : 1); });
+      return mine;
+    })();
+    hC[k] = { at: Date.now(), p: p };
+    p['catch'](function () { delete hC[k]; });
+    return p;
+  }
+  var paraC = {};
+  async function fileParas(f) {
+    var k = f.path + '|' + f.mod; if (paraC[k]) return paraC[k];
+    paraC[k] = spBuf(f.path).then(docxXml).then(function (xml) { return docxEntries(xml).filter(function (e) { return e.kind !== 'h' || true; }).map(function (e) { return e.text; }); });
+    paraC[k]['catch'](function () { delete paraC[k]; });
+    return paraC[k];
+  }
+  /* how alike two paragraphs are: the Hebrew counts double (it stays while the English is edited) */
+  function bag(t) {
+    var m = {}, n = 0;
+    bareToks(hebOnly(t)).forEach(function (w) { m['h' + w] = (m['h' + w] || 0) + 2; n += 2; });
+    (fold(t.replace(/[\u0590-\u05FF\uFB1D-\uFB4F]+/g, ' ')).match(/[a-z0-9']+/g) || []).forEach(function (w) { m['e' + w] = (m['e' + w] || 0) + 1; n++; });
+    return { m: m, n: n };
+  }
+  function likeness(A, B) { var c = 0; Object.keys(A.m).forEach(function (k) { if (B.m[k]) c += Math.min(A.m[k], B.m[k]); }); return A.n + B.n ? 2 * c / (A.n + B.n) : 0; }
+  TOOLS.hist = function () {
+    var b = card('History of this paragraph', '<button class="x lnk" type="button" data-k="all">Every file ›</button>');
+    $('[data-k=all]', b.parentNode).addEventListener('click', function () { var D = S.doc || {}; window.open(SITE + '/' + (C.historyPage || 'SitePages/History.aspx') + (D.amud ? '?amud=' + encodeURIComponent(D.amud) : ''), '_blank', 'noopener'); });
+    FOLLOW.hist = function () { if (S.histPara !== S.para) histRun(b); };
+    histRun(b);
+  };
+  async function histRun(b) {
+    var D = S.doc || {};
+    if (!D.mas || !D.p) { b.innerHTML = '<p class="mut">This document’s name does not say which amud it is (e.g. BER17a…), so its other files cannot be found.</p>'; return; }
+    if (!S.para) { b.innerHTML = '<p>Click into a paragraph (or pick words in it). History shows that paragraph in every file of ' + esc(D.amud) + ': the writer’s draft, each editor’s, the mevaker’s, the final, with what changed at each step.</p>'; return; }
+    if (!(await need(['sp'], b, function () { histRun(b); }))) return;
+    var para = S.para, pick = S.pick, seq = (histRun.seq = (histRun.seq || 0) + 1);
+    S.histPara = para;
+    b.innerHTML = '<p class="mut"><span class="spin"></span> Finding every file of ' + esc(D.amud) + '…</p>';
+    var files;
+    try { files = await amudFiles(D); } catch (e) { b.innerHTML = '<p class="mut">The library did not answer (' + esc(e.message || e) + ').</p>'; return; }
+    if (seq !== histRun.seq) return;
+    files = files.filter(function (f) { return !D.path || f.path.toLowerCase() !== D.path.toLowerCase(); }).slice(-24);
+    if (!files.length) { b.innerHTML = '<p class="mut">No other files of ' + esc(D.amud) + ' in the stage folders.</p>'; return; }
+    b.innerHTML = '<p class="mut"><span class="spin"></span> Reading ' + files.length + ' file' + (files.length === 1 ? '' : 's') + '…</p>';
+    var target = bag(para);
+    var got = await pool(files, 4, function (f) {
+      return fileParas(f).then(function (P) {
+        var best = null, bs = 0;
+        P.forEach(function (t, i) { var s = likeness(target, bag(t)); if (s > bs) { bs = s; best = i; } });
+        if (best == null || bs < 0.35) return { f: f, text: null, score: bs };
+        /* a paragraph Word split in two in an older file: take its neighbour too when that brings it closer */
+        var t = P[best], n2 = P[best + 1] ? t + ' ' + P[best + 1] : null;
+        if (n2 && likeness(target, bag(n2)) > bs + 0.05) t = n2;
+        return { f: f, text: t, score: bs };
+      });
+    });
+    if (seq !== histRun.seq) return;
+    var V = got.filter(function (g) { return g && !g.err; });
+    V.push({ f: { Name: D.name || 'This document', where: 'Open in Word now', stage: 'now', mod: new Date().toISOString(), now: true }, text: para, score: 1 });
+    var mode = store().histMode || 'chg';
+    function draw() {
+      var prev = null, shown = 0;
+      var h = '<div class="tabs"><button type="button" data-m="chg"' + (mode === 'chg' ? ' class="on"' : '') + '>What changed</button><button type="button" data-m="plain"' + (mode === 'plain' ? ' class="on"' : '') + '>As written</button><button type="button" data-m="first"' + (mode === 'first' ? ' class="on"' : '') + '>First vs now</button></div>';
+      var first = V.filter(function (v) { return v.text; })[0];
+      if (mode === 'first') {
+        h += first && first !== V[V.length - 1] ? '<div class="hit"><div class="meta"><b>' + esc(first.f.stage) + '</b><span>' + esc(first.f.where) + '</span><span>→ now</span></div><div class="txt" dir="auto">' + diffHtml(wdiff(first.text, para)) + '</div></div>' : '<p class="mut">Only this document has the paragraph.</p>';
+      } else {
+        V.forEach(function (v) {
+          var f = v.f, meta = '<div class="meta"><span class="tag stg">' + esc(f.stage) + '</span><b>' + esc(shortT(f.where || '', 60)) + '</b><span>' + esc(f.now ? '' : fmtTime(f.mod)) + '</span>' + (f.path ? '<a target="_blank" rel="noopener" href="' + esc(SITE + encodeURI(f.path) + '?web=1') + '" title="' + esc(f.Name) + '">open ↗</a>' : '') + '</div>';
+          if (!v.text) { h += '<div class="hit gone">' + meta + '<div class="mut">This paragraph is not in ' + esc(f.Name) + '.</div></div>'; return; }
+          var body, tag = '';
+          if (mode === 'chg' && prev) { var ops = wdiff(prev, v.text), n = diffCount(ops); body = n ? diffHtml(ops) : hebSpan(v.text); tag = n ? '<span class="tag fix">' + n + ' word' + (n === 1 ? '' : 's') + ' changed</span>' : '<span class="tag ok">no change</span>'; }
+          else body = markIn(v.text, pick);
+          h += '<div class="hit' + (f.now ? ' now' : '') + '">' + meta.replace('</div>', tag + '</div>') + '<div class="txt" dir="auto">' + body + '</div></div>';
+          prev = v.text; shown++;
+        });
+      }
+      h += '<p class="mut">' + V.length + ' versions: the stage folders of ' + esc(D.amud) + ', oldest stage first, as each file reads with its tracked changes accepted.</p>';
+      b.innerHTML = h;
+      $$('.tabs button', b).forEach(function (x) { x.addEventListener('click', function () { mode = x.dataset.m; save('histMode', mode); draw(); }); });
+    }
+    draw();
+  }
+
+  /* ---------- MY DESK in the pane (the site's own desk, live), its hand-in form, the next amud ---------- */
+  var deskP = null, deskInfoP = null;
+  function deskMount() {
+    if (deskP) return deskP;
+    deskP = (async function () {
+      await token('sp', false);
+      siteSetup();
+      var box = BOX.desk || (BOX.desk = el('div', 'wa-desk'));
+      if (!box.parentNode) hold.appendChild(box);
+      var host = el('div'); box.innerHTML = ''; box.appendChild(host);
+      if (TEST && TEST.deskMount) await TEST.deskMount(host); else await MDYDesk.mount(host);
+      return host;
+    })();
+    deskP['catch'](function () { deskP = null; });
+    return deskP;
+  }
+  /* the desk's folders (deadlines) and sheets (amudim), once it has drawn */
+  function deskRead(root) {
+    var out = [], who = '';
+    $$('.dkdesk h3.dkwhoh, .dkdesk section.dkfolder', root).forEach(function (n) {
+      if (n.tagName === 'H3') { who = n.textContent.replace(/^Also on your desk:\s*/, '').trim(); return; }
+      if (n.classList.contains('dkgfx') || n.classList.contains('dkgp')) return;
+      var t = n.querySelector('.dktabt'), due = n.querySelector('.dkdue');
+      var F = { who: who, title: t ? t.textContent.trim() : '', due: due ? due.textContent.trim() : '', sheets: [] };
+      $$('article.dksheet', n).forEach(function (s) {
+        var am = s.querySelector('.dkam'), sg = s.querySelector('.dkstage'), dl = s.querySelector('.dkdl');
+        F.sheets.push({ el: s, id: s.getAttribute('data-id') || '', amud: am ? am.textContent.trim() : '', stage: sg ? sg.textContent.replace(/\s*▾\s*$/, '').trim() : '', later: s.classList.contains('later'), due: dl ? dl.textContent.trim() : '' });
+      });
+      out.push(F);
+    });
+    return out;
+  }
+  function deskInfo(fresh) {
+    if (deskInfoP && !fresh) return deskInfoP;
+    deskInfoP = deskMount().then(function (host) {
+      return new Promise(function (ok, no) {
+        var n = 0, seen = -1, still = 0;
+        (function look() {
+          var drawn = host.querySelector('.dkdesk section.dkfolder, .dkdesk .dkclear');
+          if (!drawn) { if (n++ < 120) return setTimeout(look, 400); return no(new Error('My Desk did not open')); }
+          var c = host.querySelectorAll('article.dksheet').length;
+          if (c !== seen) { seen = c; still = 0; } else still++;
+          if (still < 3 && n++ < 140) return setTimeout(look, 400);
+          ok(deskRead(host));
+        })();
+      });
+    });
+    deskInfoP['catch'](function () { deskInfoP = null; });
+    return deskInfoP;
+  }
+  function findSheet(F, a) {
+    for (var i = 0; i < F.length; i++) for (var k = 0; k < F[i].sheets.length; k++) if (sameAmud(F[i].sheets[k].amud, a)) return { f: F[i], s: F[i].sheets[k], i: k };
+    return null;
+  }
+  function nextSheet(F, a) {
+    var h = a ? findSheet(F, a) : null, pick = null;
+    if (h) { var L = h.f.sheets; for (var k = h.i + 1; k < L.length && !pick; k++) if (!L[k].later) pick = { f: h.f, s: L[k] }; }
+    if (!pick) F.forEach(function (f) { if (/also on your desk/i.test(f.who)) return; f.sheets.forEach(function (s) { if (!pick && !s.later && !(a && sameAmud(s.amud, a))) pick = { f: f, s: s }; }); });
+    return pick;
+  }
+  TOOLS.desk = async function (arg) {
+    var b = card('My Desk', '<a class="x lnk" target="_blank" rel="noopener" href="' + esc(SITE + '/SitePages/My-Desk.aspx') + '">Open on the site ↗</a>');
+    if (!(await need(['sp'], b, function () { open('desk', arg); }))) return;
+    var box = BOX.desk || (BOX.desk = el('div', 'wa-desk'));
+    if (!box.firstChild) box.innerHTML = '<p class="mut" style="padding:10px"><span class="spin"></span> Opening your desk…</p>';
+    b.parentNode.replaceChild(box, b);
+    try { await deskMount(); } catch (e) { box.innerHTML = '<p class="mut" style="padding:10px">My Desk did not open (' + esc(e.message || e) + ').</p>'; deskP = null; return; }
+    if (arg === 'sheet' && S.doc && S.doc.amud) deskInfo().then(function (F) { var h = findSheet(F, S.doc.amud); if (h) flash(h.s.el); });
+  };
+  function flash(n) {
+    var p = n.closest('details'); if (p) p.open = true;
+    n.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    n.style.outline = '4px solid #d6aa47'; n.style.outlineOffset = '3px';
+    setTimeout(function () { n.style.outline = ''; n.style.outlineOffset = ''; }, 4000);
+  }
+  /* the amud bar: stage and deadline from the desk, Submit, Next amud */
+  function drawBar(info) {
+    var bar = $('#waBar'); if (!bar) return;
+    var D = S.doc || {}, s = info && info.s, f = info && info.f;
+    var line = D.amud ? (s ? '<b>' + esc(s.stage || '') + '</b>' + (s.due || f.due ? ' · ' + esc(s.due || f.due) : '') + (f.title ? ' · ' + esc(shortT(f.title, 40)) : '') : (info === false ? 'Not on your desk' : '<span class="spin"></span> reading your desk…')) : 'Open an amud’s file to see its stage and deadline';
+    bar.innerHTML = '<div class="ab-l" title="' + esc(s ? s.stage + ' · ' + (s.due || f.due || '') + ' · ' + (f.title || '') : '') + '">' + line + '</div><div class="ab-b">' +
+      '<button type="button" data-a="desk" title="My Desk in the pane (Ctrl+Alt+Shift+D)">Desk</button>' +
+      (D.amud ? '<button type="button" data-a="submit" title="Hand this amud in through My Desk (Ctrl+Alt+Shift+U)">Submit</button>' : '') +
+      '<button type="button" data-a="next" title="Open the next amud on your desk (Ctrl+Alt+Shift+N)"' + (S.nextHot ? ' class="hot"' : '') + '>Next ›</button></div>';
+    $$('button', bar).forEach(function (x) { x.addEventListener('click', function () { act(x.dataset.a); }); });
+  }
+  function barRefresh(fresh) {
+    if (!S.doc || !S.doc.amud) { drawBar(null); return; }
+    drawBar(undefined);
+    deskInfo(fresh).then(function (F) { var h = findSheet(F, S.doc.amud); S.sheet = h; drawBar(h || false); }, function () { drawBar(false); });
+  }
+  async function nextAmud() {
+    if (!(await signedOrAsk('next'))) return;
+    status('Looking at your desk…', false, 0);
+    var F; try { F = await deskInfo(true); } catch (e) { status('My Desk did not open (' + (e.message || e) + ').', true); return; }
+    var n = nextSheet(F, S.doc && S.doc.amud);
+    if (!n) { status('Nothing else is on your desk now.', false, 8000); return; }
+    var link = n.s.el.querySelector('a[href*="Open-Amud"], a[href$=".docx"], a[href*=".docx?"]');
+    var url = link ? link.href : SITE + '/' + (C.openAmudPage || 'SitePages/Open-Amud.aspx') + '?amud=' + encodeURIComponent(n.s.amud);
+    S.nextHot = false; drawBar(S.sheet || null);
+    status('Opening ' + n.s.amud + (n.s.stage ? ' (' + n.s.stage + ')' : '') + '…', false, 8000);
+    window.open(url, '_blank', 'noopener');
+  }
+  async function signedOrAsk(k) {
+    try { await token('sp', false); return true; }
+    catch (e) { open('signin', k); return false; }
+  }
+  TOOLS.signin = function (k) {
+    var b = card('Sign in');
+    need(['sp'], b, function () { act(k); });
+  };
+
+  /* the document's own bytes, as Word has it now */
+  function docBytes() {
+    if (TEST) return Promise.resolve(TEST.fileBytes());
+    return new Promise(function (ok, no) {
+      Office.context.document.getFileAsync(Office.FileType.Compressed, { sliceSize: 4194304 }, function (ar) {
+        if (ar.status === Office.AsyncResultStatus.Failed) return no(new Error(ar.error && ar.error.message || 'Word did not give the file'));
+        var f = ar.value, n = f.sliceCount, parts = [];
+        (function next(i) {
+          f.getSliceAsync(i, function (sr) {
+            if (sr.status === Office.AsyncResultStatus.Failed) { try { f.closeAsync(); } catch (e) { } return no(new Error(sr.error && sr.error.message || 'Word stopped giving the file')); }
+            parts[i] = new Uint8Array(sr.value.data);
+            if (i + 1 < n) return next(i + 1);
+            try { f.closeAsync(); } catch (e) { }
+            var len = parts.reduce(function (a, p) { return a + p.length; }, 0), out = new Uint8Array(len), at = 0;
+            parts.forEach(function (p) { out.set(p, at); at += p.length; });
+            ok(out.buffer);
+          });
+        })(0);
+      });
+    });
+  }
+
+  /* ---------- the Hebrew guard (the Editing Workshop's, space_lint.py HEB_TAIL_SPLIT): Word for the web saves a nikkud mark
+     or a closing bracket of a Hebrew word as a run of its own; the copy handed in is repaired, nothing else changes ---------- */
+  var GMARKS = /^[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]+$/;
+  function xunesc(s) { return s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, function (m, g) { if (g[0] === '#') return String.fromCodePoint(g[1] === 'x' || g[1] === 'X' ? parseInt(g.slice(2), 16) : parseInt(g.slice(1), 10)); return { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[g.toLowerCase()]; }); }
+  function gcnt(s, c) { return s.split(c).length - 1; }
+  function xparse(xml) {
+    var re = /<(\/?)([A-Za-z_][\w.\-]*(?::[\w.\-]+)?)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>|<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>/g, m, stack = [], els = [], kids = {};
+    while ((m = re.exec(xml))) {
+      if (!m[2]) continue;
+      if (m[1]) { var top = stack.pop(); if (top == null) throw new Error('XML out of balance'); els[top].end = m.index + m[0].length; els[top].innerEnd = m.index; continue; }
+      var e = { name: m[2], start: m.index, innerStart: m.index + m[0].length, parent: stack.length ? stack[stack.length - 1] : -1, i: els.length };
+      els.push(e); (kids[e.parent] = kids[e.parent] || []).push(e.i);
+      if (m[4]) { e.end = e.innerEnd = m.index + m[0].length; e.empty = true; } else stack.push(e.i);
+    }
+    if (stack.length) throw new Error('XML out of balance');
+    return { els: els, kids: kids };
+  }
+  function runFacts(xml, P, ri) {
+    var t = [], del = 0, rtl = false;
+    (P.kids[ri] || []).forEach(function (ci) {
+      var c = P.els[ci];
+      if (c.name === 'w:t') t.push(c); else if (c.name === 'w:delText') del++;
+      else if (c.name === 'w:rPr') (P.kids[ci] || []).forEach(function (pi) { var p = P.els[pi]; if (p.name === 'w:rtl' || p.name === 'w:rtlCs') rtl = rtl || !/w:val\s*=\s*["'](0|false|off)["']/.test(xml.slice(p.start, p.innerStart)); });
+    });
+    return { t: t, del: del, rtl: rtl, text: t.map(function (x) { return xunesc(xml.slice(x.innerStart, x.innerEnd)); }).join('') };
+  }
+  function guardFind(xml) {
+    var P = xparse(xml), out = [];
+    Object.keys(P.kids).forEach(function (pk) {
+      var sib = P.kids[pk];
+      for (var k = 0; k < sib.length; k++) {
+        var e = P.els[sib[k]]; if (e.name !== 'w:r') continue;
+        var f = runFacts(xml, P, e.i);
+        if (f.rtl || f.t.length !== 1 || f.del || !f.text) continue;
+        var s = f.text;
+        var pv = k > 0 && P.els[sib[k - 1]].name === 'w:r' ? runFacts(xml, P, sib[k - 1]) : null;
+        var nx = k + 1 < sib.length && P.els[sib[k + 1]].name === 'w:r' ? runFacts(xml, P, sib[k + 1]) : null;
+        var pOk = pv && pv.rtl && pv.t.length && HEB.test(pv.text), nOk = nx && nx.rtl && nx.t.length && HEB.test(nx.text);
+        var tg = null, where = null;
+        if (pOk && (GMARKS.test(s) || (s === ']' && gcnt(pv.text, '[') > gcnt(pv.text, ']')) || (s === ')' && gcnt(pv.text, '(') > gcnt(pv.text, ')')))) { tg = pv; where = 'end'; }
+        if (!tg && nOk && ((s === '(' && gcnt(nx.text, ')') > gcnt(nx.text, '(')) || (s === '[' && gcnt(nx.text, ']') > gcnt(nx.text, '[')))) { tg = nx; where = 'start'; }
+        if (!tg) continue;
+        out.push({ where: where, run: [e.start, e.end], raw: xml.slice(f.t[0].innerStart, f.t[0].innerEnd), tgT: where === 'end' ? tg.t[tg.t.length - 1] : tg.t[0] });
+      }
+    });
+    return out;
+  }
+  function guardRepair(xml) {
+    var hits = guardFind(xml), ed = [];
+    hits.forEach(function (h) {
+      var t = h.tgT, op = xml.slice(t.start, t.innerStart), nop = /xml:space\s*=/.test(op) ? op : op.replace(/^<w:t/, '<w:t xml:space="preserve"');
+      if (t.empty) ed.push({ a: t.start, b: t.end, s: nop.replace(/\s*\/>$/, '>') + h.raw + '</w:t>' });
+      else if (h.where === 'end') { ed.push({ a: t.start, b: t.innerStart, s: nop }); ed.push({ a: t.innerEnd, b: t.innerEnd, s: h.raw }); }
+      else ed.push({ a: t.start, b: t.innerStart, s: nop + h.raw });
+      ed.push({ a: h.run[0], b: h.run[1], s: '' });
+    });
+    ed.sort(function (x, y) { return y.a - x.a || y.b - x.b; });
+    var out = xml; ed.forEach(function (e) { out = out.slice(0, e.a) + e.s + out.slice(e.b); });
+    return { xml: out, n: hits.length };
+  }
+  function allText(xml) { var a = [], re = /<w:(t|delText)(?:\s[^>]*)?>([\s\S]*?)<\/w:\1>/g, m; while ((m = re.exec(xml))) a.push(xunesc(m[2])); return a.join(''); }
+  function tagCount(xml) { var c = {}; ['w:p', 'w:ins', 'w:del', 'w:commentRangeStart', 'w:footnoteReference', 'w:footnote', 'w:tbl', 'w:drawing'].forEach(function (t) { c[t] = (xml.match(new RegExp('<' + t + '[ >/]', 'g')) || []).length; }); return c; }
+  /* the repaired file and how many splits, or null when there is nothing to repair (or the repair could not be proved) */
+  async function guardBytes(buf) {
+    if (!window.JSZip) return null;
+    var z = await JSZip.loadAsync(buf), n = 0, names = ['word/document.xml', 'word/footnotes.xml', 'word/endnotes.xml'];
+    for (var i = 0; i < names.length; i++) {
+      var f = z.file(names[i]); if (!f) continue;
+      var x0 = await f.async('string'), r = guardRepair(x0); if (!r.n) continue;
+      if (allText(x0) !== allText(r.xml) || guardFind(r.xml).length) return null;
+      var c0 = tagCount(x0), c1 = tagCount(r.xml); if (Object.keys(c0).some(function (t) { return c0[t] !== c1[t]; })) return null;
+      z.file(names[i], r.xml); n += r.n;
+    }
+    if (!n) return null;
+    return { buf: await z.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' }), n: n };
+  }
+
+  /* ---------- SUBMIT: My Desk's hand-in form in the pane, with this amud and this document filled in ---------- */
+  var DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  async function submitDoc() {
+    var D = S.doc || {};
+    if (!D.amud) { status('This document’s name does not say which amud it is, so hand it in from My Desk.', true, 8000); open('desk'); return; }
+    if (!(await signedOrAsk('submit'))) return;
+    open('desk');
+    status('Reading the document from Word…', false, 0);
+    var buf;
+    try { buf = await docBytes(); } catch (e) { status('Word did not give the document (' + (e.message || e) + '). Hand it in on My Desk by hand.', true, 12000); return; }
+    var fixed = null; try { fixed = await guardBytes(buf); } catch (e) { fixed = null; }
+    if (fixed) buf = fixed.buf;
+    status('My Desk: filling in ' + D.amud + '…', false, 0);
+    await deskMount().catch(function () { });
+    deskFill(buf, D.name || (D.amud + '.docx'), D.amud, function (err, sent) {
+      if (err) { status('Fill in My Desk by hand: ' + err + '.', true, 15000); return; }
+      if (!sent) { status('Check the stage and the name, add a note, and press Send.' + (fixed ? ' (The Hebrew guard repaired ' + fixed.n + ' split nikkud mark' + (fixed.n === 1 ? '' : 's') + ' in the copy handed in.)' : ''), false, 20000); return; }
+      S.nextHot = true; deskInfoP = null; barRefresh(true);
+      status('Handed in: ' + sent + '. Next › opens the next amud on your desk.', false, 20000);
+    });
+  }
+  function deskFill(buf, name, label, done) {
+    var want = parseAmud(label), n = 0, triedAll = false, d = BOX.desk || document;
+    function opt(sel) { return [].filter.call(sel.options, function (o) { return o.value && sameAmud(String(o.textContent).trim(), want); })[0]; }
+    (function step() {
+      var sel = d.querySelector('#dkAmud');
+      if (!sel) { if (n++ < 120) return setTimeout(step, 250); return done('My Desk did not open'); }
+      var o = opt(sel);
+      if (!o) {
+        var all = d.querySelector('input.dkall');
+        if (all && !all.checked && !triedAll) { triedAll = true; all.click(); }
+        if (n++ < 60) return setTimeout(step, 250); return done(label + ' is not in the desk’s hand-in list');
+      }
+      if (sel.value !== o.value) { sel.value = o.value; sel.dispatchEvent(new Event('change', { bubbles: true })); sel.dispatchEvent(new Event('input', { bubbles: true })); }
+      var k = 0;
+      (function fileStep() {
+        var fin = d.querySelector('input.dkfin');
+        if (!fin) { if (k++ < 60) return setTimeout(fileStep, 250); return done('the desk’s file box did not appear'); }
+        try { var file = new File([buf], name, { type: DOCX }), dt = new DataTransfer(); dt.items.add(file); fin.files = dt.files; fin.dispatchEvent(new Event('change', { bubbles: true })); }
+        catch (e) { return done('this Word would not pass the file across'); }
+        var form = d.querySelector('.dkform'); if (form) form.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        done(null, null);
+        var w = 0, t = setInterval(function () {
+          var ok = d.querySelector('.dkdone');
+          if (ok) { clearInterval(t); var bb = ok.querySelector('p b'); done(null, bb ? bb.textContent : name); }
+          else if (++w > 1800) clearInterval(t);
+        }, 1000);
+      })();
+    })();
+  }
+
+  /* ---------- COMMENTS in this document (WordApi 1.4) ---------- */
+  TOOLS.notes = async function () {
+    var b = card('Comments in this document');
+    var can = false; try { can = TEST ? !!TEST.comments : Office.context.requirements.isSetSupported('WordApi', '1.4'); } catch (e) { }
+    if (!can) { b.innerHTML = '<p class="mut">This version of Word does not let an add-in read comments. Use Review › Comments.</p>'; return; }
+    b.innerHTML = '<p class="mut"><span class="spin"></span> Reading the comments…</p>';
+    var L;
+    try {
+      L = await run(async function (ctx) {
+        var cs = ctx.document.body.getComments(); cs.load('items/id,items/content,items/authorName,items/creationDate,items/resolved,items/replies/items/content,items/replies/items/authorName');
+        await ctx.sync();
+        var rs = cs.items.map(function (c) { var r = c.getRange(); r.load('text'); return r; });
+        await ctx.sync();
+        return cs.items.map(function (c, i) { return { id: c.id, text: c.content, who: c.authorName, at: c.creationDate, done: c.resolved, on: clean(rs[i].text), replies: (c.replies && c.replies.items || []).map(function (r) { return { who: r.authorName, text: r.content }; }) }; });
+      });
+    } catch (e) { b.innerHTML = '<p class="mut">Word did not give the comments (' + esc(e.message || e) + ').</p>'; return; }
+    var show = store().cmShow || 'open';
+    function draw() {
+      var list = L.filter(function (c) { return show === 'all' || !c.done; });
+      b.innerHTML = '<div class="tabs"><button type="button" data-s="open"' + (show === 'open' ? ' class="on"' : '') + '>Open (' + L.filter(function (c) { return !c.done; }).length + ')</button><button type="button" data-s="all"' + (show === 'all' ? ' class="on"' : '') + '>All (' + L.length + ')</button></div>' +
+        (list.length ? list.map(function (c, i) {
+          return '<div class="hit click" data-id="' + esc(c.id) + '"><div class="meta"><b>' + esc(c.who || '') + '</b><span>' + esc(fmtTime(c.at)) + '</span>' + (c.done ? '<span class="tag ok">resolved</span>' : '') + '</div>' + (c.on ? '<div class="mut" dir="auto">on “' + hebSpan(shortT(c.on, 90)) + '”</div>' : '') + '<div class="txt" dir="auto">' + hebSpan(c.text) + '</div>' +
+            c.replies.map(function (r) { return '<div class="rep" dir="auto"><b>' + esc(r.who || '') + ':</b> ' + hebSpan(r.text) + '</div>'; }).join('') + '</div>';
+        }).join('') : '<p class="mut">No ' + (show === 'open' ? 'open ' : '') + 'comments.</p>');
+      $$('.tabs button', b).forEach(function (x) { x.addEventListener('click', function () { show = x.dataset.s; save('cmShow', show); draw(); }); });
+      $$('.hit[data-id]', b).forEach(function (h) { h.addEventListener('click', function () { var id = h.dataset.id; run(async function (ctx) { var cs = ctx.document.body.getComments(); cs.load('items/id'); await ctx.sync(); var c = cs.items.filter(function (x) { return x.id === id; })[0]; if (c) { c.getRange().select(); await ctx.sync(); } }).then(null, function (e) { status(e.message || String(e), true); }); }); });
+    }
+    draw();
+  };
+
+  /* ---------- KEYBOARD: the same keys in the pane and (from the 1.1 manifest) in the document ---------- */
+  var KEYS = [
+    ['F', 'find', 'Find the picked words in this document'], ['E', 'all', 'Everywhere: every amud of the masechta'], ['G', 'guide', 'Search the Guide (Hebrew without nikkud)'],
+    ['M', 'src', 'Sources: the Shtender’s mefarshim on the words'], ['H', 'hist', 'History of this paragraph, stage by stage'], ['L', 'look', 'Look up / Rendered / Check'],
+    ['A', 'ai', 'Ask Claude'], ['C', 'cl', 'Chaim Levy’s edits'], ['T', 'sht', 'The Shtender at this amud'], ['D', 'desk', 'My Desk'],
+    ['U', 'submit', 'Submit (hand in) this amud'], ['N', 'next', 'Next amud on my desk'], ['K', 'help', 'Help and shortcuts']
+  ];
+  function act(k) {
+    if (k === 'look') return open(lookKind()[0]);
+    if (k === 'submit') return submitDoc();
+    if (k === 'next') return nextAmud();
+    if (k === 'desk') return open('desk', 'sheet');
+    if (TOOLS[k]) return open(k);
+  }
+  function keyDown(e) {
+    if (!(e.ctrlKey || e.metaKey) || !e.altKey || !e.shiftKey) return;
+    var L = (e.code && /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : String(e.key || '').toUpperCase());
+    var k = KEYS.filter(function (x) { return x[0] === L; })[0];
+    if (!k) return;
+    e.preventDefault(); e.stopPropagation();
+    act(k[1]);
+  }
+  /* from the document (manifest 1.1: shared runtime + shortcuts.json): read the selection first, then run the tool */
+  function wireActions() {
+    try {
+      if (!window.Office || !Office.actions || !Office.actions.associate) return;
+      Office.actions.associate('azgShow', function (ev) { showPane(); done(ev); });
+      KEYS.forEach(function (k) {
+        Office.actions.associate('azg_' + k[1], function (ev) {
+          showPane();
+          pickUp(true).then(function () { act(k[1]); }, function () { act(k[1]); });
+          done(ev);
+        });
+      });
+    } catch (e) { }
+    function done(ev) { try { if (ev && ev.completed) ev.completed(); } catch (x) { } }
+  }
+  function showPane() { try { if (Office.addin && Office.addin.showAsTaskpane) Office.addin.showAsTaskpane(); } catch (e) { } }
+
   /* ---------- MORE ---------- */
   TOOLS.more = function () {
     var D = S.doc || {}, b = card('More');
     var L = [
+      ['sht', 'Shtender', 'The daf, the Mesivta and every source for ' + (D.amud || 'the amud') + ', here in the pane'],
+      ['desk', 'My Desk', 'Your desk, as on the site: deadlines, hand-in, notes'],
+      ['notes', 'Comments in this document', 'Every Word comment and reply; click one to go to it'],
       ['note', 'Add it to my notes', 'Your own notes on this amud, kept on this computer'],
       ['fbk', 'Feedback about this', 'Goes to R’ Bressler, with the amud and the phrase filled in'],
       ['acl', 'Ask Chaim Levy (chat) ↗', 'The site’s Ask Chaim Levy page, with what you picked'],
       ['eng', 'English Workshop', 'Dictionaries, grammar cards, the passage check'],
-      ['sht', 'Shtender ↗', 'The daf, the Mesivta and the sources for ' + (D.amud || 'the amud')],
+      ['gfx', 'Graphics for this amud ↗', 'Its graphics: ideas, drafts, approvals (Graphics page)'],
+      ['dl', 'Deadlines ↗', 'Every deadline, in your own time zone'],
+      ['oq', 'Open Questions ↗', 'Ask the team, vote, see what was settled'],
       ['shop', 'Editing Workshop page ↗', 'This amud on the site’s Editing Workshop'],
-      ['set', 'Settings', ''], ['help', 'How this works', '']
+      ['set', 'Settings', ''], ['help', 'Help and keyboard shortcuts', '']
     ];
     b.innerHTML = L.map(function (x) { return '<div class="hit click" data-k="' + x[0] + '"><b>' + esc(x[1]) + '</b>' + (x[2] ? '<div class="mut">' + esc(x[2]) + '</div>' : '') + '</div>'; }).join('');
     $$('.hit', b).forEach(function (h) { h.addEventListener('click', function () {
       var k = h.dataset.k;
       if (k === 'acl') return window.open(SITE + '/SitePages/Ask-Chaim-Levy.aspx' + (S.pick ? '?q=' + encodeURIComponent(S.pick) : ''), '_blank', 'noopener');
-      if (k === 'sht') return window.open(SITE + '/SitePages/Shtender.aspx' + (D.amud ? '?amud=' + encodeURIComponent(D.amud) : ''), '_blank', 'noopener');
+      if (k === 'gfx') return window.open(SITE + '/SitePages/Graphics.aspx' + (D.p ? '?gtab=amud' : ''), '_blank', 'noopener');
+      if (k === 'dl') return window.open(SITE + '/SitePages/Deadlines.aspx', '_blank', 'noopener');
+      if (k === 'oq') return window.open(SITE + '/SitePages/Open-Questions.aspx', '_blank', 'noopener');
+      if (k === 'desk') return open('desk', 'sheet');
       if (k === 'shop') return window.open(SITE + '/SitePages/Editing-Workshop.aspx' + (D.amud ? '?amud=' + encodeURIComponent(D.amud) + (D.path ? '&file=' + encodeURIComponent(D.path) : '') : ''), '_blank', 'noopener');
       if (k === 'eng') return open('ws', '#/workshop/look');
       open(k);
@@ -711,39 +1655,58 @@
     var o = $('[data-k=out]', b); if (o) o.addEventListener('click', function () { A.tok = {}; A.name = A.user = ''; keepTok(); drawWho(); TOOLS.set(); });
   };
   TOOLS.help = function () {
-    var b = card('How this works');
-    b.innerHTML = '<p><b>Pick words in the document</b> (double-click a word, or drag over a phrase). They show under <b>Picked</b>, and the buttons work on them:</p>' +
-      '<p><b>Find</b> this document (click a hit to go to it) · <b>Everywhere</b> in the masechta or its Finals · <b>Look up</b> an English word, <b>Check</b> a passage, or for Hebrew <b>Rendered</b>: how the delivered amudim put it · <b>Ask Claude</b> · <b>Chaim Levy</b>: suggested edits to the paragraph.</p>' +
-      '<p><b>Chaim Levy’s Apply</b> writes the edit as a tracked change (Track Changes is turned on for it and put back as it was). Nothing is applied without your click, and an edit that would touch Hebrew is refused.</p>' +
-      '<p class="mut">The pane reads the document only when you pick words or press a button. Sign-in is your Aleh Zayis account, the same as the site and the Team App.</p>';
+    var b = card('Help · how to use the Workshop in Word');
+    var tools = [
+      ['Find', 'this document, body and side notes. Nikkud and capitals are ignored unless you tick the box. Click a hit to go to it.'],
+      ['Everywhere', 'every amud of the masechta, or only its Finals, through the site’s search (a few minutes behind the saves).'],
+      ['Guide', 'every look-up of the Guide page at once: how the phrase was rendered, headers, the Transliteration list, Definitions, House Rulings, the Style Guide and how editors usually change it. Hebrew is searched without nikkud by itself.'],
+      ['Sources', 'the Shtender’s sources on the line of the daf your words are on: pasuk, Rashi and Tosafos (the ones on your words first, opened), Rishonim, Acharonim, Ein Mishpat, Masores HaShas, and how the manuscripts read those words. English words work too: the pane takes the Hebrew of their paragraph.'],
+      ['History', 'this paragraph in every file of the amud, from the writer’s draft through each editor, the mevaker and the final: what changed at each step, the text as each one wrote it, or the first draft against now.'],
+      ['Look up · Check · Rendered', 'English: the English Workshop’s dictionaries and house lists (one to three words) or its passage check (more). Hebrew: how the delivered amudim rendered it.'],
+      ['Ask Claude', 'the team’s Claude, with the house lists. It sees only what you send and never changes the document.'],
+      ['Chaim Levy', 'suggested edits to the paragraph, aimed at your words. Apply writes one in as a tracked change; Hebrew is never changed.'],
+      ['⋯ More', 'the Shtender at this amud, comments in this document, your notes, feedback to R’ Bressler, Ask Chaim Levy, the Editing Workshop page and more.']
+    ];
+    b.innerHTML = '<details class="hs" open><summary>Getting started</summary><ol><li>Open an amud’s file in Word. Its name tells the pane which amud it is (BER17a…), shown under the title.</li><li>Press <b>Sign in</b> once with your Aleh Zayis account. Word remembers it.</li><li><b>Pick words</b> in the document: double-click a word or drag over a phrase. They show under Picked.</li><li>Press a button below them. With <i>Follow my selection</i> on (Settings), picking new words runs the open tool again.</li></ol></details>' +
+      '<details class="hs" open><summary>The tools</summary>' + tools.map(function (t) { return '<p><b>' + esc(t[0]) + '</b>: ' + esc(t[1]) + '</p>'; }).join('') + '</details>' +
+      '<details class="hs"><summary>Your amud: the bar under the title</summary><p>It shows the amud’s stage and deadline from your desk. <b>Desk</b> opens your own My Desk in the pane, the same as on the site. <b>Submit</b> hands this document in through My Desk’s own form: the amud and the file are filled in for you; check the stage, add a note and press Send. Before it is handed in, the Hebrew guard repairs nikkud marks Word for the web split off (only in the copy handed in). <b>Next ›</b> opens the next amud on your desk, in a new tab.</p></details>' +
+      '<details class="hs" open><summary>Keyboard shortcuts</summary><p class="mut">Ctrl+Alt+Shift with a letter (on a Mac, ⌘+⌥+⇧). They work in the pane, and in the document once R’ Bressler has put up the add-in’s newest file.</p><table class="keys">' +
+      KEYS.map(function (k) { return '<tr><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>' + k[0] + '</kbd></td><td>' + esc(k[2]) + '</td></tr>'; }).join('') + '<tr><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd></td><td>Open this pane (from the document)</td></tr><tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>Send to Claude (in Ask Claude)</td></tr></table></details>' +
+      '<details class="hs"><summary>Signing in and your account</summary><p>Use your Aleh Zayis account (…@alehzayismdy.onmicrosoft.com) in Word: the Workshop button is then on the Home tab by itself (in Word in the browser it may sit under the ⋯ at the right end of the ribbon). Signed in to Word with a personal account? Word in the browser can still take it: download <a target="_blank" rel="noopener" href="https://yaakov-bressler.github.io/mdy-team-app/word/manifest.xml">the add-in file</a>, then Home › Add-ins › More Settings › Upload My Add-in and choose it (once per browser).</p><p>The pane only reads or changes what you already can on the site. It reads the document when you pick words or press a button. Chaim Levy’s edits go in only when you press Apply, as tracked changes under your name.</p></details>' +
+      '<details class="hs"><summary>When something does not work</summary><p>Settings (⚙) shows the version and the sign-in. “Sign in with a window instead” helps when Word’s own sign-in hangs. A tool that fails says so in the dark line at the bottom. Feedback (⋯ › Feedback) goes to R’ Bressler with the amud and the words filled in.</p></details>';
   };
 
   /* ---------- start ---------- */
   function shell() {
-    top = $('.wa-top'); picked = $('#waPicked'); acts = $('#waActs'); panel = $('#waPanel'); statusEl = $('#waStatus');
+    top = $('.wa-top'); picked = $('#waPicked'); acts = $('#waActs'); panel = $('#waPanel'); statusEl = $('#waStatus'); hold = $('#waHold');
+    document.addEventListener('keydown', keyDown, true);
     $('#waSet').addEventListener('click', function () { open('set'); });
     S.doc = docInfo();
     $('#waAmud').textContent = S.doc.amud || S.doc.name || '';
     $('#waAmud').title = S.doc.name || '';
-    drawPicked(); drawActs(); drawWho();
+    drawPicked(); drawActs(); drawWho(); drawBar(null);
     S.tool = null;
     panel.innerHTML = '';
     TOOLS.help(); S.tool = null; drawActs();
   }
   async function start() {
+    wireActions();
     shell();
     await authInit();
     drawWho();
     /* signed in already (Office's own sign-in): no button to press */
-    try { await token('sp', false); await token('id', false); } catch (e) { }
+    var spOk = false;
+    try { await token('sp', false); spOk = true; await token('id', false); } catch (e) { }
     drawWho();
+    /* signed in: read the desk out of sight for the amud bar (its stage and deadline) */
+    if (spOk) setTimeout(function () { barRefresh(); }, 1500);
     try {
       if (TEST) TEST.onSelection(onSelection);
       else Office.context.document.addHandlerAsync(Office.EventType.DocumentSelectionChanged, onSelection);
     } catch (e) { }
     pickUp();
   }
-  window.MDYWordAddin = { version: VERSION, _t: { parseName: parseName, docInfo: docInfo, phraseSearch: phraseSearch, fold: fold, foldMap: foldMap, clean: clean, isHeb: isHeb } };
+  window.MDYWordAddin = { version: VERSION, _t: { parseName: parseName, docInfo: docInfo, phraseSearch: phraseSearch, fold: fold, foldMap: foldMap, clean: clean, isHeb: isHeb, wdiff: wdiff, guardRepair: guardRepair, guardFind: guardFind, locate: locate, bareToks: bareToks, docxEntries: docxEntries, likeness: function (a, b) { return likeness(bag(a), bag(b)); }, deskRead: deskRead, nextSheet: nextSheet, parseAmud: parseAmud, unpointed: unpointed } };
   /* a tool that fails out of sight (an error no card shows) says so in the status line instead of spinning */
   window.addEventListener('unhandledrejection', function (e) { var r = e.reason || {}; status('Something went wrong: ' + (r.message || r), true, 15000); });
   window.addEventListener('error', function (e) { if (e && e.message) status('Something went wrong: ' + e.message, true, 15000); });
