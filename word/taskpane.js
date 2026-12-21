@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.4.6';
+  var VERSION = '1.4.8';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -434,7 +434,24 @@
 
   /* ---------- picked text ---------- */
   var selT = null;
-  function onSelection() { clearTimeout(selT); selT = setTimeout(pickUp, 220); }
+  /* Word on a computer (YB 21 Dec: "while typing in a comment in the word doc the cursor automatically selects text in the
+     document instead"). Every selection change ran Word.run reads: the selection, its paragraph and their OOXML (italics,
+     the split-nikkud warning). Typing in a comment changes the selection with each key, and in Word for Windows those reads
+     pulled the selection back into the document. Now a change is first read passively (Office's getSelectedDataAsync, which
+     never moves the selection): with only a cursor and nothing picked (typing in the text or in a comment) the add-in leaves
+     Word alone; it reads only when words are picked. Word for the web is unchanged. */
+  function onPC() { var p = platform(); return !TEST && !!p && p !== 'OfficeOnline'; }
+  function passiveSel() {
+    return new Promise(function (res) {
+      try { Office.context.document.getSelectedDataAsync(Office.CoercionType.Text, function (r) { res(r && r.status === 'succeeded' ? String(r.value == null ? '' : r.value) : null); }); }
+      catch (e) { res(null); }
+    });
+  }
+  async function selChanged() {
+    if (onPC()) { var t = await passiveSel(); if (t === null || !t.replace(/\s+/g, '')) return; }
+    pickUp();
+  }
+  function onSelection() { clearTimeout(selT); selT = setTimeout(selChanged, 220); }
   /* force: read it even if it is the same (a shortcut from the document); a click into a paragraph (nothing picked)
      still sets the paragraph, for History and Sources */
   async function pickUp(force) {
@@ -2727,7 +2744,7 @@
   /* ---------- split nikkud: a quiet warning for the paragraph you are in (Submit's Hebrew guard repairs it) ---------- */
   var nkT = null, nkLast = '';
   function nikkudCheck() {
-    if (!pref('nikkudWarn')) return;
+    if (!pref('nikkudWarn') || onPC()) return;   /* Word for the web only: see onPC */
     clearTimeout(nkT);
     nkT = setTimeout(function () {
       run(async function (ctx) { var p = ctx.document.getSelection().paragraphs.getFirst(), ox = p.getOoxml(); await ctx.sync(); return ox.value; }).then(function (x) {
