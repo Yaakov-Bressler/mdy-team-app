@@ -195,3 +195,6 @@ ol.home li { margin-bottom: 4px; }
 /* 1.4.3: tool names say what they work on, so they are longer: two lines rather than a ragged row */
 .wa-tools button { white-space: normal; line-height: 1.25; min-height: 30px; }
 .wa-acts .wa-tools button { flex: 1 1 40%; }
+/* 1.4.4: a tool's buttons fold away while a tool is open (a tab click shows them again) */
+.wa-acts .wa-tools.fold { display: none; }
+.wa-acts .wa-tabs.fold button.on::after { content: ' ▾'; font-size: 10px; }

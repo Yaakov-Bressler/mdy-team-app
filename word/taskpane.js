@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.4.3';
+  var VERSION = '1.4.4';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -434,21 +434,24 @@
   function lookKind() { if (!S.pick) return ['look', 'Look up', 'Dictionaries and the house lists for an English word (English Workshop)']; if (isHeb(S.pick)) return ['rend', 'How we rendered it', 'How the delivered amudim translated these Hebrew words (Guide)']; return words(S.pick) <= 3 ? ['look', 'Look up', 'Dictionaries and the house lists for an English word (English Workshop)'] : ['check', 'Check passage', 'The English Workshop’s check of this passage: house style, word choice, grammar']; }
   var TOOLS = {}, FOLLOW = {};
   function open(k, arg) {
-    noteRecent(k); S.tool = k; var tb = tabOf(k); if (tb && !(S.tab === 'pin' && (pref('pins') || []).indexOf(k) > -1)) S.tab = tb; drawActs();
+    noteRecent(k); S.tool = k; S.grid = false; var tb = tabOf(k); if (tb && !(S.tab === 'pin' && (pref('pins') || []).indexOf(k) > -1)) S.tab = tb; drawActs();
     parkAll(k === 'look' || k === 'check' || k === 'ws' ? 'ws' : k);
     panel.innerHTML = '';
     TOOLS[k](arg);
     revealTool();
   }
-  /* bring the open tool into view. The tool buttons above it are taller than the pane, so a tool opened from the My work tab
+  /* bring the open tool into view. The tool buttons above it were taller than the pane, so a tool opened from the My work tab
      (My shelf, Before you submit) appeared below the bottom and looked as if nothing happened (YB 21 Dec: "why cant i open my
-     shelf in the addon"). The card's top goes just under the pane's own header. */
+     shelf in the addon"). Since 1.4.4 the buttons fold away while a tool is open (drawActs), so the card sits under the tabs;
+     this scrolls only when the card's top is still out of sight. */
   function revealTool() {
     try {
       var hdr = $('.wa-top'), h = hdr && getComputedStyle(hdr).position === 'sticky' ? hdr.getBoundingClientRect().bottom : 0, top = panel.getBoundingClientRect().top;
-      /* room below the card, so it can come up to the top while it is still loading (a short card could not be scrolled up) */
-      panel.style.minHeight = Math.max(0, window.innerHeight - h - 12) + 'px';
-      if (top > window.innerHeight * 0.45 || top < h) window.scrollBy(0, top - h - 6);
+      if (top > window.innerHeight - 140 || top < h) {
+        /* room below the card, so it can come up to the top while it is still loading */
+        panel.style.minHeight = Math.max(0, window.innerHeight - h - 12) + 'px';
+        window.scrollBy(0, top - h - 6);
+      }
     } catch (e) { }
   }
   function card(title, extra) {
@@ -459,7 +462,7 @@
     return $('.b', c);
   }
   /* back to the plain pane: no tool open (the × on a card), and with clearPick no picked words either (the × under Picked) */
-  function closeTool() { S.tool = null; parkAll(null); panel.innerHTML = ''; panel.style.minHeight = ''; drawActs(); }
+  function closeTool() { S.tool = null; S.grid = false; parkAll(null); panel.innerHTML = ''; panel.style.minHeight = ''; drawActs(); }
   function clearPick() { S.pick = ''; S.rich = null; S.pickMd = ''; closeTool(); drawPicked(); }
 
   /* ---------- FIND (this document) ---------- */
@@ -2801,7 +2804,7 @@
     S.houseN = F.length;
     if (!F.length) { b.innerHTML = '<p><b>✓ Nothing to fix.</b> Every transliterated word that is in the Transliteration list (' + L.n + ' entries) is spelt and italicised as the list has it.</p><p class="mut">Checked the body and the side notes. Words the list does not have are not checked: Look up (Selection tab) shows what the house lists say about one word.</p>'; return; }
     var nS = F.filter(function (h) { return h.what === 'spell'; }).length, nI = F.length - nS, ok = canTrack();
-    b.innerHTML = '<p>' + (nS ? '<b>' + nS + '</b> spelling' + (nS === 1 ? '' : 's') : '') + (nS && nI ? ' and ' : '') + (nI ? '<b>' + nI + '</b> italics' : '') + ' differ from the Transliteration list. Click one to see it in the document; untick any to leave as it is.</p>' +
+    b.innerHTML = '<p>' + (nS ? '<b>' + nS + '</b> spelling' + (nS === 1 ? '' : 's') : '') + (nS && nI ? ' and ' : '') + (nI ? '<b>' + nI + '</b> word' + (nI === 1 ? '' : 's') + ' in the wrong italics' : '') + (nS + nI === 1 ? ' differs' : ' differ') + ' from the Transliteration list. Click one to see it in the document; untick any to leave as it is.</p>' +
       F.slice(0, 150).map(function (h, i) { var t = h.ctx, a = Math.max(0, h.a - 45), z = Math.min(t.length, h.b + 45);
         return '<label class="hit fixh hsh" data-i="' + i + '"><input type="checkbox" checked data-i="' + i + '"> <span><span class="mut">' + esc(h.kind) + '</span> · <span dir="auto">' + (a ? '…' : '') + hebSpan(t.slice(a, h.a)) + '<mark>' + hebSpan(h.text) + '</mark>' + hebSpan(t.slice(h.b, z)) + (z < t.length ? '…' : '') + '</span><br><span class="hsw">' + hsSay(h) + '</span></span></label>'; }).join('') +
       '<div class="row"><button class="btn pri" type="button" data-k="go"' + (ok ? '' : ' disabled') + '>Fix the ticked ones (tracked)</button></div>' +
@@ -2889,7 +2892,7 @@
     if (doc) {
       try {
         var L = await hsList(), F = hsScan(L, doc);
-        row(!F.length, F.length ? '<b>' + F.length + ' spelling' + (F.length === 1 ? '' : 's') + ' or italics</b> differ from the Transliteration list.' : '<b>House spellings and italics</b> match the Transliteration list.', F.length ? '<button class="btn" type="button" data-go="house">' + esc(toolName('house')) + '</button>' : '');
+        row(!F.length, F.length ? '<b>' + F.length + ' word' + (F.length === 1 ? '' : 's') + '</b> ' + (F.length === 1 ? 'differs' : 'differ') + ' from the Transliteration list (spelling or italics).' : '<b>House spellings and italics</b> match the Transliteration list.', F.length ? '<button class="btn" type="button" data-go="house">' + esc(toolName('house')) + '</button>' : '');
       } catch (e) { row(null, e && e.signIn ? 'Sign in to check house spellings and italics.' : 'The Transliteration list could not be read (' + esc(e.message || e) + ').'); }
       /* 5. typing slips */
       slips = findSlips(doc);
@@ -2931,8 +2934,9 @@
     if (!k || k === 'tools' || k === 'home' || k === 'set') return;
     var R = (pref('recent') || []).filter(function (x) { return x !== k; }); R.unshift(k); setPref('recent', R.slice(0, 6));
   }
-  function sugHtml() {
-    var sg = S.pick ? suggestFor() : [], rc = (pref('recent') || []).filter(function (k) { return sg.indexOf(k) < 0 && (TOOLS[k] || k === 'look' || k === 'desk'); }).slice(0, 4);
+  function sugHtml(shown) {
+    /* Recent leaves out what Suggested shows and the buttons of the tab that is open below it (they showed twice) */
+    var sg = S.pick ? suggestFor() : [], rc = (pref('recent') || []).filter(function (k) { return sg.indexOf(k) < 0 && (TOOLS[k] || k === 'look' || k === 'desk') && !(shown && shown !== 'pin' && tabOf(k) === shown); }).slice(0, 4);
     function chip(k) { return '<button type="button" class="chip' + (S.tool === k ? ' on' : '') + '" data-x="' + k + '">' + esc(toolName(k)) + '</button>'; }
     /* only for picked words: with nothing picked it repeated three of the tabs' buttons above the tabs */
     return (S.pick ? '<div class="wa-sug"><span class="lbl">Suggested</span>' + sg.map(chip).join('') + '</div>' : '') +
@@ -2975,10 +2979,12 @@
     var KEY = {}; KEYS.forEach(function (k) { KEY[k[1]] = k[0]; }); KEY.rend = KEY.check = KEY.look;
     var items = tab === 'pin' ? pins.map(function (id) { return L.filter(function (x) { return x[0] === id; })[0]; }) : L.filter(function (x) { return x[2] === tab && !(tab === 'sel' && x[0] === 'note'); });
     var T = (pins.length ? [['pin', '★']] : []).concat(TABS);
-    acts.innerHTML = sugHtml() + '<div class="wa-tabs" role="tablist">' + T.map(function (t) { return '<button type="button" role="tab" data-t="' + t[0] + '"' + (t[0] === tab ? ' class="on" aria-selected="true"' : '') + (t[0] === 'pin' ? ' title="Your pinned tools"' : '') + '>' + esc(t[1]) + '</button>'; }).join('') +
+    /* while a tool is open its buttons fold away, so the tool sits right under the tabs; a tab click shows them again */
+    var fold = !!S.tool && !S.grid;
+    acts.innerHTML = sugHtml(fold ? null : tab) + '<div class="wa-tabs' + (fold ? ' fold' : '') + '" role="tablist">' + T.map(function (t) { return '<button type="button" role="tab" data-t="' + t[0] + '"' + (t[0] === tab ? ' class="on" aria-selected="true"' : '') + (t[0] === 'pin' ? ' title="Your pinned tools"' : (fold ? ' title="Show the ' + esc(t[1]) + ' tools"' : '')) + '>' + esc(t[1]) + '</button>'; }).join('') +
       '<button type="button" class="srch" data-t="tools" title="Find a tool, pin your favourites (Ctrl+Alt+Shift+O)" aria-label="Find a tool">⌕</button></div>' +
-      '<div class="wa-tools">' + items.map(function (b) { return '<button type="button" data-x="' + b[0] + '" title="' + esc(b[3]) + (KEY[b[0]] ? ' (Ctrl+Alt+Shift+' + KEY[b[0]] + ')' : '') + '"' + (S.tool === b[0] ? ' class="on"' : '') + '>' + esc(b[1]) + '</button>'; }).join('') + '</div>';
-    $$('.wa-tabs button', acts).forEach(function (b) { b.addEventListener('click', function () { if (b.dataset.t === 'tools') return open('tools'); S.tab = b.dataset.t; setPref('tab', S.tab); drawActs(); }); });
+      '<div class="wa-tools' + (fold ? ' fold' : '') + '">' + items.map(function (b) { return '<button type="button" data-x="' + b[0] + '" title="' + esc(b[3]) + (KEY[b[0]] ? ' (Ctrl+Alt+Shift+' + KEY[b[0]] + ')' : '') + '"' + (S.tool === b[0] ? ' class="on"' : '') + '>' + esc(b[1]) + '</button>'; }).join('') + '</div>';
+    $$('.wa-tabs button', acts).forEach(function (b) { b.addEventListener('click', function () { if (b.dataset.t === 'tools') return open('tools'); S.grid = !(S.tool && S.grid && S.tab === b.dataset.t); S.tab = b.dataset.t; setPref('tab', S.tab); drawActs(); }); });
     $$('.wa-tools button, .wa-sug .chip', acts).forEach(function (b) { b.addEventListener('click', function () { act(b.dataset.x); }); });
   }
   /* every tool, searchable, with a pin each */
