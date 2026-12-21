@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.0.1';
+  var VERSION = '1.0.2';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -127,7 +127,8 @@
   function naaResult(kind, r) {
     var o = {};
     if (kind === 'sp') o.sp = { v: r.accessToken, exp: r.expiresOn ? +new Date(r.expiresOn) : Date.now() + 3000e3 };
-    else o.id = { v: r.idToken, exp: ((r.idTokenClaims && r.idTokenClaims.exp) || 0) * 1000 || Date.now() + 3000e3 };
+    /* every answer carries the ID token too: keep it, so one sign-in (one popup) covers the relay as well */
+    if (r.idToken) o.id = { v: r.idToken, exp: ((r.idTokenClaims && r.idTokenClaims.exp) || 0) * 1000 || Date.now() + 3000e3 };
     if (r.account) { o.name = r.account.name || ''; o.user = r.account.username || ''; }
     return o;
   }
@@ -396,7 +397,8 @@
     if (!(await need(['sp', 'id'], b, function () { open(S.tool); }))) return;
     if (!wsBox) { wsBox = el('div', 'wa-ws'); wsBox.innerHTML = '<p class="mut" style="padding:10px"><span class="spin"></span> Opening the English Workshop…</p>'; }
     b.parentNode.replaceChild(wsBox, b);
-    if (location.hash !== hash) { if (S.wsMounted) location.hash = hash; else history.replaceState(null, '', hash); }
+    /* Office.js switches off history.replaceState/pushState in the pane (they are null there): set the hash itself */
+    if (location.hash !== hash) location.hash = hash;
     if (!S.wsMounted) {
       try {
         MDYDesk.setup({ siteUrl: SITE, token: function () { return token('sp', false); } });

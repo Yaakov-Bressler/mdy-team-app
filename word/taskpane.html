@@ -6,12 +6,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Editing Workshop</title>
   <link rel="icon" href="icon-32.png">
+  <script>window.__mdyHist = { p: history.pushState, r: history.replaceState };</script>
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <script>/* Office.js nulls these; the site's page modules may use them */ if (!history.pushState) history.pushState = window.__mdyHist.p; if (!history.replaceState) history.replaceState = window.__mdyHist.r;</script>
   <script src="../vendor/msal-browser.min.js"></script>
   <script src="../config.js"></script>
   <script src="../desk.js"></script>
   <script src="../site-pages.js"></script>
-  <link rel="stylesheet" href="taskpane.css?v=1.0.1">
+  <link rel="stylesheet" href="taskpane.css?v=1.0.2">
 </head>
 <body>
   <div id="wa">
@@ -25,6 +27,6 @@
     <main class="wa-panel" id="waPanel"></main>
     <div class="wa-status" id="waStatus" role="status"></div>
   </div>
-  <script src="taskpane.js?v=1.0.1"></script>
+  <script src="taskpane.js?v=1.0.2"></script>
 </body>
 </html>
