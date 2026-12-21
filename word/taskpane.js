@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.3.0';
+  var VERSION = '1.3.1';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -1343,7 +1343,7 @@
     var bar = $('#waBar'); if (!bar) return;
     if (info == null && S.doc && S.doc.amud && !spOk) info = 'out';
     var D = S.doc || {}, s = info && info.s, f = info && info.f;
-    var line = D.amud ? (s ? '<b>' + esc(s.stage || '') + '</b>' + (s.due || f.due ? ' · ' + esc(s.due || f.due) : '') + (f.title ? ' · ' + esc(shortT(f.title, 40)) : '') : (info === false ? 'Not on your desk' : info === 'out' ? 'Sign in to see its stage and deadline' : '<span class="spin"></span> reading your desk…')) : 'Open an amud’s file to see its stage and deadline';
+    var line = D.amud ? (s ? '<b>' + esc(s.stage || '') + '</b>' + (s.due || f.due ? ' · ' + esc(s.due || f.due) : '') + (f.title ? ' · ' + esc(shortT(f.title, 40)) : '') : (info === false ? 'Not on your desk' + (S.trk && S.trk.amud === D.amud && S.trk.stage ? ' · <b>' + esc(S.trk.stage) + '</b>' + (S.trk.since ? ' since ' + esc(new Date(S.trk.since).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })) : '') : '') : info === 'out' ? 'Sign in to see its stage and deadline' : '<span class="spin"></span> reading your desk…')) : 'Open an amud’s file to see its stage and deadline';
     bar.innerHTML = '<div class="ab-l" title="' + esc(s ? s.stage + ' · ' + (s.due || f.due || '') + ' · ' + (f.title || '') : '') + '">' + line + '</div><div class="ab-b">' +
       '<button type="button" data-a="desk" title="My Desk in the pane (Ctrl+Alt+Shift+D)">Desk</button>' +
       (D.amud ? '<button type="button" data-a="submit" title="Hand this amud in through My Desk (Ctrl+Alt+Shift+U)">Submit</button>' : '') +
@@ -1355,7 +1355,15 @@
     if (!S.doc || !S.doc.amud) { drawBar(null); return; }
     if (!spOk) { drawBar('out'); return; }
     drawBar(undefined);
-    deskInfo(fresh).then(function (F) { var h = findSheet(F, S.doc.amud); S.sheet = h; drawBar(h || false); }, function () { drawBar(false); });
+    deskInfo(fresh).then(function (F) { var h = findSheet(F, S.doc.amud); S.sheet = h; drawBar(h || false); if (!h) trackerStage(); }, function () { drawBar(false); trackerStage(); });
+  }
+  /* not on my desk: say where the amud is on the Amud Tracker instead (YB 21 Dec: "why does it say on 53a ... that its not on my desk?") */
+  function trackerStage() {
+    var am = S.doc && S.doc.amud; if (!am || (S.trk && S.trk.amud === am)) { drawBar(S.sheet || false); return; }
+    sp("/_api/web/lists/getbytitle('Amud Tracker')/items?$select=Title,Stage,StageSince&$top=5&$filter=Title eq '" + am.replace(/'/g, "''") + "'").then(function (j) {
+      var r = (j.value || [])[0]; S.trk = { amud: am, stage: r ? r.Stage : '', since: r ? r.StageSince : '' };
+      if (!S.sheet) drawBar(false);
+    }, function () { });
   }
   async function nextAmud() {
     if (!(await signedOrAsk('next'))) return;
