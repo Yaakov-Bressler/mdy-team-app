@@ -99,6 +99,21 @@
       "id": "azg_ready",
       "type": "ExecuteFunction",
       "name": "AZG Workshop: Before you submit"
+    },
+    {
+      "id": "azg_go",
+      "type": "ExecuteFunction",
+      "name": "AZG Workshop: Open another amud"
+    },
+    {
+      "id": "azg_acl",
+      "type": "ExecuteFunction",
+      "name": "AZG Workshop: Ask Chaim Levy in the pane about the picked words"
+    },
+    {
+      "id": "azg_cmt",
+      "type": "ExecuteFunction",
+      "name": "AZG Workshop: Add a Word comment on the picked words"
     }
   ],
   "shortcuts": [
@@ -240,6 +255,27 @@
       "key": {
         "default": "Ctrl+Alt+Shift+B",
         "mac": "Command+Alt+Shift+B"
+      }
+    },
+    {
+      "action": "azg_go",
+      "key": {
+        "default": "Ctrl+Alt+Shift+J",
+        "mac": "Command+Alt+Shift+J"
+      }
+    },
+    {
+      "action": "azg_acl",
+      "key": {
+        "default": "Ctrl+Alt+Shift+I",
+        "mac": "Command+Alt+Shift+I"
+      }
+    },
+    {
+      "action": "azg_cmt",
+      "key": {
+        "default": "Ctrl+Alt+Shift+X",
+        "mac": "Command+Alt+Shift+X"
       }
     }
   ]
