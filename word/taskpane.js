@@ -233,7 +233,10 @@
      w:delText, so they drop out by themselves); *marks* for Claude; and writing *marked* text back as real italics ---------- */
   function xmlText(s) { return s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&'); }
   function ooxmlRuns(x) {
-    x = String(x || ''); var b = x.indexOf('<w:body'); if (b > -1) x = x.slice(b);
+    /* only the document's body: Word's package goes on with the comments, footnotes and styles parts, whose text would
+       spoil the match with the range's text (then no italics at all: seen in Word on the web next to a comment) */
+    x = String(x || ''); var b = x.indexOf('<w:body'), z = x.indexOf('</w:body>'); if (b > -1) x = x.slice(b, z > b ? z : undefined);
+    x = x.replace(/<w:moveFrom\b[\s\S]*?<\/w:moveFrom>/g, '');
     var out = [], re = /<w:r[ >][\s\S]*?<\/w:r>/g, m;
     while ((m = re.exec(x))) {
       var r = m[0], pr = /<w:rPr>([\s\S]*?)<\/w:rPr>/.exec(r), it = false;
@@ -247,9 +250,30 @@
   }
   /* pieces -> "*italic*" marks; null when the runs do not add up to the text Word gave (then no marks at all) */
   function marked(pieces, plain) {
-    if (!pieces || !pieces.length || !pieces.some(function (p) { return p[1]; })) return null;
-    if (clean(pieces.map(function (p) { return p[0]; }).join('')).replace(/\s+/g, ' ') !== clean(plain).replace(/\s+/g, ' ')) return null;
+    pieces = fitRuns(pieces, plain);
+    if (!pieces) return null;
     return clean(pieces.map(function (p) { if (!p[1] || !p[0].trim()) return p[0]; var a = /^\s*/.exec(p[0])[0], z = /\s*$/.exec(p[0])[0]; return a + '*' + p[0].trim() + '*' + z; }).join(''));
+  }
+  /* the runs' italics laid over the text Word gave for the range: the two can differ by a footnote number, a field or
+     spacing, so each character of the text takes the italics of the same character in the runs (null when they do not
+     match well enough, or nothing is in italics) */
+  function fitRuns(pieces, plain) {
+    if (!pieces || !pieces.length || !pieces.some(function (p) { return p[1] && p[0].trim(); })) return null;
+    var R = '', I = []; pieces.forEach(function (p) { for (var k = 0; k < p[0].length; k++) { R += p[0][k]; I.push(p[1]); } });
+    var P = clean(plain), j = 0, hit = 0, out = [];
+    function sp(c) { return /\s/.test(c); }
+    for (var i = 0; i < P.length; i++) {
+      var c = P[i], it = false;
+      if (j < R.length && (R[j] === c || (sp(R[j]) && sp(c)))) { it = I[j]; j++; hit++; }
+      else {
+        var f = -1; for (var q = j + 1; q < Math.min(R.length, j + 40); q++) if (R[q] === c && R.slice(q, q + 6) === P.slice(i, i + 6)) { f = q; break; }
+        if (f > -1) { j = f; it = I[j]; j++; hit++; }
+        else if (j > 0 && I[j - 1] && j < R.length && I[j] && sp(c)) it = true;
+      }
+      if (out.length && out[out.length - 1][1] === it) out[out.length - 1][0] += c; else out.push([c, it]);
+    }
+    if (!P.length || hit < P.replace(/\s/g, '').length * 0.9 || !out.some(function (p) { return p[1] && p[0].trim(); })) return null;
+    return out;
   }
   function richHtml(pieces) { return pieces.map(function (p) { return p[1] ? '<em>' + hebSpan(p[0]) + '</em>' : hebSpan(p[0]); }).join(''); }
   /* "*text*" -> the text, and where its italic stretches are */
@@ -321,7 +345,7 @@
           var p = await selParagraph(ctx, s, st.value), pt = p.getReviewedText('Current');
           await ctx.sync();
           var o = { text: clean(st.value), para: clean(pt.value), rich: null };
-          if (o.text && o.text.length < 2000) { try { var ox = s.getOoxml(); await ctx.sync(); var pcs = ooxmlRuns(ox.value); if (marked(pcs, o.text)) o.rich = pcs; } catch (e) { } }
+          if (o.text && o.text.length < 2000) { try { var ox = s.getOoxml(); await ctx.sync(); var pcs = fitRuns(ooxmlRuns(ox.value), o.text); if (pcs) o.rich = pcs; } catch (e) { } }
           return o;
         });
       } catch (e) { reviewedOk = false; }
@@ -2990,7 +3014,7 @@
     pickUp();
     pendingGoTo();
   }
-  window.MDYWordAddin = { version: VERSION, _t: { tabOf: tabOf, parseName: parseName, docInfo: docInfo, phraseSearch: phraseSearch, fold: fold, foldMap: foldMap, clean: clean, isHeb: isHeb, wdiff: wdiff, guardRepair: guardRepair, guardFind: guardFind, locate: locate, bareToks: bareToks, docxEntries: docxEntries, likeness: function (a, b) { return likeness(bag(a), bag(b)); }, deskRead: deskRead, nextSheet: nextSheet, parseAmud: parseAmud, unpointed: unpointed } };
+  window.MDYWordAddin = { version: VERSION, _t: { ooxmlRuns: ooxmlRuns, marked: marked, fitRuns: fitRuns, tabOf: tabOf, parseName: parseName, docInfo: docInfo, phraseSearch: phraseSearch, fold: fold, foldMap: foldMap, clean: clean, isHeb: isHeb, wdiff: wdiff, guardRepair: guardRepair, guardFind: guardFind, locate: locate, bareToks: bareToks, docxEntries: docxEntries, likeness: function (a, b) { return likeness(bag(a), bag(b)); }, deskRead: deskRead, nextSheet: nextSheet, parseAmud: parseAmud, unpointed: unpointed } };
   /* a tool that fails out of sight (an error no card shows) says so in the status line instead of spinning */
   window.addEventListener('unhandledrejection', function (e) { var r = e.reason || {}; status('Something went wrong: ' + (r.message || r), true, 15000); });
   window.addEventListener('error', function (e) { if (e && e.message) status('Something went wrong: ' + e.message, true, 15000); });
