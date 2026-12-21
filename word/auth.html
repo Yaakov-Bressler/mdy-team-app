@@ -10,6 +10,8 @@
     (function () {
       var mine = false;
       try { mine = !!window.opener && window.opener.location.origin === location.origin; } catch (e) { mine = false; }
+      /* or the pane's hidden sign-in frame (taskpane.js spaSilent: MSAL in the pane reads this address) */
+      try { mine = mine || (window.parent !== window && window.parent.location.origin === location.origin); } catch (e) { }
       if (mine && /(^|[#&?])(code|error)=/.test(location.hash + location.search)) { window.__mdyPopupReturn = true; if (window.stop) window.stop(); }
     })();
   </script>

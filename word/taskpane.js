@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.4.4';
+  var VERSION = '1.4.5';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -102,8 +102,10 @@
 
   /* ---------- sign-in: Office's nested app sign-in, else a sign-in window ---------- */
   var A = { mode: null, pca: null, tok: {}, name: '', user: '', busy: null };
-  function loadTok() { try { var t = JSON.parse(sessionStorage.getItem('mdyWAtok') || '{}'); A.tok = t.tok || {}; A.name = t.name || ''; A.user = t.user || ''; } catch (e) { } }
-  function keepTok() { try { sessionStorage.setItem('mdyWAtok', JSON.stringify({ tok: A.tok, name: A.name, user: A.user })); } catch (e) { } }
+  /* kept in this computer's storage for the pane (not only this Word tab), so a fresh Word load starts signed in while the
+     tokens last (about an hour); after that spaSilent() renews them without a click (YB 21 Dec: Sign in asked every time) */
+  function loadTok() { try { var t = JSON.parse(localStorage.getItem('mdyWAtok') || sessionStorage.getItem('mdyWAtok') || '{}'); A.tok = t.tok || {}; A.name = t.name || ''; A.user = t.user || ''; } catch (e) { } }
+  function keepTok() { try { localStorage.setItem('mdyWAtok', JSON.stringify({ tok: A.tok, name: A.name, user: A.user })); } catch (e) { } }
   async function authInit() {
     if (TEST) { A.mode = 'test'; return; }
     loadTok();
@@ -114,6 +116,8 @@
         A.mode = 'naa';
       }
     } catch (e) { A.pca = null; }
+    /* Office's own sign-in hung here before (it did in Word for the web, 21 Dec): go straight to the sign-in window */
+    if (store().authDialog) A.mode = 'dialog';
     if (!A.mode) A.mode = 'dialog';
   }
   function fresh(kind) { var t = A.tok[kind]; return t && t.v && t.exp > Date.now() + 120000 ? t.v : ''; }
@@ -138,24 +142,48 @@
     if (!force) { var have = fresh(kind); if (have) return have; }
     if (A.mode === 'naa') {
       var req = { scopes: kind === 'sp' ? SP_SCOPES : ID_SCOPES, forceRefresh: !!force };
-      try { took(naaResult(kind, await withTimeout(A.pca.acquireTokenSilent(req), 20000))); return fresh(kind); }
+      try { took(naaResult(kind, await withTimeout(A.pca.acquireTokenSilent(req), 10000))); return fresh(kind); }
       catch (e) {
+        try { took(naaResult(kind, await spaSilent(kind, force))); return fresh(kind); } catch (e1) { }
         if (!interactive) throw signInNeeded(e);
         try { took(naaResult(kind, await withTimeout(A.pca.acquireTokenPopup(req), 45000))); return fresh(kind); }
         catch (e2) {
           A.lastErr = (e2.errorCode ? e2.errorCode + ': ' : '') + (e2.message || e2);
           /* Office's sign-in hung or was refused: the next press of Sign in uses the sign-in window (auth.html) */
-          if (e2.timeout) { A.mode = 'dialog'; throw new Error('Office’s sign-in did not answer. Press Sign in again to use a sign-in window.'); }
+          if (e2.timeout) { A.mode = 'dialog'; save('authDialog', true); throw new Error('Office’s sign-in did not answer. Press Sign in again to use a sign-in window.'); }
           /* this Word, or this tenant's app registration, does not take the nested sign-in: the sign-in window does it instead */
           if (/redirect|50011|nested|broker|not.?supported|unsupported|9002326|invalid_request/i.test((e2.errorCode || '') + ' ' + (e2.message || ''))) { A.mode = 'dialog'; return token(kind, true, force); }
           throw e2;
         }
       }
     }
+    try { took(naaResult(kind, await spaSilent(kind, force))); return fresh(kind); } catch (e) { }
     if (!interactive) throw signInNeeded();   /* the sign-in window opens only on a click (a browser blocks it otherwise) */
     took(await dialogSignIn());
     var v = fresh(kind); if (!v) throw new Error('The sign-in did not give the app what it needs.');
     return v;
+  }
+  /* sign-in without a click, for a fresh Word load: MSAL in the pane itself, with its own cache on this computer. First the
+     cached account (its refresh token lasts a day), else a hidden sign-in for the person who signed in last (A.user), which
+     works while they are signed in to Microsoft in this browser. auth.html stands aside inside that hidden frame. */
+  async function spaSilent(kind, force) {
+    if (!window.msal || !msal.PublicClientApplication) throw new Error('no msal');
+    if (store().noSilent) throw new Error('signed out');   /* Sign out of the add-in: no silent sign-in until Sign in */
+    if (A.spaFail && Date.now() - A.spaFail < 60000) throw new Error('silent sign-in failed a moment ago');
+    if (!A.spa) {
+      A.spa = new msal.PublicClientApplication({ auth: { clientId: C.clientId, authority: 'https://login.microsoftonline.com/' + C.tenantId, redirectUri: new URL('auth.html', location.href).href },
+        cache: { cacheLocation: 'localStorage' }, system: { iframeHashTimeout: 10000 } });
+      await A.spa.initialize();
+    }
+    var p = A.spa, scopes = kind === 'sp' ? SP_SCOPES : ID_SCOPES, all = p.getAllAccounts(), u = String(A.user || '').toLowerCase();
+    var acc = all.filter(function (a) { return u && String(a.username).toLowerCase() === u; })[0] || (all.length === 1 ? all[0] : null), r = null;
+    if (acc) { try { r = await withTimeout(p.acquireTokenSilent({ scopes: scopes, account: acc, forceRefresh: !!force }), 15000); } catch (e) { r = null; } }
+    if (!r) {
+      var hint = A.user || (acc && acc.username); if (!hint) throw new Error('no account');
+      try { r = await withTimeout(p.ssoSilent({ scopes: scopes, loginHint: hint }), 15000); } catch (e) { A.spaFail = Date.now(); throw e; }
+    }
+    if (r && r.account) try { p.setActiveAccount(r.account); } catch (e) { }
+    return r;
   }
   function withTimeout(p, ms) { return Promise.race([p, new Promise(function (res, rej) { setTimeout(function () { var e = new Error('timeout'); e.timeout = true; rej(e); }, ms); })]); }
   function signInNeeded(e) { var x = new Error('Sign in first.'); x.signIn = true; x.cause = e; return x; }
@@ -180,7 +208,8 @@
   }
   async function signIn(btn) {
     if (btn) { btn.disabled = true; btn.textContent = 'Signing in…'; }
-    try { await token('sp', true); spOk = true; await token('id', true); status('Signed in as ' + (A.name || A.user) + '.'); setTimeout(function () { barRefresh(); }, 500); return true; }
+    save('noSilent', false);
+    try { await token('sp', true); spOk = true; await token('id', true); status('Signed in as ' + (A.name || A.user) + '.'); if (A.mode === 'dialog') spaSilent('sp').catch(function () { });   /* keeps a day's sign-in in the pane itself, for the next Word load */ setTimeout(function () { barRefresh(); }, 500); return true; }
     catch (e) { A.lastErr = A.lastErr || ((e.errorCode ? e.errorCode + ': ' : '') + (e.message || e)); status(e.message || String(e), true, 12000); return false; }
     finally { drawWho(); if (btn) { btn.disabled = false; btn.textContent = 'Sign in'; } }
   }
@@ -3104,7 +3133,7 @@
       (fresh('sp') || fresh('id') ? '<div class="row"><button class="btn" type="button" data-k="out">Sign out of the add-in</button></div>' : '');
     $$('[data-p]', b).forEach(function (c) { c.checked = !!pref(c.dataset.p); c.addEventListener('change', function () { setPref(c.dataset.p, c.checked); }); });
     $('[data-k=win]', b).addEventListener('click', function () { A.mode = 'dialog'; signIn(this).then(function () { TOOLS.set(); }); });
-    var o = $('[data-k=out]', b); if (o) o.addEventListener('click', function () { A.tok = {}; A.name = A.user = ''; keepTok(); drawWho(); TOOLS.set(); });
+    var o = $('[data-k=out]', b); if (o) o.addEventListener('click', function () { A.tok = {}; A.name = A.user = ''; keepTok(); save('noSilent', true); try { if (A.spa) A.spa.clearCache(); } catch (e) { } drawWho(); TOOLS.set(); });
   };
   TOOLS.help = function () {
     var b = card('Help · how to use the Workshop in Word');
