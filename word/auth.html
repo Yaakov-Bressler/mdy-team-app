@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · Editing Workshop</title>
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <script src="../vendor/msal-browser.min.js"></script>
+  <script src="../config.js"></script>
+  <style>
+    body { margin: 0; font: 14px/1.5 "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; color: #1a1a1a; background: #fbf8f1; display: grid; place-items: center; min-height: 100vh; }
+    .box { max-width: 360px; padding: 24px; text-align: center; }
+    b { color: #0b1f3a; }
+    .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid #d9cfb6; border-top-color: #0b1f3a; border-radius: 50%; animation: s .8s linear infinite; vertical-align: -2px; }
+    @keyframes s { to { transform: rotate(360deg); } }
+    .bad { color: #b3261e; }
+  </style>
+</head>
+<body>
+  <div class="box"><p><b>Editing Workshop in Word</b></p><p id="msg"><span class="spin"></span> Signing you in with your Aleh Zayis account…</p></div>
+  <script>
+  /* The sign-in window for Word versions without Office's nested sign-in (word/taskpane.js dialogSignIn).
+     The Team App's Entra app (MDY Team App), this page as its redirect address. Hands the pane a SharePoint token
+     (AllSites.Write, delegated: the person's own rights) and an ID token for the team's Claude relay, then closes. */
+  (function () {
+    'use strict';
+    var C = window.MDY_CONFIG || {};
+    var SITE = String(C.siteUrl || '').replace(/\/$/, '');
+    var ID_SCOPES = ['User.Read', 'openid', 'profile'], SP_SCOPES = [SITE + '/AllSites.Write'];
+    var hint = new URLSearchParams(location.search).get('hint') || '';
+    function msg(t, bad) { var m = document.getElementById('msg'); m.textContent = t; m.className = bad ? 'bad' : ''; }
+    function send(o) { try { Office.context.ui.messageParent(JSON.stringify(o)); } catch (e) { msg('Close this window and try again from the pane (' + (e.message || e) + ').', true); } }
+    async function go() {
+      var pca = new msal.PublicClientApplication({
+        auth: { clientId: C.clientId, authority: 'https://login.microsoftonline.com/' + C.tenantId, redirectUri: location.origin + location.pathname, navigateToLoginRequestUrl: false },
+        cache: { cacheLocation: 'localStorage' }
+      });
+      await pca.initialize();
+      var res = await pca.handleRedirectPromise();
+      var acc = res && res.account;
+      if (!acc) {
+        var all = pca.getAllAccounts();
+        acc = all.filter(function (a) { return hint && String(a.username).toLowerCase() === hint.toLowerCase(); })[0] || (all.length === 1 ? all[0] : null);
+      }
+      if (!acc) { await pca.loginRedirect({ scopes: ID_SCOPES, prompt: 'select_account', loginHint: hint || undefined }); return; }
+      pca.setActiveAccount(acc);
+      async function get(scopes) {
+        try { return await pca.acquireTokenSilent({ scopes: scopes, account: acc }); }
+        catch (e) {
+          if (e instanceof msal.InteractionRequiredAuthError || /interaction_required|consent_required|login_required|no_tokens_found/.test(e.errorCode || '')) {
+            await pca.acquireTokenRedirect({ scopes: scopes, account: acc }); return null;
+          }
+          throw e;
+        }
+      }
+      var idr = await get(ID_SCOPES); if (!idr) return;
+      var spr = await get(SP_SCOPES); if (!spr) return;
+      send({ ok: true, name: acc.name || '', user: acc.username || '',
+        id: { v: idr.idToken, exp: ((idr.idTokenClaims && idr.idTokenClaims.exp) || 0) * 1000 },
+        sp: { v: spr.accessToken, exp: spr.expiresOn ? +new Date(spr.expiresOn) : Date.now() + 3000e3 } });
+      msg('Signed in. You can close this window.');
+    }
+    var started = false;
+    function start() { if (started) return; started = true; go().catch(function (e) { msg('The sign-in did not finish: ' + (e.message || e), true); send({ ok: false, error: e.message || String(e) }); }); }
+    if (window.Office && Office.onReady) Office.onReady(start); else start();
+  })();
+  </script>
+</body>
+</html>

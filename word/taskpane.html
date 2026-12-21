@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=Edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Editing Workshop</title>
+  <link rel="icon" href="icon-32.png">
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <script src="../vendor/msal-browser.min.js"></script>
+  <script src="../config.js"></script>
+  <script src="../desk.js"></script>
+  <script src="../site-pages.js"></script>
+  <link rel="stylesheet" href="taskpane.css">
+</head>
+<body>
+  <div id="wa">
+    <header class="wa-top">
+      <div class="wa-brand"><img src="icon-32.png" alt=""><div><b>Editing Workshop</b><span class="wa-amud" id="waAmud"></span></div></div>
+      <div class="wa-who" id="waWho"></div>
+      <button type="button" class="wa-ico" id="waSet" title="Settings" aria-label="Settings">⚙</button>
+    </header>
+    <section class="wa-picked" id="waPicked" aria-live="polite"></section>
+    <nav class="wa-acts" id="waActs" aria-label="Use the selected text"></nav>
+    <main class="wa-panel" id="waPanel"></main>
+    <div class="wa-status" id="waStatus" role="status"></div>
+  </div>
+  <script src="taskpane.js"></script>
+</body>
+</html>
