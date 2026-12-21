@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.4.5';
+  var VERSION = '1.4.6';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -2055,6 +2055,66 @@
     openFile(r.file, label, r.how);
     return true;
   }
+
+  /* ---------- OPEN ANOTHER AMUD (YB 21 Dec: "the addon should allow editors to open other amudim directly") ----------
+     Any amud of the masechta: its files, the latest first (as the site's Open Amud page orders them). Edit = my own copy on
+     my shelf (the same route as the desk's Open); Read = the amud's own file, untouched. ‹ › step to the amud before or after. */
+  function goMasechtos() { var all = C.masechtos || [], i = all.indexOf('Berachos'); return i > -1 ? all.slice(i) : all; }
+  function goParse(t, mas) {
+    t = String(t || '').trim(); if (!t) return null;
+    var a = parseAmud(t); if (a) { var M = goMasechtos().filter(function (x) { return x.toLowerCase() === a.mas.toLowerCase(); })[0]; if (M) { a.mas = M; return a; } }
+    var m = /^(?:[a-z]{3}\s*)?0*(\d{1,3})\s*([ab])(?:\s*\(?\s*(\d)\s*\)?)?$/i.exec(t.replace(/^(daf|amud)\s+/i, ''));
+    return m ? { mas: mas, daf: +m[1], side: m[2].toLowerCase(), part: m[3] ? +m[3] : null } : null;
+  }
+  function goLabel(a) { return a.mas + ' ' + a.daf + a.side + (a.part ? ' (' + a.part + ')' : ''); }
+  function goStep(a, d) { var n = a.daf * 2 + (a.side === 'b' ? 1 : 0) + d; return n < 4 ? null : { mas: a.mas, daf: Math.floor(n / 2), side: n % 2 ? 'b' : 'a', part: null }; }
+  TOOLS.go = async function (arg) {
+    var D = S.doc || {}, cur = D.amud ? parseAmud(D.amud) : null, mas = (cur && cur.mas) || pref('goMas') || goMasechtos()[0] || 'Berachos';
+    var b = card(toolName('go'));
+    var M = goMasechtos();
+    b.innerHTML = '<div class="row"><select aria-label="Masechta">' + M.map(function (x) { return '<option' + (x === mas ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select>' +
+      '<input type="search" placeholder="Amud, e.g. 17a" aria-label="Amud" style="flex:1;min-width:70px"><button class="btn pri" type="button" data-k="go">Show</button></div>' +
+      '<div class="row go-nav"></div><div class="res"></div>';
+    var sel = $('select', b), inp = $('input', b), res = $('.res', b), nav = $('.go-nav', b);
+    function navDraw(a) {
+      var L = [];
+      if (a) { var pv = goStep(a, -1), nx = goStep(a, 1); if (pv) L.push(['‹ ' + pv.daf + pv.side, goLabel(pv)]); if (nx) L.push([nx.daf + nx.side + ' ›', goLabel(nx)]); }
+      (pref('goRecent') || []).filter(function (x) { return !L.some(function (y) { return y[1] === x; }) && (!a || x !== goLabel(a)); }).slice(0, 4).forEach(function (x) { L.push([x.replace(/^\S+\s/, ''), x]); });
+      nav.innerHTML = L.map(function (x) { return '<button type="button" class="chip" data-a="' + esc(x[1]) + '" title="' + esc(x[1]) + '">' + esc(x[0]) + '</button>'; }).join('');
+      $$('[data-a]', nav).forEach(function (x) { x.addEventListener('click', function () { show(parseAmud(x.dataset.a)); }); });
+    }
+    async function show(a) {
+      if (!a) { res.innerHTML = '<p class="mut">Type an amud like <b>17a</b>, <b>61b (2)</b> or <b>Shabbos 3a</b>.</p>'; return; }
+      sel.value = a.mas; inp.value = a.daf + a.side + (a.part ? ' (' + a.part + ')' : ''); setPref('goMas', a.mas); navDraw(a);
+      var label = goLabel(a);
+      if (!(await need(['sp'], res, function () { show(a); }))) return;
+      res.innerHTML = '<p class="mut"><span class="spin"></span> Finding the files of ' + esc(label) + '…</p>';
+      var files;
+      try {
+        var F = await masFolder(a.mas); if (!F) throw new Error('there is no folder for ' + a.mas + ' in the library');
+        files = (await masTree(F.ServerRelativeUrl)).filter(function (x) { return x.p.daf === a.daf && x.p.side === a.side && (!a.part || !x.p.part || x.p.part === a.part); });
+      } catch (e) { res.innerHTML = '<p class="mut">Could not read the library (' + esc(e.message || e) + ').</p>'; return; }
+      files.sort(function (x, y) { return y.st.rank - x.st.rank || ((y.p.part === a.part) - (x.p.part === a.part)) || wxChain(y.Name) - wxChain(x.Name) || String(y.TimeLastModified).localeCompare(String(x.TimeLastModified)); });
+      if (!files.length) { res.innerHTML = '<p class="mut">There is no Word file for ' + esc(label) + ' yet.</p>'; return; }
+      var R = (pref('goRecent') || []).filter(function (x) { return x !== label; }); R.unshift(label); setPref('goRecent', R.slice(0, 6));
+      var here = D.path && files.some(function (f) { return f.ServerRelativeUrl === D.path; });
+      function row(f, i) {
+        return '<div class="hit go-f' + (i ? '' : ' first') + '"><div><b>' + esc(f.st.label) + '</b>' + (i ? '' : ' <span class="tag">latest</span>') + (f.ServerRelativeUrl === D.path ? ' <span class="tag">open here</span>' : '') +
+          '<div class="mut">' + esc(f.Name) + ' · ' + esc(String(f.rel || '').replace(/\//g, ' › ')) + ' · saved ' + esc(fmtTime(f.TimeLastModified)) + '</div></div>' +
+          '<div class="row"><button class="btn' + (i ? '' : ' pri') + '" type="button" data-e="' + i + '" title="Make (or open) your own copy on your shelf">Edit my copy</button><button class="btn" type="button" data-r="' + i + '" title="Open the file itself, to read">Read</button></div></div>';
+      }
+      res.innerHTML = '<p class="mut">' + files.length + ' file' + (files.length === 1 ? '' : 's') + ' of ' + esc(label) + (here ? ' (one is open here)' : '') + '. <b>Edit my copy</b> puts your own copy on your shelf and opens it; <b>Read</b> opens the file itself.</p>' +
+        row(files[0], 0) + (files.length > 1 ? '<details class="go-more"><summary>Earlier files (' + (files.length - 1) + ')</summary>' + files.slice(1).map(function (f, i) { return row(f, i + 1); }).join('') + '</details>' : '');
+      $$('[data-e]', res).forEach(function (x) { x.addEventListener('click', function () { openAsCopy(label, files[+x.dataset.e]); }); });
+      $$('[data-r]', res).forEach(function (x) { x.addEventListener('click', function () { openFile(files[+x.dataset.r], label); }); });
+    }
+    function go() { show(goParse(inp.value, sel.value)); }
+    $('[data-k=go]', b).addEventListener('click', go);
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
+    sel.addEventListener('change', function () { setPref('goMas', sel.value); if (inp.value.trim()) go(); });
+    var start = arg ? goParse(arg, mas) : null;
+    if (start) show(start); else { navDraw(cur); inp.focus(); res.innerHTML = cur ? '<p class="mut">‹ › go to the amud before or after ' + esc(D.amud) + '.</p>' : ''; }
+  };
   /* the desk in the pane: its Open links open my copy */
   function deskClick(e) {
     if (!pref('copyOpen')) return;
@@ -2995,7 +3055,7 @@
       ['house', 'House spellings & italics', 'rules', 'The whole document against the Transliteration list: spellings and italics, fixed as tracked changes'], ['ws', 'Dictionaries (English Workshop)', 'rules', 'The English Workshop: dictionaries, grammar cards, the passage check, headers'], ['faq', 'Help & FAQ', 'rules', 'The site’s Help & FAQ, searchable'],
       ['ai', 'Ask Claude (English)', 'ask', 'Help with the English of what you picked: style, clearer wording, punctuation, the right word; a rewrite goes in as a tracked change'], ['cl', 'Chaim Levy edits this paragraph', 'ask', 'Chaim Levy suggests edits to this paragraph; you Apply the ones you want, as tracked changes'],
       ['chaya', 'Ask Chaya: site & desk', 'ask', 'The team secretary: the site, your desk, deadlines, how things work'], ['acl', 'Ask Chaim Levy: Gemara ↗', 'ask', 'The site’s Ask Chaim Levy page (opens in the browser), with what you picked'],
-      ['ready', 'Before you submit', 'work', 'What is still open in this document: comments, AI changes, Hebrew, house spellings, typing slips'], ['desk', 'My Desk', 'work', 'Your desk, as on the site'], ['shelf', 'My shelf (copies)', 'work', 'Your own copies of amudim: open or delete them'], ['dl', 'My deadlines', 'work', 'What is on your desk and when it is due'],
+      ['ready', 'Before you submit', 'work', 'What is still open in this document: comments, AI changes, Hebrew, house spellings, typing slips'], ['go', 'Open another amud', 'work', 'Any amud’s files, the latest first: edit your own copy or read the file'], ['desk', 'My Desk', 'work', 'Your desk, as on the site'], ['shelf', 'My shelf (copies)', 'work', 'Your own copies of amudim: open or delete them'], ['dl', 'My deadlines', 'work', 'What is on your desk and when it is due'],
       ['pace', 'My Pace', 'work', 'Your hours and pace (the site’s My Pace)'], ['enotes', 'Notes on my editing', 'work', 'What later rounds said about your editing (My Desk)'],
       ['note', 'My private notes', 'work', 'Your own notes on this amud, kept on this computer only'], ['shop', 'Editing Workshop page ↗', 'work', 'This amud on the site’s Editing Workshop page (opens in the browser)'],
       ['home', 'Start here', 'work', 'The four things to know about the pane'], ['set', 'Settings', 'work', 'Settings and the version'], ['help', 'Help & shortcuts', 'work', 'How to use the Workshop in Word, and the keyboard shortcuts']
@@ -3045,7 +3105,7 @@
     ['A', 'ai', 'Ask Claude (English)'], ['C', 'cl', 'Chaim Levy edits this paragraph'], ['T', 'sht', 'The Shtender at this amud'], ['D', 'desk', 'My Desk'],
     ['U', 'submit', 'Submit (hand in) this amud'], ['N', 'next', 'Next amud on my desk'], ['K', 'help', 'Help and shortcuts'],
     ['O', 'tools', 'All tools: find one, pin your favourites'], ['R', 'chk', 'Check this paragraph (grammar and spelling)'], ['Q', 'oq', 'Open Questions about this amud'], ['Y', 'chaya', 'Ask Chaya (the site, your desk)'],
-    ['S', 'house', 'House spellings & italics, whole amud'], ['B', 'ready', 'Before you submit: what is still open']
+    ['S', 'house', 'House spellings & italics, whole amud'], ['B', 'ready', 'Before you submit: what is still open'], ['J', 'go', 'Open another amud']
   ];
   function act(k) {
     if (k === 'look') return open(lookKind()[0]);
