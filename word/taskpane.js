@@ -228,6 +228,65 @@
   function run(f) { return (TEST && TEST.Word || Word).run(f); }
   var canTrack = function () { try { return TEST ? true : Office.context.requirements.isSetSupported('WordApi', '1.4'); } catch (e) { return false; } };
   var canNotes = function () { try { return TEST ? !!TEST.notes : Office.context.requirements.isSetSupported('WordApi', '1.5'); } catch (e) { return false; } };
+  /* ---------- italics (YB 21 Dec: "the search bar in the addon doesn't read italics, and when it suggests italics it comes
+     out in the word as simply asterisks"): the runs of a range's OOXML as [text, italic] pieces (deleted runs have only
+     w:delText, so they drop out by themselves); *marks* for Claude; and writing *marked* text back as real italics ---------- */
+  function xmlText(s) { return s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&'); }
+  function ooxmlRuns(x) {
+    x = String(x || ''); var b = x.indexOf('<w:body'); if (b > -1) x = x.slice(b);
+    var out = [], re = /<w:r[ >][\s\S]*?<\/w:r>/g, m;
+    while ((m = re.exec(x))) {
+      var r = m[0], pr = /<w:rPr>([\s\S]*?)<\/w:rPr>/.exec(r), it = false;
+      if (pr) { var i = /<w:i(?:\s+w:val="([^"]*)")?\s*\/>/.exec(pr[1]); it = !!i && !/^(0|false|off)$/i.test(i[1] || ''); }
+      var t = '', tr = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:t\s*\/>|<w:tab\/>|<w:(?:br|cr)\/>/g, k;
+      while ((k = tr.exec(r))) t += k[1] != null ? xmlText(k[1]) : /tab/.test(k[0]) ? '\t' : /<w:t/.test(k[0]) ? '' : '\n';
+      if (!t) continue;
+      if (out.length && out[out.length - 1][1] === it) out[out.length - 1][0] += t; else out.push([t, it]);
+    }
+    return out;
+  }
+  /* pieces -> "*italic*" marks; null when the runs do not add up to the text Word gave (then no marks at all) */
+  function marked(pieces, plain) {
+    if (!pieces || !pieces.length || !pieces.some(function (p) { return p[1]; })) return null;
+    if (clean(pieces.map(function (p) { return p[0]; }).join('')).replace(/\s+/g, ' ') !== clean(plain).replace(/\s+/g, ' ')) return null;
+    return clean(pieces.map(function (p) { if (!p[1] || !p[0].trim()) return p[0]; var a = /^\s*/.exec(p[0])[0], z = /\s*$/.exec(p[0])[0]; return a + '*' + p[0].trim() + '*' + z; }).join(''));
+  }
+  function richHtml(pieces) { return pieces.map(function (p) { return p[1] ? '<em>' + hebSpan(p[0]) + '</em>' : hebSpan(p[0]); }).join(''); }
+  /* "*text*" -> the text, and where its italic stretches are */
+  function unmark(s) {
+    s = String(s || ''); var plain = '', ital = [], re = /(^|[^\w*])\*(?!\s)([^*\n]+?)\*(?![\w*])/g, at = 0, m;
+    while ((m = re.exec(s))) { plain += s.slice(at, m.index) + m[1]; ital.push([plain.length, m[2]]); plain += m[2]; at = m.index + m[0].length; }
+    plain += s.slice(at);
+    return { plain: plain, ital: ital, has: ital.length > 0 };
+  }
+  function hasMarks(s) { return unmark(s).has; }
+  /* the paragraph with *italics*, read when Claude or Chaim Levy needs it */
+  async function paraMarked() {
+    try {
+      return await run(async function (ctx) {
+        var p = ctx.document.getSelection().paragraphs.getFirst(), ox = p.getOoxml(), t = canReviewed() ? p.getReviewedText('Current') : null; if (!t) p.load('text');
+        await ctx.sync();
+        var plain = clean(t ? t.value : p.text);
+        return marked(ooxmlRuns(ox.value), plain) || plain;
+      });
+    } catch (e) { return S.para; }
+  }
+  /* write md (with *italics*) over range r: the text, then its italics exactly as marked; when nothing is marked and the
+     old text was not italic, Word's own formatting stays as it is */
+  async function writeMarked(ctx, r, md, wasItal) {
+    var u = unmark(md), nr = r.insertText(u.plain, 'Replace');
+    if (!u.has && !wasItal) return nr;
+    try {
+      nr.font.italic = false;
+      var seen = {};
+      for (var i = 0; i < u.ital.length; i++) {
+        var w = u.ital[i][1], before = u.plain.slice(0, u.ital[i][0]), n = before.split(w).length - 1;
+        var rs = nr.search(wq(w), { matchCase: true }); rs.load('items'); await ctx.sync();
+        if (rs.items[n]) rs.items[n].font.italic = true;
+      }
+    } catch (e) { }
+    return nr;
+  }
   /* the text as it reads now: words a tracked change deleted are left out (YB 21 Dec: "when i select text with tracked
      changes it includes deleted words in the selection"). getReviewedText('Current') is WordApi 1.4; a Word without it
      gets the plain text, as before. */
@@ -242,7 +301,9 @@
         return await run(async function (ctx) {
           var s = ctx.document.getSelection(), st = s.getReviewedText('Current'), p = s.paragraphs.getFirst(), pt = p.getReviewedText('Current');
           await ctx.sync();
-          return { text: clean(st.value), para: clean(pt.value) };
+          var o = { text: clean(st.value), para: clean(pt.value), rich: null };
+          if (o.text && o.text.length < 2000) { try { var ox = s.getOoxml(); await ctx.sync(); var pcs = ooxmlRuns(ox.value); if (marked(pcs, o.text)) o.rich = pcs; } catch (e) { } }
+          return o;
         });
       } catch (e) { reviewedOk = false; }
     }
@@ -291,7 +352,7 @@
     var t = s.text.replace(/\s+/g, ' ').trim();
     if (!t && s.para && s.para !== S.para) { S.para = s.para; if (pref('follow') && (S.tool === 'hist') && FOLLOW.hist) FOLLOW.hist(); return; }
     if (t.length < 1 || t.length > 2000 || (t === S.pick && force !== true)) return;
-    S.pick = t; S.para = s.para; S.at = Date.now();
+    S.pick = t; S.para = s.para; S.at = Date.now(); S.rich = s.rich || null; S.pickMd = S.rich ? marked(S.rich, t) : t;
     drawPicked(); drawActs();
     if (force !== true && pref('follow') && S.tool && FOLLOW[S.tool]) FOLLOW[S.tool]();
   }
@@ -302,7 +363,7 @@
     }
     var he = isHeb(S.pick);
     picked.innerHTML = '<div class="k"><span>Picked · ' + words(S.pick) + ' word' + (words(S.pick) === 1 ? '' : 's') + '</span><span class="pk-b"><button class="lnk" type="button" data-k="copy">Copy</button><button class="pk-x" type="button" data-k="clr" title="Clear the picked words and close the tool" aria-label="Clear">×</button></span></div><div class="t' + (he ? ' he' : '') + '" dir="auto"></div>';
-    $('.t', picked).textContent = S.pick;
+    if (S.rich) { $('.t', picked).innerHTML = richHtml(S.rich); $('.t', picked).title = 'Italics shown as in the document'; } else $('.t', picked).textContent = S.pick;
     $('[data-k=copy]', picked).addEventListener('click', function () { copy(S.pick, this); });
     $('[data-k=clr]', picked).addEventListener('click', clearPick);
   }
@@ -324,7 +385,7 @@
   }
   /* back to the plain pane: no tool open (the × on a card), and with clearPick no picked words either (the × under Picked) */
   function closeTool() { S.tool = null; parkAll(null); panel.innerHTML = ''; drawActs(); }
-  function clearPick() { S.pick = ''; closeTool(); drawPicked(); }
+  function clearPick() { S.pick = ''; S.rich = null; S.pickMd = ''; closeTool(); drawPicked(); }
 
   /* ---------- FIND (this document) ---------- */
   TOOLS.find = function () {
@@ -579,7 +640,7 @@
       '<div class="row"><button class="btn pri" type="button" data-k="send">Ask</button><button class="btn" type="button" data-k="para">Add the paragraph</button><button class="btn" type="button" data-k="edit">Suggest edits to it</button></div>' +
       '<p class="mut">Claude answers through the team’s relay with the house lists. It sees only what you send, and it never changes the document.</p>';
     var ta = $('textarea', b), log = $('.chat', b);
-    if (S.pick && ta.value.indexOf(S.pick) < 0) ta.value = '“' + S.pick + '”\n\n';
+    if (S.pick && ta.value.indexOf(S.pick) < 0) ta.value = '“' + (S.pickMd || S.pick) + '”\n\n';
     function draw() {
       log.innerHTML = S.chat.map(function (m) { return '<div class="msg ' + (m.role === 'user' ? 'u' : 'c') + '" dir="auto">' + gLinks(m.role === 'user' ? hebSpan(m.content) : mdLite(hebSpan(m.content))) + '</div>'; }).join('');
       $$('[data-g]', log).forEach(function (a) { a.addEventListener('click', function () { open('ws', '#/workshop/g-' + a.dataset.g); }); });
@@ -595,8 +656,8 @@
     }
     $('[data-k=send]', b).addEventListener('click', function () { send(ta.value); });
     ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send(ta.value); });
-    $('[data-k=para]', b).addEventListener('click', function () { if (S.para) ta.value += (ta.value ? '\n\n' : '') + S.para; else status('Pick words in a paragraph first.'); });
-    $('[data-k=edit]', b).addEventListener('click', function () { var t = S.para || ta.value.trim(); if (t) send('Suggest edits to this passage from ' + (S.doc && S.doc.amud || 'the amud') + ', by the house rules. Keep the Hebrew exactly as it is.\n\n' + t); });
+    $('[data-k=para]', b).addEventListener('click', async function () { if (!S.para) return status('Pick words in a paragraph first.'); var t = await paraMarked(); ta.value = ta.value.replace(/\s+$/, '') + (ta.value.trim() ? '\n\n' : '') + t; });
+    $('[data-k=edit]', b).addEventListener('click', async function () { var t = S.para ? await paraMarked() : ta.value.trim(); if (t) send('Suggest edits to this passage from ' + (S.doc && S.doc.amud || 'the amud') + ', by the house rules. Keep the Hebrew exactly as it is. Italics are marked *like this*.\n\n' + t); });
     $('[data-k=new]', b.parentNode).addEventListener('click', function () { S.chat = []; draw(); });
     draw(); ta.focus();
   };
@@ -605,6 +666,8 @@
     return h.replace(/\*\*([^*\n]+?)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^*\s][^*\n]*?)\*(?=[\s.,;:!?)]|$)/gm, '$1<i>$2</i>')
       .replace(/^[ \t]*[-•][ \t]+/gm, '• ').replace(/^#{1,4}[ \t]+(.*)$/gm, '<b>$1</b>');
   }
+  /* *italics* in a suggestion, shown as italics */
+  function mdItal(s) { var u = unmark(s); if (!u.has) return hebSpan(s); var h = '', at = 0; u.ital.forEach(function (x) { h += hebSpan(u.plain.slice(at, x[0])) + '<em>' + hebSpan(x[1]) + '</em>'; at = x[0] + x[1].length; }); return h + hebSpan(u.plain.slice(at)); }
   /* [g:id] in an answer: the grammar card in the English Workshop */
   function gLinks(h) { return h.replace(/\[g:([a-z0-9\-]+)\]/gi, '<button type="button" class="lnk" data-g="$1">grammar card</button>'); }
 
@@ -618,18 +681,19 @@
     focus = focus && para.replace(/\s+/g, ' ').indexOf(focus.replace(/\s+/g, ' ').trim()) > -1 ? focus.trim() : '';
     if (!(await need(['id'], b, function () { clRun(b, para, focus); }))) return;
     b.innerHTML = '<p class="mut"><span class="spin"></span> Chaim Levy is reading the paragraph…</p>';
+    var pmd = await paraMarked(), itNote = pmd !== para && hasMarks(pmd) ? 'Italics in the paragraph are marked *like this*. In "find", copy the text WITHOUT the asterisks. In "replace", mark every italic word with *asterisks*, including italics you keep. ' : 'In "replace", mark italics with *asterisks*. ';
     var prompt = 'You are Chaim Levy, the Aleh Zayis Gemara editor. Suggest edits to this paragraph from ' + (S.doc && S.doc.amud || 'an amud') + ' by the house rules (English only; never change any Hebrew). ' +
       (focus && focus !== para ? 'The editor selected these words; look at them first and at what is near them: "' + focus + '". ' : '') +
-      'Answer ONLY with JSON: {"edits":[{"find":"exact text from the paragraph, unique, at most 12 words","replace":"the new text","why":"short reason"}]} and at most 8 edits; {"edits":[]} if it is fine.\n\nPARAGRAPH:\n' + para;
+      itNote + 'Answer ONLY with JSON: {"edits":[{"find":"exact text from the paragraph, unique, at most 12 words","replace":"the new text","why":"short reason"}]} and at most 8 edits; {"edits":[]} if it is fine.\n\nPARAGRAPH:\n' + (hasMarks(pmd) ? pmd : para);
     var txt;
     try { txt = await relay([{ role: 'user', content: prompt }], 'ask'); }
     catch (e) { b.innerHTML = '<p style="color:var(--bad)">Chaim Levy could not answer (' + esc(e.message || e) + ').</p>'; return; }
     var m = /\{[\s\S]*\}/.exec(txt), E = [];
-    try { E = (JSON.parse(m ? m[0] : '{}').edits || []).filter(function (e) { return e && e.find && para.indexOf(e.find) > -1 && para.indexOf(e.find) === para.lastIndexOf(e.find) && e.find !== e.replace && !HEB.test(e.find + (e.replace || '')); }); } catch (e) { }
+    try { E = (JSON.parse(m ? m[0] : '{}').edits || []).map(function (e) { if (e && e.find && para.indexOf(e.find) < 0 && para.indexOf(unmark(e.find).plain) > -1) e.find = unmark(e.find).plain; return e; }).filter(function (e) { return e && e.find && para.indexOf(e.find) > -1 && para.indexOf(e.find) === para.lastIndexOf(e.find) && (e.find !== unmark(e.replace || '').plain || hasMarks(e.replace || '')) && !HEB.test(e.find + (e.replace || '')); }); } catch (e) { }
     if (!E.length) { b.innerHTML = '<p>Chaim Levy has nothing to change in this paragraph.</p>'; return; }
     var ok = canTrack();
     b.innerHTML = '<p class="mut" style="margin-top:0">' + (ok ? '<b>Apply</b> writes the edit into the document as a tracked change' + (pref('clComment') ? ', with his reason as a comment' : '') + '. Accept or reject it in Word as usual.' : 'This version of Word cannot write tracked changes from an add-in: copy the new text instead.') + '</p>' +
-      E.map(function (e, i) { return '<div class="hit" data-i="' + i + '"><div dir="auto"><del>' + hebSpan(e.find) + '</del> → <ins>' + hebSpan(e.replace || '') + '</ins></div><div class="mut">' + esc(String(e.why || '').replace(/\s*\[g:[^\]]*\]/g, '')) + '</div>' +
+      E.map(function (e, i) { return '<div class="hit" data-i="' + i + '"><div dir="auto"><del>' + hebSpan(e.find) + '</del> → <ins>' + mdItal(e.replace || '') + '</ins></div><div class="mut">' + esc(String(e.why || '').replace(/\s*\[g:[^\]]*\]/g, '')) + '</div>' +
         '<div class="acts"><button class="btn pri" type="button" data-k="ap"' + (ok ? '' : ' disabled') + '>Apply</button><button class="btn" type="button" data-k="go">Show</button><button class="btn" type="button" data-k="cp">Copy the new text</button></div></div>'; }).join('') +
       (E.length > 1 && ok ? '<div class="row"><button class="btn" type="button" data-k="all">Apply all</button></div>' : '');
     function one(h, e) {
@@ -640,7 +704,7 @@
     }
     $$('.hit', b).forEach(function (h) {
       var e = E[+h.dataset.i];
-      $('[data-k=cp]', h).addEventListener('click', function () { copy(e.replace || '', this); });
+      $('[data-k=cp]', h).addEventListener('click', function () { copy(unmark(e.replace || '').plain, this); });
       $('[data-k=go]', h).addEventListener('click', function () { findIn(para, e.find, true).then(null, function (er) { status(er.message || String(er), true); }); });
       $('[data-k=ap]', h).addEventListener('click', function () { one(h, e); });
     });
@@ -675,9 +739,10 @@
       if (idx.length > 1) throw new Error('That text is in the paragraph twice: apply it by hand.');
       var r = rs.items[idx[0]], p = ps[idx[0]], hebBefore = hebOnly(p.text);
       if (HEB.test(r.text)) throw new Error('That would touch Hebrew: not applied.');
+      var wasItal = false; try { r.font.load('italic'); await ctx.sync(); wasItal = r.font.italic !== false; } catch (x) { wasItal = false; }
       var prev = doc.changeTrackingMode, off = !prev || /^off$/i.test(prev);
       if (off) doc.changeTrackingMode = 'TrackAll';
-      var nr = r.insertText(e.replace || '', 'Replace');
+      var nr = await writeMarked(ctx, r, e.replace || '', wasItal);
       if (pref('clComment') && e.why) { try { nr.insertComment('Chaim Levy: ' + String(e.why).replace(/\s*\[g:[^\]]*\]/g, '')); } catch (x) { } }
       await ctx.sync();
       if (off) { doc.changeTrackingMode = prev || 'Off'; await ctx.sync(); }
@@ -2008,7 +2073,7 @@
           if (rs.items.length !== L.length) throw new Error('The document changed since: press Show the places again.');
           var prev = doc.changeTrackingMode, off = !prev || /^off$/i.test(prev), c = 0;
           if (off) doc.changeTrackingMode = 'TrackAll';
-          rs.items.forEach(function (x, i) { if (keep[i] && !HEB.test(x.text)) { x.insertText(rep, 'Replace'); c++; } });
+          for (var i = 0; i < rs.items.length; i++) { var x = rs.items[i]; if (keep[i] && !HEB.test(x.text)) { if (hasMarks(rep)) await writeMarked(ctx, x, rep, false); else x.insertText(rep, 'Replace'); c++; } }
           await ctx.sync();
           if (off) { doc.changeTrackingMode = prev || 'Off'; await ctx.sync(); }
           return c;
