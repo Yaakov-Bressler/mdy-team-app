@@ -754,20 +754,22 @@
   TOOLS.cl = function () {
     var b = card('Chaim Levy · suggested edits');
     if (!S.para) { b.innerHTML = '<p>Select a few words in a paragraph (or click into it and double-click a word), then press <b>Chaim Levy</b>: he suggests edits to that paragraph, aimed at what you picked.</p><p class="mut"><b>Apply</b> writes an edit into the document as a tracked change, which you accept or reject as usual. The Hebrew is never changed.</p>'; return; }
-    var at = S.para;
-    clRun(b, at, S.pick);
-    /* picking words in another paragraph leaves these suggestions as they are, and says so */
+    var st = { at: S.para };
+    clRun(b, st.at, S.pick, st);
+    /* picking words in another paragraph leaves these suggestions as they are, and says so (st.at follows the edits
+       applied from this card, so the paragraph itself still counts as the same one) */
     FOLLOW.cl = function () {
-      if (!S.para || S.para === at) { var o = $('.clmoved', b.parentNode); if (o) o.remove(); return; }
+      if (!S.para || S.para === st.at || clSame(S.para, st.at)) { var o = $('.clmoved', b.parentNode); if (o) o.remove(); return; }
       if ($('.clmoved', b.parentNode)) return;
       var n = el('div', 'clmoved', 'These edits are for the paragraph you picked before. <button class="btn pri" type="button">Suggest edits for this paragraph</button>');
       b.parentNode.insertBefore(n, b);
       $('button', n).addEventListener('click', function () { open('cl'); });
     };
   };
-  async function clRun(b, para, focus) {
+  async function clRun(b, para, focus, st) {
+    st = st || { at: para };
     focus = focus && para.replace(/\s+/g, ' ').indexOf(focus.replace(/\s+/g, ' ').trim()) > -1 ? focus.trim() : '';
-    if (!(await need(['id'], b, function () { clRun(b, para, focus); }))) return;
+    if (!(await need(['id'], b, function () { clRun(b, para, focus, st); }))) return;
     b.innerHTML = '<p class="mut"><span class="spin"></span> Chaim Levy is reading the paragraph…</p>';
     var pmd = await paraMarked();
     /* the selection may have moved since: the italics are only used when they are of this very paragraph */
@@ -791,28 +793,42 @@
       var ap = $('[data-k=ap]', h);
       if (ap.disabled) return Promise.resolve();
       ap.disabled = true; ap.textContent = 'Applying…';
-      return applyEdit(e, para).then(function () { ap.textContent = 'Applied'; h.style.opacity = .6; }, function (er) { ap.textContent = 'Not applied'; h.appendChild(el('div', 'mut', esc(er.message || er))); });
+      return applyEdit(e, st.at).then(function (now) { if (now) { st.at = now; S.para = now; } ap.textContent = 'Applied'; h.style.opacity = .6; }, function (er) { ap.textContent = 'Not applied'; h.appendChild(el('div', 'mut', esc(er.message || er))); });
     }
     $$('.hit', b).forEach(function (h) {
       var e = E[+h.dataset.i];
       $('[data-k=cp]', h).addEventListener('click', function () { copy(unmark(e.replace || '').plain, this); });
-      $('[data-k=go]', h).addEventListener('click', function () { findIn(para, e.find, true).then(null, function (er) { status(er.message || String(er), true); }); });
+      $('[data-k=go]', h).addEventListener('click', function () { findIn(st.at, e.find, true).then(null, function (er) { status(er.message || String(er), true); }); });
       $('[data-k=ap]', h).addEventListener('click', function () { one(h, e); });
     });
     var all = $('[data-k=all]', b);
     if (all) all.addEventListener('click', async function () { all.disabled = true; var hs = $$('.hit', b); for (var i = 0; i < hs.length; i++) await one(hs[i], E[+hs[i].dataset.i]); });
   }
+  /* two readings of one paragraph: the same, or the same after edits (most words alike) */
+  function clSame(a, b) { a = String(a || '').replace(/\s+/g, ' ').trim(); b = String(b || '').replace(/\s+/g, ' ').trim(); return a === b || (a.length > 40 && likeness(bag(a), bag(b)) > 0.75); }
+  /* where "find" is in the paragraph the suggestions are for: each hit's paragraph as it reads now (a tracked deletion
+     left out), the one that reads as para, or else the one most like it */
+  async function clHits(ctx, para, find) {
+    var rs = ctx.document.body.search(wq(find), { matchCase: true }); rs.load('items/text');
+    await ctx.sync();
+    var rv = canReviewed(), ps = rs.items.map(function (r) { return r.paragraphs.getFirst(); });
+    var T = ps.map(function (p) { if (rv) return p.getReviewedText('Current'); p.load('text'); return null; });
+    await ctx.sync();
+    var key = para.replace(/\s+/g, ' ').trim(), txt = ps.map(function (p, i) { return clean(rv ? T[i].value : p.text).replace(/\s+/g, ' ').trim(); });
+    var idx = []; txt.forEach(function (t, i) { if (t === key) idx.push(i); });
+    if (!idx.length) {
+      var best = -1, bs = 0; txt.forEach(function (t, i) { var l = likeness(bag(t), bag(key)); if (l > bs) { bs = l; best = i; } });
+      if (best > -1 && bs > 0.75) txt.forEach(function (t, i) { if (t === txt[best]) idx.push(i); });
+    }
+    return { rs: rs, ps: ps, idx: idx };
+  }
   /* the one place in the document where "find" sits inside the paragraph the suggestions were made for */
   async function findIn(para, find, select) {
     return run(async function (ctx) {
-      var rs = ctx.document.body.search(wq(find), { matchCase: true }); rs.load('items/text');
-      await ctx.sync();
-      var ps = rs.items.map(function (r) { var p = r.paragraphs.getFirst(); p.load('text'); return p; });
-      await ctx.sync();
-      var key = para.replace(/\s+/g, ' ').trim(), hits = rs.items.filter(function (r, i) { return clean(ps[i].text).replace(/\s+/g, ' ').trim() === key; });
-      if (!hits.length) throw new Error('That paragraph changed since Chaim Levy read it: pick it again.');
-      if (hits.length > 1) throw new Error('That text is in the paragraph twice: apply it by hand.');
-      if (select) { hits[0].select(); await ctx.sync(); }
+      var H = await clHits(ctx, para, find);
+      if (!H.idx.length) throw new Error('That paragraph changed since Chaim Levy read it: pick it again.');
+      if (H.idx.length > 1) throw new Error('That text is in the paragraph twice: apply it by hand.');
+      if (select) { H.rs.items[H.idx[0]].select(); await ctx.sync(); }
       return true;
     });
   }
@@ -820,15 +836,11 @@
     if (!canTrack()) throw new Error('This Word cannot track an add-in’s change.');
     return run(async function (ctx) {
       var doc = ctx.document; doc.load('changeTrackingMode');
-      var rs = doc.body.search(wq(e.find), { matchCase: true }); rs.load('items/text');
-      await ctx.sync();
-      var ps = rs.items.map(function (r) { var p = r.paragraphs.getFirst(); p.load('text'); return p; });
-      await ctx.sync();
-      var key = para.replace(/\s+/g, ' ').trim(), idx = [];
-      rs.items.forEach(function (r, i) { if (clean(ps[i].text).replace(/\s+/g, ' ').trim() === key) idx.push(i); });
-      if (!idx.length) throw new Error('The paragraph changed since Chaim Levy read it (or this edit is in already): pick it again.');
+      var H = await clHits(ctx, para, e.find), rs = H.rs, ps = H.ps, idx = H.idx;
+      if (!idx.length) throw new Error('Its words are not in the paragraph any more (an edit applied before changed them, or it is in already).');
       if (idx.length > 1) throw new Error('That text is in the paragraph twice: apply it by hand.');
-      var r = rs.items[idx[0]], p = ps[idx[0]], hebBefore = hebOnly(p.text);
+      var r = rs.items[idx[0]], p = ps[idx[0]]; p.load('text'); await ctx.sync();
+      var hebBefore = hebOnly(p.text);
       if (HEB.test(r.text)) throw new Error('That would touch Hebrew: not applied.');
       var wasItal = false; try { r.font.load('italic'); await ctx.sync(); wasItal = r.font.italic !== false; } catch (x) { wasItal = false; }
       var prev = doc.changeTrackingMode, off = !prev || /^off$/i.test(prev);
@@ -837,9 +849,10 @@
       if (pref('clComment') && e.why) { try { nr.insertComment('Chaim Levy: ' + String(e.why).replace(/\s*\[g:[^\]]*\]/g, '')); } catch (x) { } }
       await ctx.sync();
       if (off) { doc.changeTrackingMode = prev || 'Off'; await ctx.sync(); }
-      var p2 = nr.paragraphs.getFirst(); p2.load('text'); await ctx.sync();
+      var p2 = nr.paragraphs.getFirst(); p2.load('text'); var now = canReviewed() ? p2.getReviewedText('Current') : null; await ctx.sync();
       if (hebOnly(p2.text) !== hebBefore) status('Check the Hebrew of that paragraph: Word changed it (the edit itself had no Hebrew).', true, 0);
-      return true;
+      /* the paragraph as it reads now, for the next edit from the same card */
+      return clean(now ? now.value : p2.text);
     });
   }
 
