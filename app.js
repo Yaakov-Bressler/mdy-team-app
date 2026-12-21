@@ -3793,7 +3793,7 @@
       '<a href="#/shtender">' + ICON.shtender + '<span class="grow">Shtender</span><span class="aside">daf, Mesivta, sources</span>' + ICON.chev + '</a>' +
       '<a href="#/workshop">' + ICON.aa + '<span class="grow">English Workshop</span><span class="aside">dictionaries, grammar</span>' + ICON.chev + '</a>' +
       (C.editshopPage ? '<a href="' + esc(editshopUrl()) + '" target="_blank" rel="noopener">' + ICON.edit + '<span class="grow">Editing Workshop</span><span class="aside">on the site</span>' + ICON.ext + '</a>' : '') +
-      '<a href="#/recent">' + ICON.up + '<span class="grow">Recent uploads</span><span class="aside">newest 15</span>' + ICON.chev + '</a>' +
+      '<a href="#/recent">' + ICON.up + '<span class="grow">Recent uploads</span><span class="aside">newest 30</span>' + ICON.chev + '</a>' +
       '<a href="#/graphics">' + ICON.pic + '<span class="grow">Graphics</span>' + ICON.chev + '</a>' +
       '<a href="#/files">' + ICON.folder + '<span class="grow">Files</span><span class="aside">the team library</span>' + ICON.chev + '</a>' +
       '<a href="#/feedback">' + ICON.pen + '<span class="grow">Feedback</span>' + ICON.chev + '</a>' +
@@ -4148,13 +4148,16 @@
   }
 
   /* ---------- Recent uploads (YB, 5 Nov 2026: the site's Recent Uploads page, in the app) ----------
-     The 15 newest amud files in a masechta's stage folders (Writers, Editors, Mevakrim, Proofreading, Final), newest first,
+     The 30 newest amud files in a masechta's stage folders (Writers, Editors, Mevakrim, Final Editing, Proofreading, Final), newest first,
      the same list as SitePages/Recent-Uploads.aspx (mdy-recent.js). Microsoft Search through Graph, as the signed-in
      person, by Created; never Claude/, Archive/, Resources/ or Graphics. Search lags a few minutes behind an upload. */
-  var RU_SHOW = 15;
+  /* 21 Dec 2026 (YB: "the recent uploads in the app is out of date"): the site's mdy-recent.js 1.1.1/1.1.2 fixes, brought
+     into the app. The Final Editing stage folder (in use since 15 Nov) was missing, so every file saved there was dropped;
+     the list shows 30 (was 15) and search asks for 200 rows (was 100) so the stage filter still leaves 30. */
+  var RU_SHOW = 30;
   var RU_STAGES = {
     Writers: { c: '#ffa040', dark: true }, Editors: { c: '#8b6348' }, Mevakrim: { c: '#7b1fa2' },
-    Proofreading: { c: '#a9db5e', dark: true }, Final: { c: '#1db954' }
+    'Final Editing': { c: '#1a54a8' }, Proofreading: { c: '#a9db5e', dark: true }, Final: { c: '#1db954' }
   };
   var RU_SKIP = ['claude', 'archive', 'resources'];
   var RU_WHO = { 'SharePoint App': 'Claude' };
@@ -4169,7 +4172,7 @@
   async function loadRecent() {
     var lib = C.siteUrl + '/Shared Documents';
     var kql = 'path:"' + lib + '" FileExtension:docx' + RU_SKIP.map(function (f) { return ' -path:"' + lib + '/' + f.charAt(0).toUpperCase() + f.slice(1) + '"'; }).join('');
-    var req = { entityTypes: ['driveItem'], query: { queryString: kql }, from: 0, size: 100, sortProperties: [{ name: 'createdDateTime', isDescending: true }] };
+    var req = { entityTypes: ['driveItem'], query: { queryString: kql }, from: 0, size: 200, sortProperties: [{ name: 'createdDateTime', isDescending: true }] };
     var r;
     try { r = await g('/search/query', { method: 'POST', body: { requests: [req] } }); }
     catch (e) { if (e.status !== 400) throw e; delete req.sortProperties; req.size = 500; r = await g('/search/query', { method: 'POST', body: { requests: [req] } }); }
@@ -4211,7 +4214,7 @@
     var items = await loadRecent();
     if (currentRoute().replace(/^\/?/, '').split('/')[0] !== 'recent') return;
     var tm = new Intl.DateTimeFormat('en-GB', { timeZone: C.timeZone, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
-    setView('<p class="note">The ' + RU_SHOW + ' newest amud files in the stage folders (Writers, Editors, Mevakrim, Proofreading, Final), newest first. Tap one to open it in Word.</p>' +
+    setView('<p class="note">The ' + RU_SHOW + ' newest amud files in the stage folders (Writers, Editors, Mevakrim, Final Editing, Proofreading, Final), newest first. Tap one to open it in Word.</p>' +
       (items.length ? '<div class="ru-list">' + items.map(ruCard).join('') + '</div>' : '<div class="card empty">No amud files found in the stage folders.</div>') +
       '<p class="note">Updated ' + esc(tm) + ' (Israel time). A file can take a few minutes to appear after it is uploaded. The list refreshes itself every minute while it is open.</p>');
     clearTimeout(ruTimer);
