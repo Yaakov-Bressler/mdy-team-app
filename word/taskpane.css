@@ -188,3 +188,7 @@ ol.home li { margin-bottom: 4px; }
 /* 1.4.2: Ask Claude is for the English */
 .enonly { margin: 0 0 6px; padding: 5px 8px; border-left: 3px solid var(--g); background: var(--p); font-size: 12px; }
 .enq { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+
+/* 1.4.3: the site bundle's floating extras (Chaim Levy's corner avatar, the Chaya help button) sat over the pane's own
+   buttons once My Desk was mounted; the pane has its own Ask Chaya and Help */
+.mdyFun, .mdyCh { display: none !important; }

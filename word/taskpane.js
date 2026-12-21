@@ -437,9 +437,17 @@
     noteRecent(k); S.tool = k; var tb = tabOf(k); if (tb && !(S.tab === 'pin' && (pref('pins') || []).indexOf(k) > -1)) S.tab = tb; drawActs();
     parkAll(k === 'look' || k === 'check' || k === 'ws' ? 'ws' : k);
     panel.innerHTML = '';
-    /* bring the tool into view: in a short pane the banner and Picked can push it below the fold (seen in Word on the web) */
-    try { var tp = acts.getBoundingClientRect().top; if (panel.getBoundingClientRect().top > window.innerHeight * 0.55) window.scrollBy(0, tp - 4); } catch (e) { }
     TOOLS[k](arg);
+    revealTool();
+  }
+  /* bring the open tool into view. The tool buttons above it are taller than the pane, so a tool opened from the My work tab
+     (My shelf, Before you submit) appeared below the bottom and looked as if nothing happened (YB 21 Dec: "why cant i open my
+     shelf in the addon"). The card's top goes just under the pane's own header. */
+  function revealTool() {
+    try {
+      var hdr = $('.wa-top'), h = hdr && getComputedStyle(hdr).position === 'sticky' ? hdr.getBoundingClientRect().bottom : 0, top = panel.getBoundingClientRect().top;
+      if (top > window.innerHeight * 0.45 || top < h) window.scrollBy(0, top - h - 6);
+    } catch (e) { }
   }
   function card(title, extra) {
     var c = el('div', 'wa-card');
@@ -594,6 +602,8 @@
     document.addEventListener('click', function (e) {
       var a = e.target && e.target.closest && e.target.closest('a[target="_blank"]');
       if (!a || e.defaultPrevented || !/^https:/i.test(a.href || '') || !isDesk() || !pref('outOnTop')) return;
+      /* a Word file asked for in the browser goes to the browser, not into a small window over Word */
+      if (/\/_layouts\/15\/Doc\.aspx|\.docx(\?|#|$)/i.test(a.href)) return;
       e.preventDefault(); openOut(a.href);
     });
   }
@@ -1980,8 +1990,12 @@
   function onWeb() { var p = platform(); return !p || /online/i.test(p); }
   /* open a file: Word for the web in a new tab (in Word on the web), else the Word app; the card keeps both links */
   function openFile(f, label, how) {
-    var u = onWeb() ? docLink(f) : wordLink(f);
-    try { window.open(u, '_blank', 'noopener'); } catch (e) { }
+    /* Word's own command first (WordApi 1.6: a new tab in Word on the web, a new window in the Word app); a link only where
+       Word has no such command. In the Word app the pane could not follow an ms-word: link, so the shelf's Open did nothing. */
+    var url = SITE + encodeURI(f.ServerRelativeUrl);
+    var viaWord = !TEST && (function () { try { return Office.context.requirements.isSetSupported('WordApi', '1.6'); } catch (e) { return false; } })();
+    if (viaWord) run(async function (ctx) { ctx.application.openDocument(url); await ctx.sync(); }).then(null, function () { try { window.open(onWeb() ? docLink(f) : wordLink(f), '_blank', 'noopener'); } catch (e) { } });
+    else { try { window.open(onWeb() ? docLink(f) : wordLink(f), '_blank', 'noopener'); } catch (e) { } }
     S.tool = 'shelf'; drawActs(); parkAll('');
     var c = inCopies(f.ServerRelativeUrl), b = card(c ? 'Your copy' + (label ? ' of ' + label : '') : 'Opening ' + (label || f.Name));
     b.innerHTML = '<p>' + (c ? (how === 'new' ? 'Your own copy is made and on your shelf. ' : 'This copy is on your shelf. ') + 'The original stays as it was.' : 'This is the amud’s own file.') + '</p>' +
@@ -2664,14 +2678,38 @@
       if (canNotes()) { try { fns = body.footnotes; fns.load('items'); } catch (e) { fns = null; } }
       try { await ctx.sync(); } catch (e) { if (!fns) throw e; fns = null; ox = ctx.document.body.getOoxml(); await ctx.sync(); }
       if (fns) { try { fx = fns.items.map(function (f) { return f.body.getOoxml(); }); await ctx.sync(); } catch (e) { fx = []; } }
+      /* the body with its closing tag: the Hebrew check parses it as XML, and an unclosed <w:body> made it fail every time
+         (so it always said "Hebrew is whole") */
       var x = String(ox.value || ''), a = x.indexOf('<w:body'), z = x.indexOf('</w:body>');
-      if (a > -1) x = x.slice(a, z > a ? z : undefined);
+      if (a > -1) x = x.slice(a, z > a ? z + 9 : undefined);
       var P = x.match(/<w:p(?:\s[^>]*)?\/>|<w:p[ >][\s\S]*?<\/w:p>/g) || [], out = [];
-      P.forEach(function (px, i) { out.push({ p: i, kind: 'Text', runs: ooxmlRuns(px) }); });
-      fx.forEach(function (f, i) { var v = String(f.value || ''), b = v.indexOf('<w:body'), e = v.indexOf('</w:body>'); if (b > -1) v = v.slice(b, e > b ? e : undefined); out.push({ fn: i, kind: 'Side note', runs: ooxmlRuns(v) }); });
+      P.forEach(function (px, i) { var runs = ooxmlRuns(px); out.push({ p: i, kind: 'Text', runs: runs, head: isHeading(px, runs) }); });
+      fx.forEach(function (f, i) { var v = String(f.value || ''), b = v.indexOf('<w:body'), e = v.indexOf('</w:body>'); if (b > -1) v = v.slice(b, e > b ? e : undefined); out.push({ fn: i, kind: 'Side note', runs: ooxmlRuns(v), head: false }); });
       return { body: x, parts: out };
     });
   }
+  /* a title or header line, which the italics and spelling checks leave alone (YB 21 Dec: "most of the before you submit
+     checks are wrong": the perek title, its subtitle and the sugya headers were flagged): centred, a Heading/Title style,
+     all in bold or capitals, or a short line with no Hebrew that ends without a stop (a subtitle such as "Zimun and Birkas
+     Hamazon") */
+  function isHeading(px, runs) {
+    var pPr = (/<w:pPr>([\s\S]*?)<\/w:pPr>/.exec(px) || [])[1] || '', own = pPr.replace(/<w:rPr>[\s\S]*?<\/w:rPr>/g, '');
+    if (/<w:jc w:val="(center|centre)"/.test(own) || /<w:pStyle w:val="[^"]*(Heading|Title|Subtitle)/i.test(own)) return true;
+    var rs = px.match(/<w:r[ >][\s\S]*?<\/w:r>/g) || [], withText = rs.filter(function (r) { return /<w:t[ >]/.test(r); });
+    function on(r, tag) { var pr = (/<w:rPr>([\s\S]*?)<\/w:rPr>/.exec(r.replace(/<w:rPrChange[\s\S]*?<\/w:rPrChange>/g, '')) || [])[1] || ''; var m = new RegExp('<w:' + tag + '(?:\\s+w:val="([^"]*)")?\\s*/>').exec(pr); return !!m && !/^(0|false|off)$/i.test(m[1] || ''); }
+    if (withText.length && (withText.every(function (r) { return on(r, 'b'); }) || withText.some(function (r) { return on(r, 'caps'); }))) return true;
+    var t = (runs || []).map(function (r) { return r[0]; }).join('').trim();
+    return !!t && t.length <= 70 && !HEB.test(t) && /^[A-Z]/.test(t) && !/[.?!:;,…”"’)\]]$/.test(t) && t.split(/\s+/).length <= 9;
+  }
+  /* how far apart two spellings are (letters added, dropped or changed) */
+  function editDist(a, b) {
+    var d = [], i, j; for (i = 0; i <= a.length; i++) d[i] = [i];
+    for (j = 1; j <= b.length; j++) d[0][j] = j;
+    for (i = 1; i <= a.length; i++) for (j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    return d[a.length][b.length];
+  }
+  /* "Shammai’s" is looked up as "Shammai" */
+  function noPoss(s) { return String(s).replace(/['’]s$/i, ''); }
   /* the words of a run list, each with whether it is (mostly) in italics */
   function hsToks(runs) {
     var t = '', it = [];
@@ -2680,29 +2718,48 @@
     while ((m = re.exec(t))) { var n = 0; for (var k = m.index; k < m.index + m[0].length; k++) if (it[k]) n++; out.push({ w: m[0], a: m.index, b: m.index + m[0].length, ital: n * 2 > m[0].length }); }
     return { t: t, toks: out };
   }
+  /* the house check of a document's words against the Transliteration list. Left alone, so that what it shows is worth
+     fixing (21 Dec, from YB's real amudim: 6 of 7 flags were wrong):
+       titles and headers (isHeading)
+       italics in a side note or passage that is itself in italics (the list's words are set the other way there)
+       a word inside quotation marks (“Amen”), or that names a source before its daf or verse (Pesachim 105b)
+       a name in roman that is part of a longer phrase in italics (Matan Torah)
+       a near spelling that is more than a slip away (Others/taharos, Hagedolah/Hagadol, Sheloshah/shlishi): at most one
+       letter off in a short word, two in a long one, with the same first letter and nearly the same length */
   function hsScan(L, doc) {
     var found = [], seenIt = {}, all = doc.parts.map(function (P) { var r = hsToks(P.runs); r.P = P; return r; });
-    all.forEach(function (Q) { Q.toks.forEach(function (k) { if (k.ital) seenIt[fold(k.w)] = 1; }); });
+    all.forEach(function (Q) { Q.toks.forEach(function (k) { if (k.ital) seenIt[fold(noPoss(k.w))] = 1; }); });
     all.forEach(function (Q) {
-      var T = Q.toks;
+      if (Q.P.head) return;
+      var T = Q.toks, nI = T.filter(function (k) { return k.ital; }).length, italPart = T.length >= 3 && nI * 2 > T.length;
       for (var i = 0; i < T.length; i++) {
         for (var n = Math.min(3, T.length - i); n >= 1; n--) {
           var gap = false; for (var j = i + 1; j < i + n; j++) if (!/^ +$/.test(Q.t.slice(T[j - 1].b, T[j].a))) gap = true;
           if (gap) continue;
-          var seg = T.slice(i, i + n), a = seg[0].a, b = seg[n - 1].b, text = Q.t.slice(a, b), key = fold(text);
+          var seg = T.slice(i, i + n), a = seg[0].a, b = seg[n - 1].b, text = Q.t.slice(a, b), bare = noPoss(text), key = fold(bare);
           var ital = seg.every(function (k) { return k.ital; }), roman = seg.every(function (k) { return !k.ital; }), cap = /^[A-Z]/.test(text);
+          var before = Q.t.slice(Math.max(0, a - 2), a), after = Q.t.slice(b, b + 3);
+          var quoted = /[“"‘]\s?$/.test(before) && /^[”"’]/.test(after), cite = /^\s\d/.test(after);
+          var prevT = T[i - 1], nextT = T[i + n];
+          var inItalPhrase = (prevT && prevT.ital && /^ +$/.test(Q.t.slice(prevT.b, a))) || (nextT && nextT.ital && /^ +$/.test(Q.t.slice(b, nextT.a)));
           var base = { kind: Q.P.kind, p: Q.P.p, fn: Q.P.fn, text: text, a: a, b: b, ctx: Q.t };
           var E = L.ex[key];
           if (E) {
             var its = E.map(function (e) { return e.it; }).filter(function (v, k, A) { return A.indexOf(v) === k; });
-            if (its.length === 1 && its[0] === 1 && roman && (n > 1 || (seenIt[key] && text.length >= 4))) found.push(Object.assign(base, { what: 'ital', house: E[0], fix: '*' + text + '*' }));
-            else if (its.length === 1 && its[0] === 0 && ital && cap) found.push(Object.assign(base, { what: 'roman', house: E[0], fix: text }));
+            var skipItal = italPart || quoted || cite;
+            if (!skipItal && its.length === 1 && its[0] === 1 && roman && (n > 1 || (seenIt[key] && bare.length >= 4))) found.push(Object.assign(base, { text: bare, b: a + bare.length, what: 'ital', house: E[0], fix: '*' + bare + '*' }));
+            else if (!skipItal && !inItalPhrase && its.length === 1 && its[0] === 0 && ital && cap) found.push(Object.assign(base, { text: bare, b: a + bare.length, what: 'roman', house: E[0], fix: bare }));
             i += n - 1; break;
           }
-          var S2 = L.sk[n + '|' + hsSkel(text)];
-          if (S2 && (ital || cap) && !seg.every(function (k) { return L.w[fold(k.w)]; })) {
-            var alts = S2.filter(function (e, k, A) { return A.map(function (x) { return x.en; }).indexOf(e.en) === k; });
-            found.push(Object.assign(base, { what: 'spell', house: alts[0], alts: alts.slice(0, 3), fix: alts[0].md, wasItal: ital }));
+          var S2 = L.sk[n + '|' + hsSkel(bare)];
+          if (S2 && (ital || cap) && !seg.every(function (k) { return L.w[fold(noPoss(k.w))]; })) {
+            var fb = key.replace(/[^a-z ]/g, '');
+            var alts = S2.filter(function (e, k, A) { return A.map(function (x) { return x.en; }).indexOf(e.en) === k; }).filter(function (e) {
+              var fe = fold(e.en).replace(/[^a-z ]/g, ''), dist = editDist(fb, fe);
+              return fe[0] === fb[0] && Math.abs(fe.length - fb.length) <= 1 && dist >= 1 && dist <= (fe.length >= 8 ? 2 : 1);
+            });
+            if (!alts.length) continue;
+            found.push(Object.assign(base, { text: bare, b: a + bare.length, what: 'spell', house: alts[0], alts: alts.slice(0, 3), fix: alts[0].md, wasItal: ital }));
             i += n - 1; break;
           }
         }
@@ -2777,7 +2834,26 @@
   };
 
   /* ---------- BEFORE YOU SUBMIT: what is still open in this document, one look before handing it in ---------- */
-  var SLIPS = [[/ {2,}/g, 'two spaces'], [/ [,.;:!?](?![.\d])/g, 'a space before a stop or comma'], [/\*/g, 'a leftover asterisk'], [/\?\?|\[\s*\]|\bTODO\b|\bXX+\b/g, 'a placeholder (??, [ ], TODO, XX)']];
+  /* typing slips. An asterisk alone is the house's break between sugyos (a centred "*" or "**" line) or a side-note mark, so
+     only *word* marks left from a pasted Claude answer count (YB 21 Dec: every "leftover asterisk" flagged was a break) */
+  var SLIPS = [[/ {2,}/g, 'two spaces'], [/ [,.;:!?](?![.\d])/g, 'a space before a stop or comma'], [/(^|[\s(“"])\*{1,2}[A-Za-z][^*\n]{0,80}?\*{1,2}(?=$|[\s,.;:!?)”"’])/g, 'italics typed as *asterisks*'], [/\?\?|\[\s*\]|\bTODO\b|\bXX+\b/g, 'a placeholder (??, [ ], TODO, XX)']];
+  function findSlips(doc) {
+    var out = [];
+    doc.parts.forEach(function (P) {
+      var t = P.runs.map(function (r) { return r[0]; }).join('');
+      if (/^[\s*]*$/.test(t)) return;
+      SLIPS.forEach(function (s) {
+        var m, re = new RegExp(s[0].source, 'g');
+        while ((m = re.exec(t)) && out.length < 40) {
+          var lead = m[1] && s[1] === 'italics typed as *asterisks*' ? m[1].length : 0, at = m.index + lead, txt = m[0].slice(lead);
+          /* Hebrew is spaced by its own rules (a space before ׃ or after a maqaf is not a slip) */
+          if (HEB.test(t.slice(Math.max(0, at - 1), at + txt.length + 1))) continue;
+          out.push({ kind: P.kind, p: P.p, fn: P.fn, text: txt, a: at, b: at + txt.length, ctx: t, what: s[1] });
+        }
+      });
+    });
+    return out;
+  }
   TOOLS.ready = async function () {
     var D = S.doc || {}, b = card('Before you submit' + (D.amud ? ' · ' + D.amud : ''), '<button class="x lnk" type="button" data-k="again">Check again</button>');
     $('[data-k=again]', b.parentNode).addEventListener('click', function () { open('ready'); });
@@ -2787,15 +2863,19 @@
     /* 1. comments still open */
     try {
       var C = await run(async function (ctx) { var cs = ctx.document.body.getComments(); cs.load('items/authorName,items/content,items/resolved'); await ctx.sync(); return cs.items.map(function (c) { return { who: c.authorName, text: c.content, done: c.resolved }; }); });
-      var op = C.filter(function (c) { return !c.done; }), ai = op.filter(function (c) { return AI_WHO.test(c.who || '') || /^(AI Check|Chaim Levy)\s*:/i.test(c.text || ''); });
-      row(!op.length, op.length ? '<b>' + op.length + ' comment' + (op.length === 1 ? '' : 's') + ' still open</b>' + (ai.length ? ', ' + ai.length + ' of them from the AI Check or Chaim Levy' : '') + '. Answer or resolve ' + (op.length === 1 ? 'it, or leave it' : 'them, or leave them') + ' for the next round on purpose.' : '<b>No open comments.</b>',
+      var op = C.filter(function (c) { return !c.done; }), ai = op.filter(function (c) { return AI_WHO.test(c.who || '') || /draftowitz/i.test(c.who || '') || /^(AI Check|Chaim Levy)\s*:/i.test(c.text || ''); });
+      /* who left them, so the editor sees at once whose questions are waiting (a reply counts with its comment) */
+      var byWho = {}; op.forEach(function (c) { var w = c.who || 'someone'; byWho[w] = (byWho[w] || 0) + 1; });
+      var whoLine = Object.keys(byWho).sort(function (x, y) { return byWho[y] - byWho[x]; }).map(function (w) { return esc(w) + (/draftowitz/i.test(w) ? ' (the AI writer)' : AI_WHO.test(w) ? ' (AI)' : '') + ' ' + byWho[w]; }).join(', ');
+      row(op.length ? null : true, op.length ? '<b>' + op.length + ' comment' + (op.length === 1 ? '' : 's') + ' not resolved</b>: ' + whoLine + '. Answer or resolve what is for you; questions for the next round can stay open.' : '<b>No open comments.</b>',
         op.length ? (ai.length ? '<button class="btn" type="button" data-go="aic">AI Check comments</button>' : '') + '<button class="btn" type="button" data-go="notes">All comments</button>' : '');
     } catch (e) { row(null, 'Comments could not be read in this Word.'); }
     /* 2. tracked changes the AI left undecided (WordApi 1.6) */
     try {
       var TC = await run(async function (ctx) { var tc = ctx.document.body.getTrackedChanges(); tc.load('items/author,items/type'); await ctx.sync(); return tc.items.map(function (t) { return { who: t.author, type: t.type }; }); });
       var tai = TC.filter(function (t) { return AI_WHO.test(t.who || ''); });
-      row(!tai.length, tai.length ? '<b>' + tai.length + ' tracked change' + (tai.length === 1 ? '' : 's') + ' from the AI</b> not yet accepted or rejected. Decide each one (Review › Accept / Reject).' : '<b>No AI tracked changes left undecided</b>' + (TC.length ? ' (' + TC.length + ' tracked change' + (TC.length === 1 ? '' : 's') + ' in all).' : '.'));
+      /* the editors' own changes are the work being handed in, not something open: only the AI's are counted */
+      row(!tai.length, tai.length ? '<b>' + tai.length + ' tracked change' + (tai.length === 1 ? '' : 's') + ' from the AI</b> not yet accepted or rejected. Decide each one (Review › Accept / Reject).' : '<b>No AI tracked changes waiting.</b>');
     } catch (e) { }
     /* 3. Hebrew: nikkud Word split off */
     try {
@@ -2810,11 +2890,8 @@
         row(!F.length, F.length ? '<b>' + F.length + ' spelling' + (F.length === 1 ? '' : 's') + ' or italics</b> differ from the Transliteration list.' : '<b>House spellings and italics</b> match the Transliteration list.', F.length ? '<button class="btn" type="button" data-go="house">House style check</button>' : '');
       } catch (e) { row(null, e && e.signIn ? 'Sign in to check house spellings and italics.' : 'The Transliteration list could not be read (' + esc(e.message || e) + ').'); }
       /* 5. typing slips */
-      doc.parts.forEach(function (P) {
-        var t = P.runs.map(function (r) { return r[0]; }).join('');
-        SLIPS.forEach(function (s) { var m, re = new RegExp(s[0].source, 'g'); while ((m = re.exec(t)) && slips.length < 40) { if (s[1] === 'two spaces' && HEB.test(t.slice(Math.max(0, m.index - 1), m.index + m[0].length + 1))) continue; slips.push({ kind: P.kind, p: P.p, fn: P.fn, text: m[0], a: m.index, b: m.index + m[0].length, ctx: t, what: s[1] }); } });
-      });
-      row(!slips.length, slips.length ? '<b>' + slips.length + (slips.length >= 40 ? '+' : '') + ' typing slip' + (slips.length === 1 ? '' : 's') + '</b>: ' + slips.slice(0, 12).map(function (h, i) { var a = Math.max(0, h.a - 18), z = Math.min(h.ctx.length, h.b + 18); return '<span class="hit click slip" data-s="' + i + '" dir="auto">' + esc(h.what) + ': …' + hebSpan(h.ctx.slice(a, h.a)) + '<mark>' + esc(h.text.replace(/ /g, '·')) + '</mark>' + hebSpan(h.ctx.slice(h.b, z)) + '…</span>'; }).join('') : '<b>No typing slips</b> (double spaces, a space before a stop, leftover asterisks, placeholders).');
+      slips = findSlips(doc);
+      row(!slips.length, slips.length ? '<b>' + slips.length + (slips.length >= 40 ? '+' : '') + ' typing slip' + (slips.length === 1 ? '' : 's') + '</b>: ' + slips.slice(0, 12).map(function (h, i) { var a = Math.max(0, h.a - 18), z = Math.min(h.ctx.length, h.b + 18); return '<span class="hit click slip" data-s="' + i + '" dir="auto">' + esc(h.what) + ': …' + hebSpan(h.ctx.slice(a, h.a)) + '<mark>' + esc(h.text.replace(/ /g, '·')) + '</mark>' + hebSpan(h.ctx.slice(h.b, z)) + '…</span>'; }).join('') : '<b>No typing slips</b> (double spaces, a space before a stop, italics typed as *asterisks*, placeholders).');
     }
     b.innerHTML = '<div class="rdl">' + rows.join('') + '</div>' +
       '<div class="row"><button class="btn pri" type="button" data-k="sub"' + (D.amud ? '' : ' disabled') + '>Submit this amud ›</button><button class="btn" type="button" data-k="re">Check again</button></div>' +
