@@ -192,3 +192,6 @@ ol.home li { margin-bottom: 4px; }
 /* 1.4.3: the site bundle's floating extras (Chaim Levy's corner avatar, the Chaya help button) sat over the pane's own
    buttons once My Desk was mounted; the pane has its own Ask Chaya and Help */
 .mdyFun, .mdyCh { display: none !important; }
+/* 1.4.3: tool names say what they work on, so they are longer: two lines rather than a ragged row */
+.wa-tools button { white-space: normal; line-height: 1.25; min-height: 30px; }
+.wa-acts .wa-tools button { flex: 1 1 40%; }

@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.4.2';
+  var VERSION = '1.4.3';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -420,7 +420,7 @@
   }
   function drawPicked() {
     if (!S.pick) {
-      picked.innerHTML = '<div class="k"><span>Picked</span></div><div class="hint">Select words in the document (double-click a word, or drag over a phrase). The buttons below work on what you pick.</div>';
+      picked.innerHTML = '<div class="k"><span>Picked</span></div><div class="hint">Double-click a word or drag over a phrase in the document; the tools work on it.</div>';
       return;
     }
     var he = isHeb(S.pick);
@@ -446,6 +446,8 @@
   function revealTool() {
     try {
       var hdr = $('.wa-top'), h = hdr && getComputedStyle(hdr).position === 'sticky' ? hdr.getBoundingClientRect().bottom : 0, top = panel.getBoundingClientRect().top;
+      /* room below the card, so it can come up to the top while it is still loading (a short card could not be scrolled up) */
+      panel.style.minHeight = Math.max(0, window.innerHeight - h - 12) + 'px';
       if (top > window.innerHeight * 0.45 || top < h) window.scrollBy(0, top - h - 6);
     } catch (e) { }
   }
@@ -457,7 +459,7 @@
     return $('.b', c);
   }
   /* back to the plain pane: no tool open (the × on a card), and with clearPick no picked words either (the × under Picked) */
-  function closeTool() { S.tool = null; parkAll(null); panel.innerHTML = ''; drawActs(); }
+  function closeTool() { S.tool = null; parkAll(null); panel.innerHTML = ''; panel.style.minHeight = ''; drawActs(); }
   function clearPick() { S.pick = ''; S.rich = null; S.pickMd = ''; closeTool(); drawPicked(); }
 
   /* ---------- FIND (this document) ---------- */
@@ -2175,10 +2177,10 @@
     return houseP;
   }
   TOOLS.chk = function () {
-    var b = card('Fix grammar · this paragraph', '<button class="x lnk" type="button" data-k="ws">Check passage ›</button>');
+    var b = card(toolName('chk'), '<button class="x lnk" type="button" data-k="ws">Check passage ›</button>');
     $('[data-k=ws]', b.parentNode).addEventListener('click', function () { open('check'); });
     FOLLOW.chk = function () { if (S.para) chkRun(b, S.para); };
-    if (!S.para) { b.innerHTML = '<p>Click into a paragraph (or pick words in it), then press <b>Fix grammar</b>: a grammar and spelling check runs on the whole paragraph.</p><p class="mut"><b>Apply</b> writes a fix in as a tracked change. The Hebrew is skipped and never changed.</p>'; return; }
+    if (!S.para) { b.innerHTML = '<p>Click into a paragraph (or pick words in it), then press <b>' + esc(toolName('chk')) + '</b>: a grammar and spelling check runs on the whole paragraph.</p><p class="mut"><b>Apply</b> writes a fix in as a tracked change. The Hebrew is skipped and never changed.</p>'; return; }
     chkRun(b, S.para);
   };
   async function chkRun(b, para) {
@@ -2492,7 +2494,7 @@
       }).join('');
     }
     async function brief() {
-      var D = S.doc || {}, t = ['NOT MY DESK: the caller is in the Editing Workshop add-in inside Microsoft Word (the site’s workshop tools in a side pane).', 'This is NOT the site’s Editing Workshop page: there is no “Site tools” rail here. Point to the pane’s own tabs first, then the site. The pane: bar at the top (Desk, Submit, Next ›); tabs Selection (Find here, Find in all amudim, Fix grammar, Replace all, Add to my notes, and Look up / Check passage / How we rendered it, by what is picked), Amud (Sources on this line, Shtender (daf, Mesivta), Dikdukei Soferim, Paragraph history, Graphics, Open Questions, AI Check comments, All comments, Who worked on it, Send feedback), Rules (Search the Guide, Grammar cards, House style check, English Workshop, Help & FAQ), Ask (Ask Claude (English): help with the English only, with quick asks such as Check for style and Make it clearer; Chaim Levy’s edits, Ask Chaya, Ask Chaim Levy ↗), My work (Before you submit, My Desk, My shelf, My deadlines, My Pace, Notes on my editing, My private notes, Workshop page ↗, Help & shortcuts); ⌕ All tools (Ctrl+Alt+Shift+O) searches every tool; ★ pins a tool; a Suggested line above the tabs offers the best tools for what is picked, and Recent the last ones used.', 'Caller: ' + (A.name || A.user || 'unknown') + '.', 'Open document: ' + (D.name || 'none') + (D.amud ? ' (' + D.amud + ')' : '') + (D.path && inCopies(D.path) ? ', their own Workshop copy' : D.path ? ', the original file on the site' : '') + '.'];
+      var D = S.doc || {}, t = ['NOT MY DESK: the caller is in the Editing Workshop add-in inside Microsoft Word (the site’s workshop tools in a side pane).', 'This is NOT the site’s Editing Workshop page: there is no “Site tools” rail here. Point to the pane’s own tabs first, then the site. The pane: bar at the top (Desk, Submit, Next ›); tabs ' + TABS.map(function (tb) { return tb[1] + ' (' + REG().filter(function (x) { return x[2] === tb[0]; }).map(function (x) { return x[1]; }).join(', ') + ')'; }).join(', ') + '; Selection’s third tool changes with what is picked: Look up (a word), Check passage (a passage), How we rendered it (Hebrew); Ask Claude (English) is help with the English only; ⌕ All tools (Ctrl+Alt+Shift+O) searches every tool; ★ pins a tool; a Suggested line above the tabs offers the best tools for what is picked, and Recent the last ones used.', 'Caller: ' + (A.name || A.user || 'unknown') + '.', 'Open document: ' + (D.name || 'none') + (D.amud ? ' (' + D.amud + ')' : '') + (D.path && inCopies(D.path) ? ', their own Workshop copy' : D.path ? ', the original file on the site' : '') + '.'];
       if (S.sheet && S.sheet.s) t.push('On their desk: ' + S.sheet.s.amud + ' at ' + S.sheet.s.stage + (S.sheet.s.due || S.sheet.f.due ? ', ' + (S.sheet.s.due || S.sheet.f.due) : '') + (S.sheet.f.title ? ' (' + S.sheet.f.title + ')' : '') + '.');
       try { if (deskInfoP) { var F = await withTimeout(deskInfoP, 1500); F.forEach(function (f) { if (f.also) return; t.push('Desk folder: ' + f.title + (f.due ? ', ' + f.due : '') + ': ' + f.sheets.map(function (s) { return s.amud + ' (' + s.stage + ')'; }).join(', ')); }); } } catch (e) { }
       return t.join('\n').slice(0, 15000);
@@ -2789,7 +2791,7 @@
     return 'Not in italics in the Transliteration list (a name): <b>' + esc(h.house.en) + '</b>' + he;
   }
   TOOLS.house = async function () {
-    var b = card('House style check · this document', '<button class="x lnk" type="button" data-k="again">Check again</button>');
+    var b = card(toolName('house') + ' · whole amud', '<button class="x lnk" type="button" data-k="again">Check again</button>');
     $('[data-k=again]', b.parentNode).addEventListener('click', function () { open('house'); });
     if (!(await need(['sp'], b, function () { open('house'); }))) return;
     b.innerHTML = '<p class="mut"><span class="spin"></span> Reading the document and the Transliteration list…</p>';
@@ -2868,7 +2870,7 @@
       var byWho = {}; op.forEach(function (c) { var w = c.who || 'someone'; byWho[w] = (byWho[w] || 0) + 1; });
       var whoLine = Object.keys(byWho).sort(function (x, y) { return byWho[y] - byWho[x]; }).map(function (w) { return esc(w) + (/draftowitz/i.test(w) ? ' (the AI writer)' : AI_WHO.test(w) ? ' (AI)' : '') + ' ' + byWho[w]; }).join(', ');
       row(op.length ? null : true, op.length ? '<b>' + op.length + ' comment' + (op.length === 1 ? '' : 's') + ' not resolved</b>: ' + whoLine + '. Answer or resolve what is for you; questions for the next round can stay open.' : '<b>No open comments.</b>',
-        op.length ? (ai.length ? '<button class="btn" type="button" data-go="aic">AI Check comments</button>' : '') + '<button class="btn" type="button" data-go="notes">All comments</button>' : '');
+        op.length ? (ai.length ? '<button class="btn" type="button" data-go="aic">' + esc(toolName('aic')) + '</button>' : '') + '<button class="btn" type="button" data-go="notes">' + esc(toolName('notes')) + '</button>' : '');
     } catch (e) { row(null, 'Comments could not be read in this Word.'); }
     /* 2. tracked changes the AI left undecided (WordApi 1.6) */
     try {
@@ -2887,7 +2889,7 @@
     if (doc) {
       try {
         var L = await hsList(), F = hsScan(L, doc);
-        row(!F.length, F.length ? '<b>' + F.length + ' spelling' + (F.length === 1 ? '' : 's') + ' or italics</b> differ from the Transliteration list.' : '<b>House spellings and italics</b> match the Transliteration list.', F.length ? '<button class="btn" type="button" data-go="house">House style check</button>' : '');
+        row(!F.length, F.length ? '<b>' + F.length + ' spelling' + (F.length === 1 ? '' : 's') + ' or italics</b> differ from the Transliteration list.' : '<b>House spellings and italics</b> match the Transliteration list.', F.length ? '<button class="btn" type="button" data-go="house">' + esc(toolName('house')) + '</button>' : '');
       } catch (e) { row(null, e && e.signIn ? 'Sign in to check house spellings and italics.' : 'The Transliteration list could not be read (' + esc(e.message || e) + ').'); }
       /* 5. typing slips */
       slips = findSlips(doc);
@@ -2909,7 +2911,7 @@
       '<li>Every tool sits in a tab: <b>Selection</b>, <b>Amud</b>, <b>Rules</b>, <b>Ask</b>, <b>My work</b>. <b>⌕</b> finds one by name; ☆ there pins it to your own ★ tab.</li>' +
       '<li><b>×</b> under Picked clears your words; × on a tool closes it.</li>' +
       '<li>Done editing? <b>Before you submit</b> shows what is still open, then <b>Submit</b> hands it in.</li></ol>' +
-      '<div class="row">' + (D.amud ? '<button class="btn" type="button" data-go="ready">Before you submit</button><button class="btn" type="button" data-go="house">House style check</button>' : '') + '<button class="btn" type="button" data-go="help">Full help & shortcuts</button></div>';
+      '<div class="row">' + (D.amud ? '<button class="btn" type="button" data-go="ready">Before you submit</button><button class="btn" type="button" data-go="house">' + esc(toolName('house')) + '</button>' : '') + '<button class="btn" type="button" data-go="help">Full help & shortcuts</button></div>';
     $$('[data-go]', b).forEach(function (x) { x.addEventListener('click', function () { open(x.dataset.go); }); });
   };
 
@@ -2930,9 +2932,10 @@
     var R = (pref('recent') || []).filter(function (x) { return x !== k; }); R.unshift(k); setPref('recent', R.slice(0, 6));
   }
   function sugHtml() {
-    var sg = suggestFor(), rc = (pref('recent') || []).filter(function (k) { return sg.indexOf(k) < 0 && (TOOLS[k] || k === 'look' || k === 'desk'); }).slice(0, 4);
+    var sg = S.pick ? suggestFor() : [], rc = (pref('recent') || []).filter(function (k) { return sg.indexOf(k) < 0 && (TOOLS[k] || k === 'look' || k === 'desk'); }).slice(0, 4);
     function chip(k) { return '<button type="button" class="chip' + (S.tool === k ? ' on' : '') + '" data-x="' + k + '">' + esc(toolName(k)) + '</button>'; }
-    return '<div class="wa-sug"><span class="lbl">' + (S.pick ? 'Suggested' : 'For this amud') + '</span>' + sg.map(chip).join('') + '</div>' +
+    /* only for picked words: with nothing picked it repeated three of the tabs' buttons above the tabs */
+    return (S.pick ? '<div class="wa-sug"><span class="lbl">Suggested</span>' + sg.map(chip).join('') + '</div>' : '') +
       (rc.length ? '<div class="wa-sug rec"><span class="lbl">Recent</span>' + rc.map(chip).join('') + '</div>' : '');
   }
 
@@ -2947,21 +2950,21 @@
   function REG() {
     var lk = lookKind();
     return [
-      ['find', 'Find here', 'sel', 'Find the picked words in this document'], ['all', 'Find in all amudim', 'sel', 'Find the picked words in every amud of the masechta, or only its Finals'],
-      [lk[0], lk[1], 'sel', lk[2]], ['chk', 'Fix grammar', 'sel', 'Grammar and spelling of this paragraph; each fix you Apply goes in as a tracked change'],
-      ['fix', 'Replace all', 'sel', 'Change one word or spelling everywhere in this document, as tracked changes'], ['note', 'Add to my notes', 'sel', 'Add the picked words to my private notes on this amud'],
-      ['src', 'Sources on this line', 'amud', 'The Shtender’s sources on this line of the daf: Rashi, Tosafos, mefarshim, girsa'], ['sht', 'Shtender (daf, Mesivta)', 'amud', 'The Shtender at this amud: the daf, the Mesivta and every source, here in the pane'],
-      ['ds', 'Dikdukei Soferim', 'amud', 'The scanned Dikdukei Soferim pages for this amud'], ['hist', 'Paragraph history', 'amud', 'This paragraph in every file of the amud, stage by stage'],
-      ['gfx', 'Graphics', 'amud', 'This amud’s graphics, and a new idea for one'], ['oq', 'Open Questions', 'amud', 'The team’s Open Questions about this amud; ask a new one'],
-      ['aic', 'AI Check comments', 'amud', 'The AI Check’s and Chaim Levy’s comments in this document, one at a time'], ['notes', 'All comments', 'amud', 'Every Word comment in this document; click one to go to it'],
-      ['who', 'Who worked on it', 'amud', 'Everyone whose file of this amud is on the site, with their email'], ['fbk', 'Send feedback', 'amud', 'Feedback to R’ Bressler, with the amud and the picked words filled in'],
+      ['find', 'Find in this amud', 'sel', 'Find the picked words in this document'], ['all', 'Find in all amudim', 'sel', 'Find the picked words in every amud of the masechta, or only its Finals'],
+      [lk[0], lk[1], 'sel', lk[2]], ['chk', 'Grammar of this paragraph', 'sel', 'Grammar and spelling of this paragraph; each fix you Apply goes in as a tracked change'],
+      ['fix', 'Replace in this amud', 'sel', 'Change one word or spelling everywhere in this document, as tracked changes'], ['note', 'Add to my notes', 'sel', 'Add the picked words to my private notes on this amud'],
+      ['src', 'Sources on this line', 'amud', 'The Shtender’s sources on this line of the daf: Rashi, Tosafos, mefarshim, girsa'], ['sht', 'Daf & Mesivta (Shtender)', 'amud', 'The Shtender at this amud: the daf, the Mesivta and every source, here in the pane'],
+      ['ds', 'Dikdukei Soferim', 'amud', 'The scanned Dikdukei Soferim pages for this amud'], ['hist', 'This paragraph in earlier files', 'amud', 'This paragraph in every file of the amud, stage by stage'],
+      ['gfx', 'Graphics for this amud', 'amud', 'This amud’s graphics, and a new idea for one'], ['oq', 'Open Questions on this amud', 'amud', 'The team’s Open Questions about this amud; ask a new one'],
+      ['aic', 'AI comments, one by one', 'amud', 'The AI Check’s and Chaim Levy’s comments in this document, one at a time'], ['notes', 'All comments in this file', 'amud', 'Every Word comment in this document; click one to go to it'],
+      ['who', 'Who worked on this amud', 'amud', 'Everyone whose file of this amud is on the site, with their email'], ['fbk', 'Feedback to R’ Bressler', 'amud', 'Feedback to R’ Bressler, with the amud and the picked words filled in'],
       ['guide', 'Search the Guide', 'rules', 'Every look-up of the Guide at once: renderings, spelling, definitions, rulings, style'], ['gram', 'Grammar cards', 'rules', 'The English Workshop’s grammar cards: short rules with examples'],
-      ['house', 'House style check', 'rules', 'The whole document against the Transliteration list: spellings and italics, fixed as tracked changes'], ['ws', 'English Workshop', 'rules', 'Dictionaries, grammar cards, the passage check, headers'], ['faq', 'Help & FAQ', 'rules', 'The site’s Help & FAQ, searchable'],
-      ['ai', 'Ask Claude (English)', 'ask', 'Help with the English of what you picked: style, clearer wording, punctuation, the right word; a rewrite goes in as a tracked change'], ['cl', 'Chaim Levy’s edits', 'ask', 'Chaim Levy suggests edits to this paragraph; you Apply the ones you want, as tracked changes'],
-      ['chaya', 'Ask Chaya', 'ask', 'The team secretary: the site, your desk, deadlines, how things work'], ['acl', 'Ask Chaim Levy ↗', 'ask', 'The site’s Ask Chaim Levy page (opens in the browser), with what you picked'],
+      ['house', 'House spellings & italics', 'rules', 'The whole document against the Transliteration list: spellings and italics, fixed as tracked changes'], ['ws', 'Dictionaries (English Workshop)', 'rules', 'The English Workshop: dictionaries, grammar cards, the passage check, headers'], ['faq', 'Help & FAQ', 'rules', 'The site’s Help & FAQ, searchable'],
+      ['ai', 'Ask Claude (English)', 'ask', 'Help with the English of what you picked: style, clearer wording, punctuation, the right word; a rewrite goes in as a tracked change'], ['cl', 'Chaim Levy edits this paragraph', 'ask', 'Chaim Levy suggests edits to this paragraph; you Apply the ones you want, as tracked changes'],
+      ['chaya', 'Ask Chaya: site & desk', 'ask', 'The team secretary: the site, your desk, deadlines, how things work'], ['acl', 'Ask Chaim Levy: Gemara ↗', 'ask', 'The site’s Ask Chaim Levy page (opens in the browser), with what you picked'],
       ['ready', 'Before you submit', 'work', 'What is still open in this document: comments, AI changes, Hebrew, house spellings, typing slips'], ['desk', 'My Desk', 'work', 'Your desk, as on the site'], ['shelf', 'My shelf (copies)', 'work', 'Your own copies of amudim: open or delete them'], ['dl', 'My deadlines', 'work', 'What is on your desk and when it is due'],
       ['pace', 'My Pace', 'work', 'Your hours and pace (the site’s My Pace)'], ['enotes', 'Notes on my editing', 'work', 'What later rounds said about your editing (My Desk)'],
-      ['note', 'My private notes', 'work', 'Your own notes on this amud, kept on this computer only'], ['shop', 'Workshop page ↗', 'work', 'This amud on the site’s Editing Workshop page (opens in the browser)'],
+      ['note', 'My private notes', 'work', 'Your own notes on this amud, kept on this computer only'], ['shop', 'Editing Workshop page ↗', 'work', 'This amud on the site’s Editing Workshop page (opens in the browser)'],
       ['home', 'Start here', 'work', 'The four things to know about the pane'], ['set', 'Settings', 'work', 'Settings and the version'], ['help', 'Help & shortcuts', 'work', 'How to use the Workshop in Word, and the keyboard shortcuts']
     ];
   }
@@ -3004,10 +3007,10 @@
   var KEYS = [
     ['F', 'find', 'Find the picked words in this document'], ['E', 'all', 'Everywhere: every amud of the masechta'], ['G', 'guide', 'Search the Guide (Hebrew without nikkud)'],
     ['M', 'src', 'Sources: the Shtender’s mefarshim on the words'], ['H', 'hist', 'History of this paragraph, stage by stage'], ['L', 'look', 'Look up / Rendered / Check'],
-    ['A', 'ai', 'Ask Claude'], ['C', 'cl', 'Chaim Levy’s edits'], ['T', 'sht', 'The Shtender at this amud'], ['D', 'desk', 'My Desk'],
+    ['A', 'ai', 'Ask Claude (English)'], ['C', 'cl', 'Chaim Levy edits this paragraph'], ['T', 'sht', 'The Shtender at this amud'], ['D', 'desk', 'My Desk'],
     ['U', 'submit', 'Submit (hand in) this amud'], ['N', 'next', 'Next amud on my desk'], ['K', 'help', 'Help and shortcuts'],
     ['O', 'tools', 'All tools: find one, pin your favourites'], ['R', 'chk', 'Check this paragraph (grammar and spelling)'], ['Q', 'oq', 'Open Questions about this amud'], ['Y', 'chaya', 'Ask Chaya (the site, your desk)'],
-    ['S', 'house', 'House style check of the whole document'], ['B', 'ready', 'Before you submit: what is still open']
+    ['S', 'house', 'House spellings & italics, whole amud'], ['B', 'ready', 'Before you submit: what is still open']
   ];
   function act(k) {
     if (k === 'look') return open(lookKind()[0]);
@@ -3099,26 +3102,23 @@
   };
   TOOLS.help = function () {
     var b = card('Help · how to use the Workshop in Word');
-    var tools = [
-      ['Find', 'this document, body and side notes. Nikkud and capitals are ignored unless you tick the box. Click a hit to go to it.'],
-      ['Everywhere', 'every amud of the masechta, or only its Finals, through the site’s search (a few minutes behind the saves).'],
-      ['Guide', 'every look-up of the Guide page at once: how the phrase was rendered, headers, the Transliteration list, Definitions, House Rulings, the Style Guide and how editors usually change it. Hebrew is searched without nikkud by itself.'],
-      ['Sources', 'the Shtender’s sources on the line of the daf your words are on: pasuk, Rashi and Tosafos (the ones on your words first, opened), Rishonim, Acharonim, Ein Mishpat, Masores HaShas, and how the manuscripts read those words. English words work too: the pane takes the Hebrew of their paragraph.'],
-      ['History', 'this paragraph in every file of the amud, from the writer’s draft through each editor, the mevaker and the final: what changed at each step, the text as each one wrote it, or the first draft against now.'],
-      ['Look up · Check · Rendered', 'English: the English Workshop’s dictionaries and house lists (one to three words) or its passage check (more). Hebrew: how the delivered amudim rendered it.'],
-      ['Ask Claude (English)', 'help with the English only, the way you would ask a chat: Check for style, Make it clearer, Punctuation only, Simpler words, Right word?, Shorter, Other options. It works on the words you picked (or the paragraph). Use this wording puts its rewrite in as a tracked change. For what the Gemara means, use Sources, the Shtender or Ask Chaim Levy.'],
-      ['Chaim Levy', 'suggested edits to the paragraph, aimed at your words. Apply writes one in as a tracked change; Hebrew is never changed.'],
-      ['Check · Replace all', 'Check runs the English Workshop’s grammar and spelling check on the paragraph; Apply writes a fix in as a tracked change. Replace all changes one spelling everywhere in the document (the Transliteration list’s form is offered), as tracked changes you can untick first.'],
-      ['Dikdukei Soferim · Graphics · Questions', 'the amud’s Dikdukei Soferim pages; its graphics and a new idea for one; the Open Questions that mention it, and a new question with your words filled in.'],
-      ['AI notes · People', 'the AI Check’s comments in this document, one at a time; who has worked on this amud, with their email.'],
-      ['Ask Chaya · Help & FAQ', 'the team secretary’s help chat about the site and your desk, and the site’s Help & FAQ, searchable.'],
-      ['House style check', 'the whole document (body and side notes) against the Transliteration list: a near spelling of a house form, and a house form in italics that should not be, or the other way round. Tick what to fix; it goes in as tracked changes.'],
-      ['Before you submit', 'one look at what is still open: comments, the AI’s tracked changes, split nikkud, house spellings and typing slips (two spaces, a space before a stop, leftover asterisks, placeholders). Then Submit.'],
-      ['Suggested · Recent', 'the line above the tabs: the best tools for what you picked (Hebrew, a word, a passage), or for the amud when nothing is picked, and the tools you used last.'],
-      ['My work', 'My Desk, My shelf, Deadlines, My Pace, Notes on my editing, your own notes, the Editing Workshop page.']
-    ];
+    /* the tools by tab, under the names on their buttons (the help used other names: Find, Everywhere, History, AI notes…) */
+    var MORE = {
+      find: 'Body and side notes. Nikkud and capitals are ignored unless you tick the box. Click a hit to go to it.',
+      all: 'Through the site’s search, a few minutes behind the saves. Open at this place opens that amud at the words.',
+      guide: 'How the phrase was rendered, headers, the Transliteration list, Definitions, House Rulings, the Style Guide and how editors usually change it. Hebrew is searched without nikkud.',
+      src: 'Pasuk, Rashi and Tosafos (the ones on your words first), Rishonim, Acharonim, Ein Mishpat, Masores HaShas, and how the manuscripts read those words. English words work too: the pane takes the Hebrew of their paragraph.',
+      hist: 'From the writer’s draft through each editor, the mevaker and the final: what changed at each step, or the first draft against now.',
+      ai: 'The way you would ask a chat: Check for style, Make it clearer, Punctuation only, Simpler words, Right word?, Shorter, Other options. Use this wording puts its rewrite in as a tracked change. For what the Gemara means, use Sources, the Shtender or Ask Chaim Levy.',
+      cl: 'Aimed at the words you picked. Apply writes one in as a tracked change; Hebrew is never changed.',
+      house: 'Body and side notes. Titles, headers, side notes set in italics, quoted words and source names before a daf are left alone. Tick what to fix; it goes in as tracked changes.',
+      ready: 'Comments not resolved (and whose), the AI’s tracked changes still waiting, nikkud Word split off, house spellings and italics, typing slips (two spaces, a space before a stop, *asterisk* italics, placeholders). Then Submit.'
+    };
+    var tools = [];
+    TABS.forEach(function (tb) { tools.push(['§', tb[1]]); REG().forEach(function (x) { if (x[2] === tb[0]) tools.push([x[1], x[3] + (MORE[x[0]] ? '. ' + MORE[x[0]] : '')]); }); });
+    tools.push(['Suggested · Recent', 'the lines above the tabs: the best tools for the words you picked (Hebrew, a word, a passage), and the tools you used last.']);
     b.innerHTML = '<details class="hs" open><summary>Getting started</summary><ol><li>Open an amud’s file in Word. Its name tells the pane which amud it is (BER17a…), shown under the title.</li><li>Press <b>Sign in</b> once with your Aleh Zayis account. Word remembers it.</li><li><b>Pick words</b> in the document: double-click a word or drag over a phrase. They show under Picked.</li><li>Press a button below them. With <i>Follow my selection</i> on (Settings), picking new words runs the open tool again.</li></ol></details>' +
-      '<details class="hs" open><summary>The tools</summary><p>They sit in five tabs: <b>Selection</b> (what you picked), <b>Amud</b>, <b>Rules</b>, <b>Ask</b> and <b>My work</b>. <b>⌕</b> finds any tool by name; ☆ there pins it to a ★ tab of your own. <b>×</b> under Picked clears your words and closes the tool; × on a tool closes it.</p>' + tools.map(function (t) { return '<p><b>' + esc(t[0]) + '</b>: ' + esc(t[1]) + '</p>'; }).join('') + '</details>' +
+      '<details class="hs" open><summary>The tools</summary><p>They sit in five tabs: <b>Selection</b> (what you picked), <b>Amud</b>, <b>Rules</b>, <b>Ask</b> and <b>My work</b>. <b>⌕</b> finds any tool by name; ☆ there pins it to a ★ tab of your own. <b>×</b> under Picked clears your words and closes the tool; × on a tool closes it.</p>' + tools.map(function (t) { return t[0] === '§' ? '<h4>' + esc(t[1]) + '</h4>' : '<p><b>' + esc(t[0]) + '</b>: ' + esc(t[1]) + '</p>'; }).join('') + '</details>' +
       '<details class="hs"><summary>Your amud: the bar under the title</summary><p>It shows the amud’s stage and deadline from your desk. <b>Desk</b> opens your own My Desk in the pane, the same as on the site. <b>Submit</b> hands this document in through My Desk’s own form: the amud and the file are filled in for you; check the stage, add a note and press Send. Before it is handed in, the Hebrew guard repairs nikkud marks Word for the web split off (only in the copy handed in). <b>Next ›</b> opens the next amud on your desk, in a new tab.</p></details>' +
       '<details class="hs" open><summary>Your own copy and your shelf</summary><p>Opening an amud from the desk in the pane, or pressing <b>Next ›</b>, makes your own copy of its latest file (or opens the one you already have) and puts it on your shelf, the same shelf as on the site. The original is never touched. When the document open is an original, the line under the title offers <b>Make my copy</b>. <b>Submit</b> from your copy hands it in through My Desk as usual. My work › My shelf lists your copies. Settings can switch both off.</p></details>' +
       '<details class="hs" open><summary>Keyboard shortcuts</summary><p class="mut">Ctrl+Alt+Shift with a letter (on a Mac, ⌘+⌥+⇧). They work in the pane, and in the document once R’ Bressler has put up the add-in’s newest file.</p><table class="keys">' +
@@ -3139,7 +3139,8 @@
     drawPicked(); drawActs(); drawWho(); drawBar(null); drawCopy();
     S.tool = null;
     panel.innerHTML = '';
-    TOOLS.home(); S.tool = null; drawActs();
+    if (!pref('startSeen')) { TOOLS.home(); setPref('startSeen', true); }
+    S.tool = null; drawActs();
   }
   async function start() {
     wireActions();
