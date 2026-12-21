@@ -184,3 +184,7 @@ kbd { font: 600 10.5px/1 "Segoe UI", system-ui, sans-serif; border: 1px solid #c
 .hsh .hsw { font-size: 12px; }
 ol.home { padding-left: 18px; margin: 4px 0 8px; }
 ol.home li { margin-bottom: 4px; }
+
+/* 1.4.2: Ask Claude is for the English */
+.enonly { margin: 0 0 6px; padding: 5px 8px; border-left: 3px solid var(--g); background: var(--p); font-size: 12px; }
+.enq { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }

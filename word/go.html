@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Opening…</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{font:14px Segoe UI,system-ui,sans-serif;color:#0b1f3a;background:#fbf8f1;margin:40px;text-align:center}a{color:#0b1f3a}</style></head>
+<body><p id="m">Opening…</p>
+<script>
+/* the Workshop in Word opens a page outside Word here, in a window of Office's own over Word: this page only goes on to it.
+   Only https pages of the team's own sites and its reference sites; any other address is shown as a link, not followed. */
+(function () {
+  var u = '', ok = false;
+  try { u = new URLSearchParams(location.search).get('u') || ''; var h = new URL(u); ok = h.protocol === 'https:' && /(^|\.)(sharepoint\.com|sefaria\.org|hebrewbooks\.org|merriam-webster\.com|github\.io|office\.com|microsoft\.com|languagetool\.org|claude\.ai)$/i.test(h.hostname); } catch (e) { ok = false; }
+  if (ok) { location.replace(u); return; }
+  var m = document.getElementById('m'); m.textContent = '';
+  if (/^https:\/\//i.test(u)) { var a = document.createElement('a'); a.href = u; a.rel = 'noopener'; a.textContent = u; m.appendChild(document.createTextNode('Open: ')); m.appendChild(a); }
+  else m.textContent = 'Nothing to open.';
+})();
+</script></body></html>

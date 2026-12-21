@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.4.1';
+  var VERSION = '1.4.2';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -36,7 +36,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function store() { try { return JSON.parse(localStorage.getItem(LS) || '{}'); } catch (e) { return {}; } }
   function save(k, v) { try { var s = store(); s[k] = v; localStorage.setItem(LS, JSON.stringify(s)); } catch (e) { } }
-  var PREF_DEF = { follow: true, clComment: false, copyOpen: true, copyOffer: true, nikkudWarn: true, pins: [], tab: 'sel', recent: [] };
+  var PREF_DEF = { follow: true, clComment: false, copyOpen: true, copyOffer: true, nikkudWarn: true, pins: [], tab: 'sel', recent: [], outOnTop: true };
   function pref(k) { var p = store().prefs || {}; return k in p ? p[k] : PREF_DEF[k]; }
   function setPref(k, v) { var p = store().prefs || {}; p[k] = v; save('prefs', p); }
   function shortT(t, n) { t = String(t || ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
@@ -570,6 +570,33 @@
       setTimeout(function () { goToWords(j.q); }, 600);
     } catch (e) { }
   }
+  /* ---------- pages outside Word: in Word on a computer they open in a window of Office's own, over Word, instead of a
+     browser behind it (YB 21 Dec: "when i click on something to open outside word, i want the pop to be on top of the word
+     app, not under it"). Word on the web opens a new tab, which is in front already. ---------- */
+  var outDlg = null;
+  function isDesk() { var p = platform(); return !!p && !/online/i.test(p); }
+  function openOut(url) {
+    url = String(url || '');
+    var ui = window.Office && Office.context && Office.context.ui;
+    if (!/^https:\/\//i.test(url) || !pref('outOnTop') || !isDesk() || !ui || !ui.displayDialogAsync) { try { window.open(url, '_blank', 'noopener'); } catch (e) { } return; }
+    var go = new URL('go.html?u=' + encodeURIComponent(url), location.href).href;
+    function show() {
+      ui.displayDialogAsync(go, { height: 85, width: 75, promptBeforeOpen: false }, function (r) {
+        if (r.status !== 'succeeded') { try { window.open(url, '_blank', 'noopener'); } catch (e) { } return; }
+        outDlg = r.value;
+        try { outDlg.addEventHandler(Office.EventType.DialogEventReceived, function () { outDlg = null; }); } catch (e) { }
+      });
+    }
+    if (outDlg) { try { outDlg.close(); } catch (e) { } outDlg = null; setTimeout(show, 400); } else show();
+  }
+  /* every link of the pane that opens a page outside Word goes the same way */
+  function wireOut() {
+    document.addEventListener('click', function (e) {
+      var a = e.target && e.target.closest && e.target.closest('a[target="_blank"]');
+      if (!a || e.defaultPrevented || !/^https:/i.test(a.href || '') || !isDesk() || !pref('outOnTop')) return;
+      e.preventDefault(); openOut(a.href);
+    });
+  }
   function fmtTime(s) { var d = new Date(s); if (isNaN(d)) return ''; return d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
   function platform() { try { return String(Office.context.diagnostics.platform || ''); } catch (e) { return ''; } }
 
@@ -737,21 +764,44 @@
   }
 
   /* ---------- ASK CLAUDE ---------- */
+  /* the quick asks: how editors ask a chat for help with their English ("check for style", "this sentence is confusing",
+     "review this only for punctuation", "is this the right preposition", "i don't like either: other options") */
+  var EN_ASKS = [
+    ['style', 'Check for style', 'Check this for style and suggest a better wording where it needs one. Keep it plain: no fancy words.'],
+    ['clear', 'Make it clearer', 'This is confusing. Rewrite it so it reads clearly, keeping the meaning exactly.'],
+    ['punct', 'Punctuation only', 'Review this only for punctuation. Change nothing else.'],
+    ['plain', 'Simpler words', 'Some words here are too fancy or stiff. Suggest plainer, natural English.'],
+    ['word', 'Right word?', 'Is this the right word (or preposition) here? Give the best choice and one or two alternatives, with a short reason.'],
+    ['short', 'Shorter', 'Say this in fewer words without losing anything.'],
+    ['more', 'Other options', 'I don’t like these. Give me two or three different options.']
+  ];
+  var EN_BRIEF = 'You are helping an Aleh Zayis Gemara editor with the ENGLISH of an interlinear Gemara elucidation (Hebrew/Aramaic phrase — English). Help only with the writing: clarity, flow, word choice, grammar, punctuation and style by the house rules. Never change the Hebrew or Aramaic, and never change what the Gemara means. Prefer plain, natural words to fancy ones. Italics are marked *like this*; keep them, and mark italics in what you suggest. When you suggest new wording, put it first, on its own after a line "Rewrite:" (the whole passage I gave, rewritten), then a short reason or two; give two or three options when it is a matter of taste. If I ask what the Gemara means or about a halachah, say in one line that this is for help with the English, and that Sources, the Shtender or Ask Chaim Levy answer that.';
   TOOLS.ai = function () {
-    var b = card('Ask Claude', '<button class="x lnk" type="button" data-k="new">New chat</button>');
-    b.innerHTML = '<div class="chat"></div><textarea rows="4" placeholder="Ask about the words you picked, a sentence, a comment… (Ctrl+Enter sends)"></textarea>' +
+    var b = card('Ask Claude · help with the English', '<button class="x lnk" type="button" data-k="new">New chat</button>');
+    b.innerHTML = '<p class="enonly">For the <b>English</b> only: wording, style, clearer sentences, grammar, punctuation. For what the Gemara means: Sources, the Shtender or Ask Chaim Levy ↗.</p>' +
+      '<div class="enq">' + EN_ASKS.map(function (q) { return '<button type="button" class="chip" data-q="' + q[0] + '">' + esc(q[1]) + '</button>'; }).join('') + '</div>' +
+      '<div class="chat"></div><textarea rows="4" placeholder="Ask about the English of the words you picked: a sentence, a word, a passage… (Ctrl+Enter sends)"></textarea>' +
       '<div class="row"><button class="btn pri" type="button" data-k="send">Ask</button><button class="btn" type="button" data-k="para">Add the paragraph</button><button class="btn" type="button" data-k="edit">Suggest edits to it</button></div>' +
-      '<p class="mut">Claude answers through the team’s relay with the house lists. It sees only what you send, and it never changes the document.</p>';
+      '<p class="mut">The quick asks work on the words you picked (or the whole paragraph when nothing is picked). Claude sees only what you send; <b>Use this wording</b> under an answer puts its rewrite in as a tracked change.</p>';
     var ta = $('textarea', b), log = $('.chat', b);
     if (S.pick && ta.value.indexOf(S.pick) < 0) ta.value = '“' + (S.pickMd || S.pick) + '”\n\n';
     function draw() {
-      log.innerHTML = S.chat.map(function (m) { return '<div class="msg ' + (m.role === 'user' ? 'u' : 'c') + '" dir="auto">' + gLinks(m.role === 'user' ? hebSpan(m.content) : mdLite(hebSpan(m.content))) + '</div>'; }).join('');
+      log.innerHTML = S.chat.map(function (m, i) {
+        var t = m.role === 'user' ? String(m.content).replace(EN_BRIEF + '\n\n', '') : m.content, rw = m.role === 'user' ? null : rewriteOf(t); if (rw && HEB.test(rw)) rw = '';
+        return '<div class="msg ' + (m.role === 'user' ? 'u' : 'c') + '" dir="auto">' + gLinks(m.role === 'user' ? hebSpan(t) : mdLite(hebSpan(t))) +
+          (rw && S.chatFor && canTrack() ? '<div class="row"><button class="btn" type="button" data-rw="' + i + '">Use this wording (tracked)</button></div>' : '') + '</div>';
+      }).join('');
       $$('[data-g]', log).forEach(function (a) { a.addEventListener('click', function () { open('ws', '#/workshop/g-' + a.dataset.g); }); });
+      $$('[data-rw]', log).forEach(function (x) { x.addEventListener('click', function () {
+        var rw = rewriteOf(S.chat[+x.dataset.rw].content), F = S.chatFor; if (!rw || !F) return;
+        x.disabled = true; x.textContent = 'Putting it in…';
+        applyEdit({ find: unmark(F.text).plain, replace: rw }, F.para).then(function (now) { if (now) { F.para = now; S.para = now; } F.text = rw; x.textContent = 'Put in (tracked)'; }, function (er) { x.disabled = false; x.textContent = 'Use this wording (tracked)'; status(er.message || String(er), true, 10000); });
+      }); });
     }
     async function send(text) {
       text = String(text || '').trim(); if (!text) return;
       if (!(await need(['id'], log, function () { send(text); }))) return;
-      S.chat.push({ role: 'user', content: (S.chat.length ? '' : '[' + (S.doc && S.doc.amud || 'Aleh Zayis Gemara') + (S.doc && S.doc.name ? ', ' + S.doc.name : '') + '] ') + text });
+      S.chat.push({ role: 'user', content: (S.chat.length ? '' : EN_BRIEF + '\n\n[' + (S.doc && S.doc.amud || 'Aleh Zayis Gemara') + (S.doc && S.doc.name ? ', ' + S.doc.name : '') + '] ') + text });
       S.chat = S.chat.slice(-14); draw(); ta.value = '';
       var wait = el('div', 'msg c', '<span class="spin"></span> Thinking…'); log.appendChild(wait);
       try { var a = await relay(S.chat, 'ask'); S.chat.push({ role: 'assistant', content: a }); draw(); }
@@ -761,9 +811,24 @@
     ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send(ta.value); });
     $('[data-k=para]', b).addEventListener('click', async function () { if (!S.para) return status('Pick words in a paragraph first.'); var t = await paraMarked(); ta.value = ta.value.replace(/\s+$/, '') + (ta.value.trim() ? '\n\n' : '') + t; });
     $('[data-k=edit]', b).addEventListener('click', async function () { var t = S.para ? await paraMarked() : ta.value.trim(); if (t) send('Suggest edits to this passage from ' + (S.doc && S.doc.amud || 'the amud') + ', by the house rules. Keep the Hebrew exactly as it is. Italics are marked *like this*.\n\n' + t); });
-    $('[data-k=new]', b.parentNode).addEventListener('click', function () { S.chat = []; draw(); });
+    $('[data-k=new]', b.parentNode).addEventListener('click', function () { S.chat = []; S.chatFor = null; draw(); });
+    $$('[data-q]', b).forEach(function (x) { x.addEventListener('click', async function () {
+      var q = EN_ASKS.filter(function (a) { return a[0] === x.dataset.q; })[0];
+      if (q[0] === 'more') { if (!S.chat.length) return status('Ask something first, then ask for other options.'); return send(q[2]); }
+      var t = S.pick && !isHeb(S.pick) ? (S.pickMd || S.pick) : (S.para ? await paraMarked() : '');
+      if (!t) return status('Pick the words (or click into the paragraph) first.', false, 6000);
+      S.chat = []; S.chatFor = t.length <= 250 && S.para && !HEB.test(t) ? { text: t, para: S.para } : null;
+      send(q[2] + '\n\n' + t);
+    }); });
     draw(); ta.focus();
   };
+  /* the passage after "Rewrite:" in an answer (up to the first blank line) */
+  function rewriteOf(a) {
+    var m = /(?:^|\n)[ \t]*\**[ \t]*rewrite[ \t]*:?[ \t]*\**[ \t]*:?[ \t]*(?:\n|(?=\S))([\s\S]+?)(?:\n[ \t]*\n|$)/i.exec(String(a || ''));
+    if (!m) return '';
+    var t = m[1].trim().replace(/^>\s*/, '').replace(/^["“](.*)["”]$/, '$1').trim();
+    return t.length > 1 && t.length <= 600 ? t : '';
+  }
   /* Claude's light Markdown (already escaped): **bold**, *italics*, "- " bullets */
   function mdLite(h) {
     return h.replace(/\*\*([^*\n]+?)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^*\s][^*\n]*?)\*(?=[\s.,;:!?)]|$)/gm, '$1<i>$2</i>')
@@ -1397,7 +1462,7 @@
   function likeness(A, B) { var c = 0; Object.keys(A.m).forEach(function (k) { if (B.m[k]) c += Math.min(A.m[k], B.m[k]); }); return A.n + B.n ? 2 * c / (A.n + B.n) : 0; }
   TOOLS.hist = function () {
     var b = card('History of this paragraph', '<button class="x lnk" type="button" data-k="all">Every file ›</button>');
-    $('[data-k=all]', b.parentNode).addEventListener('click', function () { var D = S.doc || {}; window.open(SITE + '/' + (C.historyPage || 'SitePages/History.aspx') + (D.amud ? '?amud=' + encodeURIComponent(D.amud) : ''), '_blank', 'noopener'); });
+    $('[data-k=all]', b.parentNode).addEventListener('click', function () { var D = S.doc || {}; openOut(SITE + '/' + (C.historyPage || 'SitePages/History.aspx') + (D.amud ? '?amud=' + encodeURIComponent(D.amud) : ''), '_blank', 'noopener'); });
     FOLLOW.hist = function () { if (S.histPara !== S.para) histRun(b); };
     histRun(b);
   };
@@ -2413,7 +2478,7 @@
       }).join('');
     }
     async function brief() {
-      var D = S.doc || {}, t = ['NOT MY DESK: the caller is in the Editing Workshop add-in inside Microsoft Word (the site’s workshop tools in a side pane).', 'This is NOT the site’s Editing Workshop page: there is no “Site tools” rail here. Point to the pane’s own tabs first, then the site. The pane: bar at the top (Desk, Submit, Next ›); tabs Selection (Find here, Find in all amudim, Fix grammar, Replace all, Add to my notes, and Look up / Check passage / How we rendered it, by what is picked), Amud (Sources on this line, Shtender (daf, Mesivta), Dikdukei Soferim, Paragraph history, Graphics, Open Questions, AI Check comments, All comments, Who worked on it, Send feedback), Rules (Search the Guide, Grammar cards, House style check, English Workshop, Help & FAQ), Ask (Ask Claude, Chaim Levy’s edits, Ask Chaya, Ask Chaim Levy ↗), My work (Before you submit, My Desk, My shelf, My deadlines, My Pace, Notes on my editing, My private notes, Workshop page ↗, Help & shortcuts); ⌕ All tools (Ctrl+Alt+Shift+O) searches every tool; ★ pins a tool; a Suggested line above the tabs offers the best tools for what is picked, and Recent the last ones used.', 'Caller: ' + (A.name || A.user || 'unknown') + '.', 'Open document: ' + (D.name || 'none') + (D.amud ? ' (' + D.amud + ')' : '') + (D.path && inCopies(D.path) ? ', their own Workshop copy' : D.path ? ', the original file on the site' : '') + '.'];
+      var D = S.doc || {}, t = ['NOT MY DESK: the caller is in the Editing Workshop add-in inside Microsoft Word (the site’s workshop tools in a side pane).', 'This is NOT the site’s Editing Workshop page: there is no “Site tools” rail here. Point to the pane’s own tabs first, then the site. The pane: bar at the top (Desk, Submit, Next ›); tabs Selection (Find here, Find in all amudim, Fix grammar, Replace all, Add to my notes, and Look up / Check passage / How we rendered it, by what is picked), Amud (Sources on this line, Shtender (daf, Mesivta), Dikdukei Soferim, Paragraph history, Graphics, Open Questions, AI Check comments, All comments, Who worked on it, Send feedback), Rules (Search the Guide, Grammar cards, House style check, English Workshop, Help & FAQ), Ask (Ask Claude (English): help with the English only, with quick asks such as Check for style and Make it clearer; Chaim Levy’s edits, Ask Chaya, Ask Chaim Levy ↗), My work (Before you submit, My Desk, My shelf, My deadlines, My Pace, Notes on my editing, My private notes, Workshop page ↗, Help & shortcuts); ⌕ All tools (Ctrl+Alt+Shift+O) searches every tool; ★ pins a tool; a Suggested line above the tabs offers the best tools for what is picked, and Recent the last ones used.', 'Caller: ' + (A.name || A.user || 'unknown') + '.', 'Open document: ' + (D.name || 'none') + (D.amud ? ' (' + D.amud + ')' : '') + (D.path && inCopies(D.path) ? ', their own Workshop copy' : D.path ? ', the original file on the site' : '') + '.'];
       if (S.sheet && S.sheet.s) t.push('On their desk: ' + S.sheet.s.amud + ' at ' + S.sheet.s.stage + (S.sheet.s.due || S.sheet.f.due ? ', ' + (S.sheet.s.due || S.sheet.f.due) : '') + (S.sheet.f.title ? ' (' + S.sheet.f.title + ')' : '') + '.');
       try { if (deskInfoP) { var F = await withTimeout(deskInfoP, 1500); F.forEach(function (f) { if (f.also) return; t.push('Desk folder: ' + f.title + (f.due ? ', ' + f.due : '') + ': ' + f.sheets.map(function (s) { return s.amud + ' (' + s.stage + ')'; }).join(', ')); }); } } catch (e) { }
       return t.join('\n').slice(0, 15000);
@@ -2815,7 +2880,7 @@
       ['who', 'Who worked on it', 'amud', 'Everyone whose file of this amud is on the site, with their email'], ['fbk', 'Send feedback', 'amud', 'Feedback to R’ Bressler, with the amud and the picked words filled in'],
       ['guide', 'Search the Guide', 'rules', 'Every look-up of the Guide at once: renderings, spelling, definitions, rulings, style'], ['gram', 'Grammar cards', 'rules', 'The English Workshop’s grammar cards: short rules with examples'],
       ['house', 'House style check', 'rules', 'The whole document against the Transliteration list: spellings and italics, fixed as tracked changes'], ['ws', 'English Workshop', 'rules', 'Dictionaries, grammar cards, the passage check, headers'], ['faq', 'Help & FAQ', 'rules', 'The site’s Help & FAQ, searchable'],
-      ['ai', 'Ask Claude', 'ask', 'Ask Claude about the words you picked'], ['cl', 'Chaim Levy’s edits', 'ask', 'Chaim Levy suggests edits to this paragraph; you Apply the ones you want, as tracked changes'],
+      ['ai', 'Ask Claude (English)', 'ask', 'Help with the English of what you picked: style, clearer wording, punctuation, the right word; a rewrite goes in as a tracked change'], ['cl', 'Chaim Levy’s edits', 'ask', 'Chaim Levy suggests edits to this paragraph; you Apply the ones you want, as tracked changes'],
       ['chaya', 'Ask Chaya', 'ask', 'The team secretary: the site, your desk, deadlines, how things work'], ['acl', 'Ask Chaim Levy ↗', 'ask', 'The site’s Ask Chaim Levy page (opens in the browser), with what you picked'],
       ['ready', 'Before you submit', 'work', 'What is still open in this document: comments, AI changes, Hebrew, house spellings, typing slips'], ['desk', 'My Desk', 'work', 'Your desk, as on the site'], ['shelf', 'My shelf (copies)', 'work', 'Your own copies of amudim: open or delete them'], ['dl', 'My deadlines', 'work', 'What is on your desk and when it is due'],
       ['pace', 'My Pace', 'work', 'Your hours and pace (the site’s My Pace)'], ['enotes', 'Notes on my editing', 'work', 'What later rounds said about your editing (My Desk)'],
@@ -2874,7 +2939,7 @@
     if (k === 'desk') return open('desk', 'sheet');
     if (k === 'more') k = 'tools';
     if (k === 'eng') return open('ws', '#/workshop/look');
-    if (EXT[k]) return window.open(EXT[k](), '_blank', 'noopener');
+    if (EXT[k]) return openOut(EXT[k]());
     if (TOOLS[k]) return open(k);
   }
   function keyDown(e) {
@@ -2944,6 +3009,7 @@
     b.innerHTML = '<div class="set"><label><input type="checkbox" data-p="follow"><span><b>Follow my selection.</b> While Find, Everywhere, Look up or Rendered is open, picking new words runs it again.</span></label>' +
       '<label><input type="checkbox" data-p="copyOpen"><span><b>Open my own copy.</b> Opening an amud from the desk here, or Next ›, makes your copy (or reuses it), puts it on your shelf and opens it, as the site’s Editing Workshop does.</span></label>' +
       '<label><input type="checkbox" data-p="copyOffer"><span><b>Offer to make my copy</b> when the document open is an amud’s original file.</span></label>' +
+      '<label><input type="checkbox" data-p="outOnTop"><span><b>Open site pages over Word.</b> In Word on a computer, a page outside Word (the Guide, the Workshop page, Ask Chaim Levy…) opens in a window over Word instead of a browser behind it. The first time, that window may ask you to sign in once.</span></label>' +
       '<label><input type="checkbox" data-p="nikkudWarn"><span><b>Warn me about split nikkud.</b> A quiet line under the buttons when Word split the nikkud off a Hebrew letter in the paragraph you are in (Submit repairs it).</span></label>' +
       '<label><input type="checkbox" data-p="clComment"><span><b>Mark Chaim Levy’s edits with a comment</b> (“Chaim Levy: …”, his reason). Word writes tracked changes under your own name; the comment shows they were his.</span></label></div>' +
       '<p class="mut">Editing Workshop in Word ' + VERSION + (A.mode ? ' · sign-in: ' + (A.mode === 'naa' ? 'Office' : A.mode === 'dialog' ? 'window' : A.mode) : '') + (A.user ? ' · ' + esc(A.user) : '') + ' · ' + esc(platform()) + '</p>' +
@@ -2963,7 +3029,7 @@
       ['Sources', 'the Shtender’s sources on the line of the daf your words are on: pasuk, Rashi and Tosafos (the ones on your words first, opened), Rishonim, Acharonim, Ein Mishpat, Masores HaShas, and how the manuscripts read those words. English words work too: the pane takes the Hebrew of their paragraph.'],
       ['History', 'this paragraph in every file of the amud, from the writer’s draft through each editor, the mevaker and the final: what changed at each step, the text as each one wrote it, or the first draft against now.'],
       ['Look up · Check · Rendered', 'English: the English Workshop’s dictionaries and house lists (one to three words) or its passage check (more). Hebrew: how the delivered amudim rendered it.'],
-      ['Ask Claude', 'the team’s Claude, with the house lists. It sees only what you send and never changes the document.'],
+      ['Ask Claude (English)', 'help with the English only, the way you would ask a chat: Check for style, Make it clearer, Punctuation only, Simpler words, Right word?, Shorter, Other options. It works on the words you picked (or the paragraph). Use this wording puts its rewrite in as a tracked change. For what the Gemara means, use Sources, the Shtender or Ask Chaim Levy.'],
       ['Chaim Levy', 'suggested edits to the paragraph, aimed at your words. Apply writes one in as a tracked change; Hebrew is never changed.'],
       ['Check · Replace all', 'Check runs the English Workshop’s grammar and spelling check on the paragraph; Apply writes a fix in as a tracked change. Replace all changes one spelling everywhere in the document (the Transliteration list’s form is offered), as tracked changes you can untick first.'],
       ['Dikdukei Soferim · Graphics · Questions', 'the amud’s Dikdukei Soferim pages; its graphics and a new idea for one; the Open Questions that mention it, and a new question with your words filled in.'],
@@ -2988,6 +3054,7 @@
   function shell() {
     top = $('.wa-top'); picked = $('#waPicked'); acts = $('#waActs'); panel = $('#waPanel'); statusEl = $('#waStatus'); hold = $('#waHold');
     document.addEventListener('keydown', keyDown, true);
+    wireOut();
     $('#waSet').addEventListener('click', function () { open('set'); });
     S.doc = docInfo();
     $('#waAmud').textContent = S.doc.amud || S.doc.name || '';
