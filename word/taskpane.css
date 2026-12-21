@@ -142,3 +142,25 @@ kbd { font: 600 10.5px/1 "Segoe UI", system-ui, sans-serif; border: 1px solid #c
 .wa-copy.offer { background: #fff6dc; border: 1px solid var(--g); }
 .wa-copy.mine { background: #e3f1e9; border: 1px solid #b9dcc8; color: #17442c; }
 .wa-copy .cb { display: flex; gap: 8px; align-items: center; }
+
+/* 1.3.0: tools in tabs, tool search and pins, nikkud warning */
+.wa-acts { display: block; padding: 0 8px 8px; }
+.wa-tabs { display: flex; gap: 0; border-bottom: 1px solid #dde1e6; margin: 0 -8px 6px; padding: 0 6px; overflow-x: auto; scrollbar-width: none; }
+.wa-acts .wa-tabs button { flex: 0 0 auto; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--m); font-size: 12px; padding: 6px 7px 5px; }
+.wa-acts .wa-tabs button:hover, .wa-acts .wa-tabs button:focus { background: #f6f4ee; border-color: transparent; border-bottom-color: #e6d9b5; }
+.wa-acts .wa-tabs button.on { background: transparent; color: var(--n); border-bottom-color: var(--g); }
+.wa-acts .wa-tabs button.srch { margin-left: auto; font-size: 17px; line-height: 1; color: var(--n); }
+.wa-tools { display: flex; flex-wrap: wrap; gap: 4px; }
+.tl { display: flex; gap: 8px; align-items: flex-start; }
+.pin { border: 0; background: transparent; font-size: 16px; line-height: 1; color: #b9a36a; cursor: pointer; padding: 1px 2px; }
+.pin.on { color: var(--g); }
+.fixh { display: flex; gap: 6px; align-items: flex-start; cursor: pointer; }
+.fixh input { margin-top: 3px; }
+.dsimg img { width: 100%; height: auto; display: block; border: 1px solid #e3e5e8; border-radius: 4px; margin-top: 6px; }
+.wa-warn { display: none; margin: 0 8px 8px; padding: 6px 9px; border-radius: 8px; background: #fff6e0; border: 1px solid #f0d58a; color: #6b4e00; font-size: 12px; }
+.wa-warn.on { display: block; }
+.pk-b { display: inline-flex; gap: 8px; align-items: center; }
+.pk-x, .wa-card h3 .cx { border: 0; background: transparent; color: var(--m); font-size: 17px; line-height: 1; cursor: pointer; padding: 0 3px; border-radius: 4px; text-transform: none; }
+.pk-x:hover, .wa-card h3 .cx:hover { background: #ece6d6; color: var(--n); }
+.wa-card h3 .cx { margin-left: auto; }
+.wa-card h3 .x + .cx { margin-left: 2px; }

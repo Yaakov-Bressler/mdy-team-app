@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.2.0';
+  var VERSION = '1.3.0';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -36,7 +36,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function store() { try { return JSON.parse(localStorage.getItem(LS) || '{}'); } catch (e) { return {}; } }
   function save(k, v) { try { var s = store(); s[k] = v; localStorage.setItem(LS, JSON.stringify(s)); } catch (e) { } }
-  var PREF_DEF = { follow: true, clComment: false, copyOpen: true, copyOffer: true };
+  var PREF_DEF = { follow: true, clComment: false, copyOpen: true, copyOffer: true, nikkudWarn: true, pins: [], tab: 'sel' };
   function pref(k) { var p = store().prefs || {}; return k in p ? p[k] : PREF_DEF[k]; }
   function setPref(k, v) { var p = store().prefs || {}; p[k] = v; save('prefs', p); }
   function shortT(t, n) { t = String(t || ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
@@ -228,7 +228,24 @@
   function run(f) { return (TEST && TEST.Word || Word).run(f); }
   var canTrack = function () { try { return TEST ? true : Office.context.requirements.isSetSupported('WordApi', '1.4'); } catch (e) { return false; } };
   var canNotes = function () { try { return TEST ? !!TEST.notes : Office.context.requirements.isSetSupported('WordApi', '1.5'); } catch (e) { return false; } };
+  /* the text as it reads now: words a tracked change deleted are left out (YB 21 Dec: "when i select text with tracked
+     changes it includes deleted words in the selection"). getReviewedText('Current') is WordApi 1.4; a Word without it
+     gets the plain text, as before. */
+  var reviewedOk = null;
+  function canReviewed() {
+    if (reviewedOk === null) { try { reviewedOk = TEST ? true : Office.context.requirements.isSetSupported('WordApi', '1.4'); } catch (e) { reviewedOk = false; } }
+    return reviewedOk;
+  }
   async function readSelection() {
+    if (canReviewed()) {
+      try {
+        return await run(async function (ctx) {
+          var s = ctx.document.getSelection(), st = s.getReviewedText('Current'), p = s.paragraphs.getFirst(), pt = p.getReviewedText('Current');
+          await ctx.sync();
+          return { text: clean(st.value), para: clean(pt.value) };
+        });
+      } catch (e) { reviewedOk = false; }
+    }
     return run(async function (ctx) {
       var s = ctx.document.getSelection(); s.load('text');
       var p = null;
@@ -270,6 +287,7 @@
      still sets the paragraph, for History and Sources */
   async function pickUp(force) {
     var s; try { s = await readSelection(); } catch (e) { return; }
+    nikkudCheck();
     var t = s.text.replace(/\s+/g, ' ').trim();
     if (!t && s.para && s.para !== S.para) { S.para = s.para; if (pref('follow') && (S.tool === 'hist') && FOLLOW.hist) FOLLOW.hist(); return; }
     if (t.length < 1 || t.length > 2000 || (t === S.pick && force !== true)) return;
@@ -283,22 +301,15 @@
       return;
     }
     var he = isHeb(S.pick);
-    picked.innerHTML = '<div class="k"><span>Picked · ' + words(S.pick) + ' word' + (words(S.pick) === 1 ? '' : 's') + '</span><button class="lnk" type="button" data-k="copy">Copy</button></div><div class="t' + (he ? ' he' : '') + '" dir="auto"></div>';
+    picked.innerHTML = '<div class="k"><span>Picked · ' + words(S.pick) + ' word' + (words(S.pick) === 1 ? '' : 's') + '</span><span class="pk-b"><button class="lnk" type="button" data-k="copy">Copy</button><button class="pk-x" type="button" data-k="clr" title="Clear the picked words and close the tool" aria-label="Clear">×</button></span></div><div class="t' + (he ? ' he' : '') + '" dir="auto"></div>';
     $('.t', picked).textContent = S.pick;
     $('[data-k=copy]', picked).addEventListener('click', function () { copy(S.pick, this); });
+    $('[data-k=clr]', picked).addEventListener('click', clearPick);
   }
   function lookKind() { if (!S.pick) return ['look', 'Look up', 'Dictionaries and house lists (English Workshop)']; if (isHeb(S.pick)) return ['rend', 'Rendered', 'How the delivered amudim rendered it (Guide)']; return words(S.pick) <= 3 ? ['look', 'Look up', 'Dictionaries and house lists (English Workshop)'] : ['check', 'Check', 'Check this passage (English Workshop)']; }
-  function drawActs() {
-    var B = [['find', 'Find', 'Find it in this document'], ['all', 'Everywhere', 'Find it in every amud of the masechta'], ['guide', 'Guide', 'Search the Guide: renderings, spelling, definitions, rulings, style (Hebrew without nikkud)'],
-      ['src', 'Sources', 'The Shtender’s sources on this line of the daf: Rashi, Tosafos, mefarshim, girsa'], ['hist', 'History', 'This paragraph in every file of the amud, stage by stage'], lookKind(),
-      ['ai', 'Ask Claude', 'Ask Claude about it'], ['cl', 'Chaim Levy', 'Chaim Levy suggests edits to this paragraph; you choose what goes in, as tracked changes'], ['more', '⋯', 'More: the Shtender, comments, notes, feedback, help…']];
-    var KEY = {}; KEYS.forEach(function (k) { KEY[k[1]] = k[0]; }); KEY.rend = KEY.check = KEY.look;
-    acts.innerHTML = B.map(function (b) { return '<button type="button" data-x="' + b[0] + '" title="' + esc(b[2]) + (KEY[b[0]] ? ' (Ctrl+Alt+Shift+' + KEY[b[0]] + ')' : '') + '"' + (S.tool === b[0] ? ' class="on"' : '') + '>' + esc(b[1]) + '</button>'; }).join('');
-    $$('button', acts).forEach(function (b) { b.addEventListener('click', function () { open(b.dataset.x); }); });
-  }
   var TOOLS = {}, FOLLOW = {};
   function open(k, arg) {
-    S.tool = k; drawActs();
+    S.tool = k; var tb = tabOf(k); if (tb && !(S.tab === 'pin' && (pref('pins') || []).indexOf(k) > -1)) S.tab = tb; drawActs();
     parkAll(k === 'look' || k === 'check' || k === 'ws' ? 'ws' : k);
     panel.innerHTML = '';
     panel.scrollTop = 0; try { window.scrollTo(0, 0); } catch (e) { }
@@ -306,10 +317,14 @@
   }
   function card(title, extra) {
     var c = el('div', 'wa-card');
-    c.innerHTML = '<h3>' + esc(title) + (extra || '') + '</h3><div class="b"></div>';
+    c.innerHTML = '<h3>' + esc(title) + (extra || '') + '<button class="cx" type="button" title="Close" aria-label="Close">×</button></h3><div class="b"></div>';
     panel.innerHTML = ''; panel.appendChild(c);
+    $('.cx', c).addEventListener('click', closeTool);
     return $('.b', c);
   }
+  /* back to the plain pane: no tool open (the × on a card), and with clearPick no picked words either (the × under Picked) */
+  function closeTool() { S.tool = null; parkAll(null); panel.innerHTML = ''; drawActs(); }
+  function clearPick() { S.pick = ''; closeTool(); drawPicked(); }
 
   /* ---------- FIND (this document) ---------- */
   TOOLS.find = function () {
@@ -1266,12 +1281,12 @@
   }
   /* the desk's folders (deadlines) and sheets (amudim), once it has drawn */
   function deskRead(root) {
-    var out = [], who = '';
+    var out = [], who = '', also = false;
     $$('.dkdesk h3.dkwhoh, .dkdesk section.dkfolder', root).forEach(function (n) {
-      if (n.tagName === 'H3') { who = n.textContent.replace(/^Also on your desk:\s*/, '').trim(); return; }
+      if (n.tagName === 'H3') { also = /^\s*Also on your desk/i.test(n.textContent); who = n.textContent.replace(/^\s*Also on your desk:\s*/i, '').trim(); return; }
       if (n.classList.contains('dkgfx') || n.classList.contains('dkgp')) return;
       var t = n.querySelector('.dktabt'), due = n.querySelector('.dkdue');
-      var F = { who: who, title: t ? t.textContent.trim() : '', due: due ? due.textContent.trim() : '', sheets: [] };
+      var F = { who: who, also: also, title: t ? t.textContent.trim() : '', due: due ? due.textContent.trim() : '', sheets: [] };
       $$('article.dksheet', n).forEach(function (s) {
         var am = s.querySelector('.dkam'), sg = s.querySelector('.dkstage'), dl = s.querySelector('.dkdl');
         F.sheets.push({ el: s, id: s.getAttribute('data-id') || '', amud: am ? am.textContent.trim() : '', stage: sg ? sg.textContent.replace(/\s*▾\s*$/, '').trim() : '', later: s.classList.contains('later'), due: dl ? dl.textContent.trim() : '' });
@@ -1305,7 +1320,7 @@
   function nextSheet(F, a) {
     var h = a ? findSheet(F, a) : null, pick = null;
     if (h) { var L = h.f.sheets; for (var k = h.i + 1; k < L.length && !pick; k++) if (!L[k].later) pick = { f: h.f, s: L[k] }; }
-    if (!pick) F.forEach(function (f) { if (/also on your desk/i.test(f.who)) return; f.sheets.forEach(function (s) { if (!pick && !s.later && !(a && sameAmud(s.amud, a))) pick = { f: f, s: s }; }); });
+    if (!pick) F.forEach(function (f) { if (f.also) return; f.sheets.forEach(function (s) { if (!pick && !s.later && !(a && sameAmud(s.amud, a))) pick = { f: f, s: s }; }); });
     return pick;
   }
   TOOLS.desk = async function (arg) {
@@ -1807,18 +1822,629 @@
     });
   };
 
+  /* ======================================================================================================================
+     1.3.0 (YB 21 Dec 2026: "think of more features to add to the word add on, such as allowing more features of the site to be
+     available and organized in there"): the tools in five tabs (Selection, Amud, Rules, Ask, My work), a tool search with
+     pinned favourites, and more of the site in the pane:
+       Check        LanguageTool on the paragraph (as the English Workshop's Check), each fix applied as a tracked change
+       Replace all  one spelling everywhere in the document, as tracked changes; the Transliteration list's forms offered
+       Grammar      the English Workshop's grammar cards
+       Dikdukei Soferim  the amud's scanned pages, as on the Shtender
+       Graphics     the amud's graphics (Graphics Requests) and a new idea from the words picked
+       Questions    the Open Questions about this amud, and a new question with the phrase filled in
+       AI notes     the AI Check's (and other AI) comments in this document, one at a time
+       Ask Chaya    the team secretary's help chat (site, desk, workflow); content questions go to Chaim Levy
+       Help & FAQ   the site's own Help & FAQ file, searchable
+       Deadlines, My Pace, People on this amud, Notes on my editing
+       a quiet warning when the paragraph you are in has nikkud Word split off (Submit repairs it)
+     ====================================================================================================================== */
+  var RELAY_BASE = RELAY.replace(/\/workshop$/, '');
+  /* the team member who is signed in, by both addresses (config.team) */
+  async function meTeam() {
+    var u = await me(), m = String(u.email || '').toLowerCase(), A0 = String(A.user || '').toLowerCase();
+    var t = (C.team || []).filter(function (p) { return (p.mail || []).some(function (x) { x = x.toLowerCase(); return x === m || x === A0; }); })[0];
+    return { name: t ? t.name : (u.title || A.name || 'A team member'), key: t ? t.key : '', title: u.title };
+  }
+  /* apply one replacement in the document as a tracked change: find must be unique in the body, or in the paragraph that
+     starts as hint does; Hebrew is never touched */
+  async function applyIn(find, rep, hint) {
+    if (!canTrack()) throw new Error('This Word cannot track an add-in’s change.');
+    if (HEB.test(find + rep)) throw new Error('That would touch Hebrew: not applied.');
+    return run(async function (ctx) {
+      var doc = ctx.document; doc.load('changeTrackingMode');
+      var rs = doc.body.search(wq(find), { matchCase: true }); rs.load('items/text');
+      await ctx.sync();
+      var L = rs.items;
+      if (L.length > 1 && hint) {
+        var ps = L.map(function (r) { var p = r.paragraphs.getFirst(); p.load('text'); return p; });
+        await ctx.sync();
+        var key = clean(hint).replace(/\s+/g, ' ').slice(0, 30);
+        L = L.filter(function (r, i) { return clean(ps[i].text).replace(/\s+/g, ' ').indexOf(key) === 0; });
+      }
+      if (!L.length) throw new Error('Not found any more: the document changed. Check again.');
+      if (L.length > 1) throw new Error('That text is there more than once: apply it by hand.');
+      var prev = doc.changeTrackingMode, off = !prev || /^off$/i.test(prev);
+      if (off) doc.changeTrackingMode = 'TrackAll';
+      L[0].insertText(rep, 'Replace');
+      await ctx.sync();
+      if (off) { doc.changeTrackingMode = prev || 'Off'; await ctx.sync(); }
+      return true;
+    });
+  }
+  /* the smallest stretch around [s, e) that is found once in the text, as a find/replace pair */
+  function uniqueSpan(t, s, e, to) {
+    var a = s, z = e;
+    for (var k = 0; k < 14; k++) {
+      var f = t.slice(a, z);
+      if (t.indexOf(f) === t.lastIndexOf(f) && f.length > 2) break;
+      var na = a, nz = z;
+      if (k % 2 === 0) { nz = t.indexOf(' ', z + 1); nz = nz < 0 ? t.length : nz; } else { na = t.lastIndexOf(' ', a - 2) + 1; }
+      if (na === a && nz === z) break; a = na; z = nz;
+    }
+    return { find: t.slice(a, z), rep: t.slice(a, s) + to + t.slice(e, z) };
+  }
+
+  /* ---------- CHECK this paragraph (LanguageTool, as the English Workshop's Check), fixes as tracked changes ---------- */
+  var LT_OFF = 'WHITESPACE_RULE,EN_QUOTES,DASH_RULE,UPPERCASE_SENTENCE_START,PUNCTUATION_PARAGRAPH_END,COMMA_PARENTHESIS_WHITESPACE,CONSECUTIVE_SPACES,ENGLISH_WORD_REPEAT_BEGINNING_RULE,EN_UNPAIRED_BRACKETS,EN_UNPAIRED_QUOTES,ELLIPSIS,MULTIPLICATION_SIGN,ARROWS,TO_NON_BASE,SENTENCE_FRAGMENT';
+  var ltC = {}, houseP = null;
+  /* every word of the Transliteration list and Definitions: not misspellings */
+  function houseWords() {
+    if (!houseP) houseP = Promise.all([guideDoc(GDOCS[0]), guideDoc(GDOCS[1])]).then(function (r) {
+      var H = {}; r.forEach(function (d) { (d && d.entries || []).forEach(function (e) { (fold(e.text).match(/[a-z\u00e0-\u024f']+/g) || []).forEach(function (w) { H[w] = 1; }); }); }); return H;
+    }, function () { return {}; });
+    return houseP;
+  }
+  TOOLS.chk = function () {
+    var b = card('Check this paragraph', '<button class="x lnk" type="button" data-k="ws">English Workshop ›</button>');
+    $('[data-k=ws]', b.parentNode).addEventListener('click', function () { open('check'); });
+    FOLLOW.chk = function () { if (S.para) chkRun(b, S.para); };
+    if (!S.para) { b.innerHTML = '<p>Click into a paragraph (or pick words in it), then press <b>Check</b>: the English Workshop’s grammar and spelling check runs on the whole paragraph.</p><p class="mut"><b>Apply</b> writes a fix in as a tracked change. The Hebrew is skipped and never changed.</p>'; return; }
+    chkRun(b, S.para);
+  };
+  async function chkRun(b, para) {
+    b.innerHTML = '<p class="mut"><span class="spin"></span> Checking the paragraph…</p>';
+    var x = para.replace(/[\u0590-\u05FF\uFB1D-\uFB4F]/g, ' '), M;
+    try {
+      if (!ltC[x]) ltC[x] = (window.__mdyOrigFetch || fetch)('https://api.languagetool.org/v2/check', { method: 'POST', body: new URLSearchParams({ text: x, language: 'en-US', disabledRules: LT_OFF }) })
+        .then(function (r) { if (!r.ok) throw new Error('the grammar check answered ' + r.status); return r.json(); });
+      ltC[x]['catch'](function () { delete ltC[x]; });
+      M = (await ltC[x]).matches || [];
+    } catch (e) { b.innerHTML = '<p class="mut">The grammar check did not answer (' + esc(e.message || e) + '). Try again in a minute: it takes about 20 checks a minute.</p>'; return; }
+    var H = {}; try { H = await houseWords(); } catch (e) { }
+    var L = [];
+    M.forEach(function (m) {
+      var s = m.offset, e = m.offset + m.length, q = para.slice(s, e), cat = (m.rule && m.rule.category && m.rule.category.id) || '';
+      if (!q.trim() || HEB.test(q)) return;
+      if (cat === 'TYPOS' && /^MORFOLOGIK/.test(m.rule.id) && (/^[A-Z]/.test(q) || /[A-Z].*[A-Z]/.test(q) || H[fold(q)] || H[fold(q).replace(/(ing|ed|es|s)$/, '')])) return;
+      var to = m.replacements && m.replacements.length && m.replacements[0].value.length < 60 ? m.replacements[0].value : null;
+      var card = cat === 'TYPOS' ? 'hard-spellings' : /AGREEMENT|_VBZ|BASEFORM|HE_VERB|PLURAL_VERB|NON3PRS/.test(m.rule.id) ? 'agree-sv' : /IT_IS|ITS/.test(m.rule.id) ? 'its-its' : /COMMA/.test(m.rule.id) ? 'comma-two-clauses' : null;
+      var u = to != null ? uniqueSpan(para, s, e, to) : null;
+      if (u && HEB.test(u.find)) u = null;
+      L.push({ q: q, to: to, msg: m.message, card: card, u: u, lvl: cat === 'GRAMMAR' || cat === 'TYPOS' || cat === 'CONFUSED_WORDS' ? 'fix' : 'look' });
+    });
+    if (!L.length) { b.innerHTML = '<p><b>Nothing to fix.</b> The grammar check found nothing in this paragraph.</p><p class="mut">It checks grammar and spelling, not the house rules: for those, ask Chaim Levy, or use the English Workshop’s Check.</p>'; return; }
+    var ok = canTrack();
+    b.innerHTML = '<p class="mut" style="margin-top:0">' + L.length + ' to look at. ' + (ok ? '<b>Apply</b> writes the fix in as a tracked change.' : 'This Word cannot write tracked changes from an add-in.') + ' Names and List terms are not called misspellings.</p>' +
+      L.map(function (h, i) {
+        return '<div class="hit" data-i="' + i + '"><div class="meta"><span class="tag ' + (h.lvl === 'fix' ? 'fix' : '') + '">' + (h.lvl === 'fix' ? 'fix' : 'look') + '</span><span>' + esc(h.msg) + '</span></div>' +
+          '<div dir="auto">' + (h.to != null ? '<del>' + esc(h.q) + '</del> → <ins>' + esc(h.to) + '</ins>' : '<mark>' + esc(h.q) + '</mark>') + '</div>' +
+          '<div class="acts">' + (h.u ? '<button class="btn pri" type="button" data-k="ap"' + (ok ? '' : ' disabled') + '>Apply</button>' : '') + '<button class="btn" type="button" data-k="go">Show</button>' + (h.card ? '<button class="btn" type="button" data-k="card">Grammar card</button>' : '') + '</div></div>';
+      }).join('');
+    var cur = para;
+    $$('.hit', b).forEach(function (n) {
+      var h = L[+n.dataset.i];
+      $('[data-k=go]', n).addEventListener('click', function () { findIn(cur, h.u ? h.u.find : h.q, true).then(null, function (er) { status(er.message || String(er), true); }); });
+      var c = $('[data-k=card]', n); if (c) c.addEventListener('click', function () { open('ws', '#/workshop/g-' + h.card); });
+      var ap = $('[data-k=ap]', n);
+      if (ap) ap.addEventListener('click', function () {
+        ap.disabled = true; ap.textContent = 'Applying…';
+        applyIn(h.u.find, h.u.rep, cur).then(function () { ap.textContent = 'Applied'; n.style.opacity = .6; var i = cur.indexOf(h.u.find); if (i > -1) cur = cur.slice(0, i) + h.u.rep + cur.slice(i + h.u.find.length); },
+          function (er) { ap.disabled = false; ap.textContent = 'Apply'; status(er.message || String(er), true, 8000); });
+      });
+    });
+  }
+
+  /* ---------- REPLACE ALL: one spelling everywhere in the document, as tracked changes ---------- */
+  TOOLS.fix = function () {
+    var b = card('Replace everywhere');
+    b.innerHTML = '<div class="fbf"><label>Find<input type="text" data-k="f" dir="auto"></label><label>Replace with<input type="text" data-k="r" dir="auto"></label></div>' +
+      '<div class="srck" data-k="sug"></div>' +
+      '<label class="mut"><input type="checkbox" data-k="ww" checked> Whole words only</label> <label class="mut"><input type="checkbox" data-k="mc" checked> Capitals must match</label>' +
+      '<div class="row"><button class="btn pri" type="button" data-k="show">Show the places</button></div><div class="res"></div>';
+    var f = $('[data-k=f]', b), r = $('[data-k=r]', b), res = $('.res', b);
+    f.value = S.pick && !isHeb(S.pick) && words(S.pick) <= 6 ? S.pick : '';
+    function sug() {
+      var box = $('[data-k=sug]', b), q = f.value.trim(); box.innerHTML = '';
+      if (!q || isHeb(q)) return;
+      guideDoc(GDOCS[0]).then(function (d) {
+        if (!d) return;
+        var hits = searchDoc(d, q.split(/\s+/)[0], GDOCS[0]).slice(0, 4), seen = {};
+        var forms = [];
+        hits.forEach(function (e) { (e.cells || [e.text]).forEach(function (c) { if (c && !HEB.test(c) && c.length < 40 && !seen[c] && fold(c) !== fold(q)) { seen[c] = 1; forms.push(c); } }); });
+        if (!forms.length) return;
+        box.innerHTML = '<span class="mut">The Transliteration list has:</span> ' + forms.slice(0, 8).map(function (c) { return '<button type="button" class="chip">' + esc(c) + '</button>'; }).join('');
+        $$('.chip', box).forEach(function (x) { x.addEventListener('click', function () { r.value = x.textContent; r.focus(); }); });
+      }, function () { });
+    }
+    f.addEventListener('change', sug); sug();
+    FOLLOW.fix = function () { if (S.pick && !isHeb(S.pick) && words(S.pick) <= 6) { f.value = S.pick; sug(); res.innerHTML = ''; } };
+    $('[data-k=show]', b).addEventListener('click', function () { fixPlaces(b, f.value, r.value); });
+  };
+  async function fixPlaces(b, find, rep) {
+    var res = $('.res', b);
+    if (!find.trim()) { res.innerHTML = '<p class="mut">Write what to find first.</p>'; return; }
+    if (HEB.test(find + rep)) { res.innerHTML = '<p class="mut">Replace everywhere works on English only. The Hebrew is never changed.</p>'; return; }
+    var ww = $('[data-k=ww]', b).checked, mc = $('[data-k=mc]', b).checked;
+    res.innerHTML = '<p class="mut"><span class="spin"></span> Looking…</p>';
+    var L;
+    try {
+      L = await run(async function (ctx) {
+        var rs = ctx.document.body.search(wq(find), { matchCase: mc, matchWholeWord: ww }); rs.load('items/text'); await ctx.sync();
+        var ps = rs.items.map(function (x) { var p = x.paragraphs.getFirst(); p.load('text'); return p; }); await ctx.sync();
+        return rs.items.map(function (x, i) { return { text: x.text, para: clean(ps[i].text) }; });
+      });
+    } catch (e) { res.innerHTML = '<p class="mut">Word did not search (' + esc(e.message || e) + ').</p>'; return; }
+    if (!L.length) { res.innerHTML = '<p class="mut">Not in the body of this document' + (ww ? ' as a whole word' : '') + '.</p>'; return; }
+    var ok = canTrack() && rep !== find;
+    res.innerHTML = '<p class="mut">' + L.length + ' in the body (side notes are not searched here: use Find for them). Untick any you want to leave.</p>' +
+      L.slice(0, 200).map(function (h, i) { var t = h.para, k = t.indexOf(h.text), a = Math.max(0, k - 50), z = Math.min(t.length, k + h.text.length + 50);
+        return '<label class="hit fixh"><input type="checkbox" checked data-i="' + i + '"> <span dir="auto">' + (a ? '…' : '') + hebSpan(t.slice(a, k)) + '<mark>' + hebSpan(h.text) + '</mark>' + hebSpan(t.slice(k + h.text.length, z)) + (z < t.length ? '…' : '') + '</span></label>'; }).join('') +
+      '<div class="row"><button class="btn pri" type="button" data-k="go"' + (ok ? '' : ' disabled') + '>Replace the ticked ones (tracked)</button></div>';
+    $('[data-k=go]', res).addEventListener('click', async function () {
+      var btn = this, keep = {}; $$('input[data-i]', res).forEach(function (c) { if (c.checked) keep[c.dataset.i] = 1; });
+      btn.disabled = true; btn.textContent = 'Replacing…';
+      try {
+        var n = await run(async function (ctx) {
+          var doc = ctx.document; doc.load('changeTrackingMode');
+          var rs = doc.body.search(wq(find), { matchCase: mc, matchWholeWord: ww }); rs.load('items/text'); await ctx.sync();
+          if (rs.items.length !== L.length) throw new Error('The document changed since: press Show the places again.');
+          var prev = doc.changeTrackingMode, off = !prev || /^off$/i.test(prev), c = 0;
+          if (off) doc.changeTrackingMode = 'TrackAll';
+          rs.items.forEach(function (x, i) { if (keep[i] && !HEB.test(x.text)) { x.insertText(rep, 'Replace'); c++; } });
+          await ctx.sync();
+          if (off) { doc.changeTrackingMode = prev || 'Off'; await ctx.sync(); }
+          return c;
+        });
+        res.innerHTML = '<p><b>Replaced ' + n + '</b> as tracked changes. Accept or reject them in Word as usual.</p>';
+      } catch (e) { btn.disabled = false; btn.textContent = 'Replace the ticked ones (tracked)'; status(e.message || String(e), true, 10000); }
+    });
+  }
+
+  /* ---------- GRAMMAR cards (the English Workshop) ---------- */
+  TOOLS.gram = function () {
+    var q = S.pick && !isHeb(S.pick) && words(S.pick) <= 3 ? S.pick.replace(/^[^\w’']+|[^\w’']+$/g, '') : '';
+    wsShow('#/workshop/grammar', function () {
+      if (!q) return;
+      var n = 0;
+      (function fill() { var f = document.getElementById('mwGF'); if (!f || !f.offsetParent) { if (n++ < 40) setTimeout(fill, 250); return; } f.value = q; f.dispatchEvent(new Event('input', { bubbles: true })); })();
+    });
+  };
+
+  /* ---------- DIKDUKEI SOFERIM: the amud's scanned pages (the Shtender's, Claude/Mesivta/<masechta>/ds) ---------- */
+  var dsJ = {};
+  TOOLS.ds = async function () {
+    var D = S.doc || {}, b = card('Dikdukei Soferim' + (D.amud ? ' · ' + D.amud.replace(/ \(\d\)$/, '') : ''));
+    if (!D.p) { b.innerHTML = '<p class="mut">Open an amud’s file first: its name tells the pane which amud.</p>'; return; }
+    if (!(await need(['sp'], b, function () { open('ds'); }))) return;
+    var key = D.mas.toLowerCase(), am = amudBase(D.p);
+    b.innerHTML = '<p class="mut"><span class="spin"></span> Reading the scans…</p>';
+    var j;
+    try { j = await (dsJ[key] || (dsJ[key] = spJsonFile(MZ + key + '/ds/ds.json'))); }
+    catch (e) { delete dsJ[key]; b.innerHTML = '<p class="mut">There are no Dikdukei Soferim scans for ' + esc(D.mas) + ' yet.</p>'; return; }
+    var pages = (j.pages || {})[am] || [], add = (j.add || {})[am] || [];
+    if (!pages.length) { b.innerHTML = '<p class="mut">Dikdukei Soferim has no page matched to ' + esc(am) + '.</p>'; return; }
+    var list = pages.concat(add), at = 0;
+    b.innerHTML = '<div class="row"><button class="btn" type="button" data-k="p">‹</button><span class="mut" data-k="lab"></span><button class="btn" type="button" data-k="n">›</button><a class="lnk" style="margin-left:auto" target="_blank" rel="noopener" data-k="hb">HebrewBooks ↗</a></div><div class="dsimg"></div>' +
+      '<p class="mut">' + esc(j.title || 'Dikdukei Soferim') + '. The same scans as under Girsa on the Shtender.</p>';
+    async function show() {
+      var pg = list[at];
+      $('[data-k=lab]', b).textContent = 'Page ' + pg + (at >= pages.length ? ' (addenda)' : '') + ' · ' + (at + 1) + ' of ' + list.length;
+      $('[data-k=hb]', b).href = 'https://hebrewbooks.org/pdfpager.aspx?req=' + j.hb + '&pgnum=' + pg;
+      $('[data-k=p]', b).disabled = at === 0; $('[data-k=n]', b).disabled = at === list.length - 1;
+      var box = $('.dsimg', b); box.innerHTML = '<p class="mut"><span class="spin"></span></p>';
+      try { var buf = await spBuf(MZ + key + '/ds/' + ('00' + pg).slice(-3) + '.webp'); if (list[at] !== pg) return; var u = URL.createObjectURL(new Blob([buf], { type: 'image/webp' })); box.innerHTML = '<img alt="Dikdukei Soferim, page ' + pg + '" src="' + u + '">'; }
+      catch (e) { box.innerHTML = '<p class="mut">That page did not load (' + esc(e.message || e) + ').</p>'; }
+    }
+    $('[data-k=p]', b).addEventListener('click', function () { if (at > 0) { at--; show(); } });
+    $('[data-k=n]', b).addEventListener('click', function () { if (at < list.length - 1) { at++; show(); } });
+    show();
+  };
+
+  /* ---------- GRAPHICS for this amud (Graphics Requests), and a new idea ---------- */
+  var GP_REQ = 'Graphics Requests', GP_THR = 'Graphics Thread';
+  var GP_SHORT = { 'Ideas': 'Idea', 'Making': 'With Claude', 'First-round approval': 'First-round editor', 'Content approval': 'Mevaker', 'Final approval': 'R’ Shonek', 'Designing': 'Designing', 'Ready to Go': 'Ready to Go', 'No graphic': 'No graphic', 'Dropped': 'Dropped' };
+  function gpApi(list) { return "/_api/web/lists/getbytitle('" + list + "')/items"; }
+  TOOLS.gfx = async function () {
+    var D = S.doc || {}, b = card('Graphics' + (D.amud ? ' · ' + D.amud.replace(/ \(\d\)$/, '') : ''), '<a class="x lnk" target="_blank" rel="noopener" href="' + esc(SITE + '/SitePages/Graphics.aspx?gtab=amud') + '">Graphics page ↗</a>');
+    if (!D.p) { b.innerHTML = '<p class="mut">Open an amud’s file first: its name tells the pane which amud.</p>'; return; }
+    if (!(await need(['sp'], b, function () { open('gfx'); }))) return;
+    b.innerHTML = '<p class="mut"><span class="spin"></span> Reading the graphics…</p>';
+    var L;
+    try { L = ((await sp(gpApi(GP_REQ) + "?$select=Id,Title,Masechta,Daf,Amud,Slot,Kind,Stage,Request,Caption,CurrentFile,Part,Modified&$filter=Masechta eq '" + D.mas + "' and Daf eq " + D.p.daf + " and Amud eq '" + D.p.side + "'&$top=50")).value || []); }
+    catch (e) { b.innerHTML = '<p class="mut">The graphics list did not answer (' + esc(e.message || e) + ').</p>'; return; }
+    L.sort(function (x, y) { return (+x.Slot || 0) - (+y.Slot || 0); });
+    var live = L.filter(function (s) { return s.Stage !== 'No graphic' && s.Stage !== 'Dropped'; });
+    b.innerHTML = (live.length ? live.map(function (s) {
+      var f = String(s.CurrentFile || ''), href = /^https?:/i.test(f) ? f : f.charAt(0) === '/' ? SITE + encodeURI(f) : '';
+      return '<div class="hit"><div class="meta"><b>' + esc(s.Kind || 'Graphic') + ' ' + esc(s.Slot || '') + '</b><span class="tag' + (s.Stage === 'Ready to Go' ? ' ok' : '') + '">' + esc(GP_SHORT[s.Stage] || s.Stage || '') + '</span>' + (s.Part ? '<span>part ' + esc(s.Part) + '</span>' : '') + '</div>' +
+        (s.Caption ? '<div><i>' + esc(s.Caption) + '</i></div>' : '') + (s.Request ? '<div class="mut">' + esc(shortT(s.Request, 260)) + '</div>' : '') +
+        (href ? '<div class="acts"><a class="btn" target="_blank" rel="noopener" href="' + esc(href) + '">See it ↗</a></div>' : '') + '</div>';
+    }).join('') : '<p class="mut">No graphics for this amud yet' + (L.length ? ' (' + L.length + ' marked No graphic)' : '') + '.</p>') +
+      '<details class="hs"' + (S.pick ? ' open' : '') + '><summary>Suggest a graphic</summary>' +
+      '<p class="mut">Saved as an idea on the Graphics page, for the amud’s first-round editor to take up, as “+ New request” does there.</p>' +
+      '<div class="fbf"><label>Kind<select data-k="kind"><option>Chart</option><option>Picture</option></select></label>' +
+      '<label>What it should show<textarea data-k="req" rows="4" dir="auto"></textarea></label><label>Caption (optional)<input type="text" data-k="cap"></label>' +
+      '<div class="row"><button class="btn pri" type="button" data-k="save">Save the idea</button><span class="mut" data-k="msg"></span></div></div></details>';
+    if (S.pick) $('[data-k=req]', b).value = 'For “' + S.pick + '”: ';
+    $('[data-k=save]', b).addEventListener('click', async function () {
+      var btn = this, msg = $('[data-k=msg]', b), req = $('[data-k=req]', b).value.trim();
+      if (req.length < 8) { msg.textContent = 'Write what it should show first.'; return; }
+      btn.disabled = true; msg.textContent = 'Saving…';
+      try {
+        var who = (await meTeam()).name, mas = D.mas, a = D.p;
+        var all = ((await sp(gpApi(GP_REQ) + "?$select=Id,Slot,Stage,CurrentFile,WorkNotes&$filter=Masechta eq '" + mas + "' and Daf eq " + a.daf + " and Amud eq '" + a.side + "'&$top=50")).value || []);
+        var f = { Kind: $('[data-k=kind]', b).value, Request: req, Caption: $('[data-k=cap]', b).value.trim(), Labels: '', Origin: who, Stage: 'Ideas', IdeaReview: 'Pending', Speed: 'Next run', Job: 'Idle', JobAsk: '', ReturnTo: '', Legacy: false, Part: a.part || null };
+        var free = all.filter(function (x) { return (x.Stage === 'No graphic' || x.Stage === 'Dropped') && !x.CurrentFile; })[0], s;
+        var hdr = { 'Content-Type': 'application/json;odata=nometadata' };
+        var day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
+        if (free) {
+          await sp(gpApi(GP_REQ) + '(' + free.Id + ')', { method: 'POST', headers: Object.assign({ 'X-HTTP-Method': 'MERGE', 'IF-MATCH': '*' }, hdr), body: JSON.stringify(Object.assign({ WorkNotes: (free.WorkNotes ? free.WorkNotes + '\n\n' : '') + '[' + day + '] Slot reused for a request from ' + who + '.' }, f)) });
+          s = { Id: free.Id, Slot: free.Slot };
+        } else {
+          var n = all.reduce(function (mx, x) { return Math.max(mx, +x.Slot || 0); }, 0) + 1;
+          s = await sp(gpApi(GP_REQ), { method: 'POST', headers: hdr, body: JSON.stringify(Object.assign({ Title: mas + ' ' + ('0' + a.daf).slice(-2) + a.side + '-' + n, Masechta: mas, Daf: a.daf, Amud: a.side, Slot: n, WorkNotes: '' }, f)) });
+        }
+        await sp(gpApi(GP_THR), { method: 'POST', headers: hdr, body: JSON.stringify({ Title: mas + ' ' + ('0' + a.daf).slice(-2) + a.side + '-' + s.Slot, Masechta: mas, EntryKind: 'Comment', Author0: who, Body: 'New request, saved as an idea (from the Editing Workshop in Word).', AtStage: 'Ideas', Resolved: true, When: new Date().toISOString() }) })['catch'](function () { });
+        TOOLS.gfx(); status('Your idea is saved as ' + f.Kind.toLowerCase() + ' ' + s.Slot + ' on the Graphics page.', false, 10000);
+      } catch (e) { btn.disabled = false; msg.textContent = (e.status === 403 ? 'Your account cannot add to the graphics list: use the Graphics page' : 'Not saved (' + (e.message || e) + ')') + '.'; }
+    });
+  };
+
+  /* ---------- OPEN QUESTIONS about this amud, and a new one ---------- */
+  var QL = "/_api/web/lists(guid'fefbd87a-172f-4960-8e31-c7c54489ba31')";
+  TOOLS.oq = async function () {
+    var D = S.doc || {}, b = card('Open Questions', '<a class="x lnk" target="_blank" rel="noopener" href="' + esc(SITE + '/SitePages/Open-Questions.aspx') + '">Vote on the site ↗</a>');
+    if (!(await need(['sp'], b, function () { open('oq'); }))) return;
+    b.innerHTML = '<p class="mut"><span class="spin"></span> Reading the questions…</p>';
+    var Q;
+    try { Q = (await sp(QL + '/items?$select=Id,QID,Title,OQStatus,OQCategory,OQScope,OQDetails,OptionA,OptionB,OptionC,OptionD,OQWhere,OQRuling,Created&$top=5000')).value || []; }
+    catch (e) { b.innerHTML = '<p class="mut">The questions did not open (' + esc(e.message || e) + ').</p>'; return; }
+    var am = D.p ? amudBase(D.p) : '', reA = am ? new RegExp('(^|[^0-9])' + D.p.daf + '\\s*' + D.p.side + '(?![a-z])', 'i') : null;
+    function here(q) { return reA && reA.test([q.OQWhere, q.Title, q.OQDetails].join(' ')); }
+    var tab = reA && Q.some(here) ? 'here' : 'open';
+    b.innerHTML = '<div class="row"><input type="search" placeholder="Search the questions…"></div><div class="tabs">' + (reA ? '<button type="button" data-s="here">About ' + esc(am) + '</button>' : '') + '<button type="button" data-s="open">Open</button><button type="button" data-s="settled">Settled</button></div><div class="res"></div>' +
+      '<details class="hs" data-k="askd"><summary>Ask a new question</summary><div class="fbf"><label>Question<input type="text" data-k="t" maxlength="250"></label>' +
+      '<label>Details (optional)<textarea data-k="d" rows="3" dir="auto"></textarea></label>' +
+      ['A', 'B', 'C', 'D'].map(function (l, i) { return '<label>Option ' + l + (i < 2 ? '' : ' (optional)') + '<input type="text" data-k="o' + l + '" dir="auto"></label>'; }).join('') +
+      '<label>Where it came up<input type="text" data-k="w" dir="auto"></label><label>Applies to<select data-k="sc"><option>All masechtos</option><option>' + esc(D.mas || 'Berachos') + '</option></select></label>' +
+      '<div class="row"><button class="btn pri" type="button" data-k="post">Post the question</button><span class="mut" data-k="msg"></span></div>' +
+      '<p class="mut">It goes up at once, open for votes, with your name. Only R’ Bressler or R’ Waldman settle questions.</p></div></details>';
+    $('[data-k=w]', b).value = (D.amud || '') + (S.pick ? (D.amud ? ': ' : '') + '“' + S.pick + '”' : '');
+    var inp = $('input[type=search]', b);
+    function draw() {
+      $$('.tabs button', b).forEach(function (x) { x.classList.toggle('on', x.dataset.s === tab); });
+      var q = fold(inp.value.trim()), L = Q.filter(function (x) {
+        var st = String(x.OQStatus || ''), settled = /settled|closed|ruled/i.test(st);
+        if (tab === 'here' && !here(x)) return false;
+        if (tab === 'open' && settled) return false;
+        if (tab === 'settled' && !settled) return false;
+        return !q || fold([x.QID, x.Title, x.OQDetails, x.OQRuling].join(' ')).indexOf(q) > -1;
+      });
+      L.sort(function (x, y) { return String(y.Created).localeCompare(String(x.Created)); });
+      $('.res', b).innerHTML = L.length ? L.slice(0, 80).map(function (x) {
+        var opts = ['A', 'B', 'C', 'D'].map(function (l) { return x['Option' + l] ? '<div class="mut">' + l + '. ' + hebSpan(x['Option' + l]) + '</div>' : ''; }).join('');
+        return '<div class="hit"><div class="meta"><b>' + esc(x.QID || '') + '</b><span class="tag' + (/settled/i.test(x.OQStatus) ? ' ok' : '') + '">' + esc(x.OQStatus || '') + '</span>' + (x.OQCategory ? '<span>' + esc(x.OQCategory) + '</span>' : '') + '</div><div dir="auto"><b>' + hebSpan(x.Title) + '</b></div>' +
+          (x.OQRuling ? '<div><span class="tag ok">Ruling</span> ' + hebSpan(x.OQRuling) + '</div>' : opts) + (x.OQWhere ? '<div class="mut">Came up: ' + hebSpan(x.OQWhere) + '</div>' : '') + '</div>';
+      }).join('') : '<p class="mut">' + (tab === 'here' ? 'No question mentions ' + esc(am) + '.' : 'Nothing here.') + '</p>';
+    }
+    $$('.tabs button', b).forEach(function (x) { x.addEventListener('click', function () { tab = x.dataset.s; draw(); }); });
+    inp.addEventListener('input', draw); draw();
+    $('[data-k=post]', b).addEventListener('click', async function () {
+      var btn = this, msg = $('[data-k=msg]', b), v = function (k) { return $('[data-k=' + k + ']', b).value.replace(/\s+/g, ' ').trim(); };
+      var title = v('t'), opts = ['A', 'B', 'C', 'D'].map(function (l) { return v('o' + l); }).filter(Boolean);
+      if (!title) { msg.textContent = 'Write the question first.'; return; }
+      if (opts.length < 2) { msg.textContent = 'Give at least two options.'; return; }
+      btn.disabled = true; msg.textContent = 'Posting…';
+      try {
+        Q = (await sp(QL + '/items?$select=Id,QID,Title,OQStatus,OQCategory,OQScope,OQDetails,OptionA,OptionB,OptionC,OptionD,OQWhere,OQRuling,Created&$top=5000')).value || Q;
+        var dup = Q.filter(function (x) { return fold(x.Title).replace(/\s+/g, ' ').trim() === fold(title); })[0];
+        if (dup) throw new Error('That question is already there as ' + dup.QID + '. Vote or comment on it instead');
+        var n = 0; Q.forEach(function (x) { var m = /^Q-(\d+)$/.exec(String(x.QID || '')); if (m) n = Math.max(n, +m[1]); });
+        var qid = 'Q-' + ('00' + (n + 1)).slice(-3), body = { Title: title.slice(0, 250), QID: qid, OQStatus: 'Open for votes', OQScope: $('[data-k=sc]', b).value, OQRaisedBy: (await meTeam()).name + ' (Editing Workshop in Word)' };
+        opts.forEach(function (t, i) { body['Option' + 'ABCD'[i]] = t; });
+        if (v('d')) body.OQDetails = $('[data-k=d]', b).value.trim();
+        if (v('w')) body.OQWhere = v('w');
+        await sp(QL + '/items', { method: 'POST', headers: { 'Content-Type': 'application/json;odata=nometadata' }, body: JSON.stringify(body) });
+        status(qid + ' is up for votes. Thank you for asking.', false, 10000); TOOLS.oq();
+      } catch (e) { btn.disabled = false; msg.textContent = (e.status === 403 ? 'Your account cannot add questions here: use the Open Questions page' : (e.message || e)) + '.'; }
+    });
+  };
+
+  /* ---------- AI NOTES: the AI Check's (and other AI) comments in this document, one at a time ---------- */
+  var AI_WHO = /\b(ai check|ai proofread|claude|chaim levy)\b/i;
+  TOOLS.aic = async function () {
+    var b = card('AI notes in this document');
+    var can = false; try { can = TEST ? !!TEST.comments : Office.context.requirements.isSetSupported('WordApi', '1.4'); } catch (e) { }
+    if (!can) { b.innerHTML = '<p class="mut">This version of Word does not let an add-in read comments. Use Review › Comments.</p>'; return; }
+    b.innerHTML = '<p class="mut"><span class="spin"></span> Reading the comments…</p>';
+    var L;
+    try {
+      L = await run(async function (ctx) {
+        var cs = ctx.document.body.getComments(); cs.load('items/id,items/content,items/authorName,items/resolved');
+        await ctx.sync();
+        var rs = cs.items.map(function (c) { var r = c.getRange(); r.load('text'); return r; }); await ctx.sync();
+        return cs.items.map(function (c, i) { return { id: c.id, text: c.content, who: c.authorName, done: c.resolved, on: clean(rs[i].text) }; }).filter(function (c) { return AI_WHO.test(c.who || '') || /^(AI Check|Chaim Levy)\s*:/i.test(c.text || ''); });
+      });
+    } catch (e) { b.innerHTML = '<p class="mut">Word did not give the comments (' + esc(e.message || e) + ').</p>'; return; }
+    var open1 = L.filter(function (c) { return !c.done; });
+    if (!L.length) { b.innerHTML = '<p>No AI comments in this document.</p><p class="mut">The AI Check writes its points as comments in its own copy of the amud (in the Claude Check folder). Open that file to step through them here.</p>'; return; }
+    var at = 0, list = open1.length ? open1 : L;
+    function go(c) { return run(async function (ctx) { var cs = ctx.document.body.getComments(); cs.load('items/id'); await ctx.sync(); var x = cs.items.filter(function (y) { return y.id === c.id; })[0]; if (x) { x.getRange().select(); await ctx.sync(); } }).then(null, function (e) { status(e.message || String(e), true); }); }
+    function draw() {
+      var c = list[at];
+      b.innerHTML = '<div class="row"><button class="btn" type="button" data-k="p">‹ Back</button><span class="mut">' + (at + 1) + ' of ' + list.length + (open1.length ? ' open' : '') + '</span><button class="btn pri" type="button" data-k="n">Next ›</button></div>' +
+        '<div class="hit"><div class="meta"><b>' + esc(c.who || '') + '</b>' + (c.done ? '<span class="tag ok">resolved</span>' : '') + '</div>' + (c.on ? '<div class="mut">on “' + hebSpan(shortT(c.on, 120)) + '”</div>' : '') + '<div dir="auto" style="white-space:pre-wrap">' + hebSpan(c.text || '') + '</div>' +
+        '<div class="acts"><button class="btn" type="button" data-k="go">Show it</button>' + (!c.done ? '<button class="btn" type="button" data-k="res">Mark resolved</button>' : '') + '</div></div>' +
+        '<p class="mut">' + L.length + ' AI comment' + (L.length === 1 ? '' : 's') + ' in this document, ' + open1.length + ' open.</p>';
+      $('[data-k=p]', b).disabled = at === 0; $('[data-k=n]', b).disabled = at === list.length - 1;
+      $('[data-k=p]', b).addEventListener('click', function () { at--; draw(); go(list[at]); });
+      $('[data-k=n]', b).addEventListener('click', function () { at++; draw(); go(list[at]); });
+      $('[data-k=go]', b).addEventListener('click', function () { go(c); });
+      var r = $('[data-k=res]', b);
+      if (r) r.addEventListener('click', function () { run(async function (ctx) { var cs = ctx.document.body.getComments(); cs.load('items/id'); await ctx.sync(); var x = cs.items.filter(function (y) { return y.id === c.id; })[0]; if (x) { x.resolved = true; await ctx.sync(); } }).then(function () { c.done = true; draw(); }, function (e) { status(e.message || String(e), true); }); });
+    }
+    draw(); go(list[0]);
+  };
+
+  /* ---------- ASK CHAYA: the team secretary's help chat (the relay's /chaya-help, as on My Desk) ---------- */
+  S.cy = [];
+  TOOLS.chaya = function () {
+    var b = card('Ask Chaya', '<button class="x lnk" type="button" data-k="new">New</button>');
+    b.innerHTML = '<div class="chat"></div><textarea rows="3" placeholder="Ask about the site, your desk, deadlines, how things work… (Ctrl+Enter sends)"></textarea>' +
+      '<div class="row"><button class="btn pri" type="button" data-k="send">Ask Chaya</button></div><p class="mut">Chaya Levy, the team secretary: the site, the workflow, your desk. Questions about the Gemara or the English go to her husband, Chaim Levy.</p>';
+    var ta = $('textarea', b), log = $('.chat', b);
+    function draw() {
+      log.innerHTML = S.cy.map(function (m) {
+        if (m.role === 'user') return '<div class="msg u" dir="auto">' + hebSpan(m.content) + '</div>';
+        var t = String(m.content), k = /\[\[ASK_CHAIM_LEVY\]\]\s*([\s\S]*)$/.exec(t), q = k ? k[1].trim() : '';
+        if (k) t = t.slice(0, k.index).trim();
+        return '<div class="msg c" dir="auto">' + mdLite(hebSpan(t)) + (q ? '<div class="row"><a class="btn" target="_blank" rel="noopener" href="' + esc(SITE + '/SitePages/Ask-Chaim-Levy.aspx?q=' + encodeURIComponent(q)) + '">Ask Chaim Levy ›</a></div>' : '') + '</div>';
+      }).join('');
+    }
+    async function brief() {
+      var D = S.doc || {}, t = ['NOT MY DESK: the caller is in the Editing Workshop add-in inside Microsoft Word (the site’s workshop tools in a side pane).', 'Caller: ' + (A.name || A.user || 'unknown') + '.', 'Open document: ' + (D.name || 'none') + (D.amud ? ' (' + D.amud + ')' : '') + (D.path && inCopies(D.path) ? ', their own Workshop copy' : D.path ? ', the original file on the site' : '') + '.'];
+      if (S.sheet && S.sheet.s) t.push('On their desk: ' + S.sheet.s.amud + ' at ' + S.sheet.s.stage + (S.sheet.s.due || S.sheet.f.due ? ', ' + (S.sheet.s.due || S.sheet.f.due) : '') + (S.sheet.f.title ? ' (' + S.sheet.f.title + ')' : '') + '.');
+      try { if (deskInfoP) { var F = await withTimeout(deskInfoP, 1500); F.forEach(function (f) { if (f.also) return; t.push('Desk folder: ' + f.title + (f.due ? ', ' + f.due : '') + ': ' + f.sheets.map(function (s) { return s.amud + ' (' + s.stage + ')'; }).join(', ')); }); } } catch (e) { }
+      return t.join('\n').slice(0, 15000);
+    }
+    async function send(text) {
+      text = String(text || '').trim(); if (!text) return;
+      if (!(await need(['id'], log, function () { send(text); }))) return;
+      S.cy.push({ role: 'user', content: text }); S.cy = S.cy.slice(-16); draw(); ta.value = '';
+      var wait = el('div', 'msg c', '<span class="spin"></span> Chaya is typing…'); log.appendChild(wait);
+      try {
+        var body = JSON.stringify({ messages: S.cy.map(function (m) { return { role: m.role, content: m.content }; }), desk: await brief() }), j = null;
+        for (var round = 0; round < 2; round++) {
+          var r = await (window.__mdyOrigFetch || fetch)(RELAY_BASE + '/chaya-help', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (await token('id', false, round > 0)) }, body: body });
+          if (r.status === 401 && round === 0) continue;
+          j = await r.json().catch(function () { return {}; });
+          if (!r.ok || !j.text) throw new Error(j.error || 'Chaya could not answer (' + r.status + ')');
+          break;
+        }
+        S.cy.push({ role: 'assistant', content: j.text }); draw();
+      } catch (e) { S.cy.pop(); draw(); ta.value = text; log.appendChild(el('div', 'msg c', '<span style="color:var(--bad)">' + esc(e.message || e) + '</span>')); }
+    }
+    $('[data-k=send]', b).addEventListener('click', function () { send(ta.value); });
+    ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send(ta.value); });
+    $('[data-k=new]', b.parentNode).addEventListener('click', function () { S.cy = []; draw(); });
+    draw(); ta.focus();
+  };
+
+  /* ---------- HELP & FAQ: the site's own file (Claude/Help/Site help and FAQ.md), searchable ---------- */
+  var faqP = null;
+  function faqLoad() {
+    if (faqP) return faqP;
+    faqP = sp(fileApi('/Shared Documents/Claude/Help/Site help and FAQ.md') + '/$value', { raw: true }).then(function (r) { return r.text(); }).then(function (md) {
+      md = md.replace(/<!--[\s\S]*?-->/g, '');
+      var secs = [], sec = null, q = null;
+      md.split(/\r?\n/).forEach(function (ln) {
+        var m;
+        if ((m = /^##\s+(.+)$/.exec(ln)) && !/^###/.test(ln)) { sec = { t: m[1].trim(), qs: [] }; secs.push(sec); q = null; return; }
+        if ((m = /^###\s+(.+)$/.exec(ln))) { if (!sec) { sec = { t: 'Help', qs: [] }; secs.push(sec); } q = { q: m[1].trim(), a: [] }; sec.qs.push(q); return; }
+        if (!q && /^(Pages|Inline|About)\s*:/i.test(ln)) return;
+        if (q) q.a.push(ln);
+      });
+      secs.forEach(function (s) { s.qs.forEach(function (x) { x.a = x.a.join('\n').trim(); x.n = fold(x.q + ' ' + x.a); }); });
+      return secs.filter(function (s) { return s.qs.length; });
+    });
+    faqP['catch'](function () { faqP = null; });
+    return faqP;
+  }
+  function faqHtml(a) {
+    return mdLite(esc(a)).replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)/g, function (m, t, u) { return '<a target="_blank" rel="noopener" href="' + (u.charAt(0) === '/' ? SITE + u : u) + '">' + t + '</a>'; }).replace(/\n{2,}/g, '<br><br>').replace(/\n/g, '<br>');
+  }
+  TOOLS.faq = async function () {
+    var b = card('Help & FAQ', '<a class="x lnk" target="_blank" rel="noopener" href="' + esc(SITE + '/SitePages/Help.aspx') + '">On the site ↗</a>');
+    if (!(await need(['sp'], b, function () { open('faq'); }))) return;
+    b.innerHTML = '<p class="mut"><span class="spin"></span> Reading the FAQ…</p>';
+    var secs; try { secs = await faqLoad(); } catch (e) { b.innerHTML = '<p class="mut">The FAQ did not open (' + esc(e.message || e) + ').</p>'; return; }
+    b.innerHTML = '<div class="row"><input type="search" placeholder="Search the help…"></div><div class="res"></div><p class="mut">Not here? <button class="lnk" type="button" data-k="cy">Ask Chaya</button>.</p>';
+    $('[data-k=cy]', b).addEventListener('click', function () { open('chaya'); });
+    var inp = $('input', b);
+    function draw() {
+      var q = fold(inp.value.trim()), ws = q.split(/\s+/).filter(Boolean), h = '';
+      secs.forEach(function (s) {
+        var L = s.qs.filter(function (x) { return ws.every(function (w) { return x.n.indexOf(w) > -1; }); });
+        if (!L.length) return;
+        h += '<div class="gsec"><h4>' + esc(s.t) + ' <span class="tag">' + L.length + '</span></h4>' + L.map(function (x) { return '<details class="src"' + (q && L.length < 4 ? ' open' : '') + '><summary>' + esc(x.q) + '</summary><div class="srcb">' + faqHtml(x.a) + '</div></details>'; }).join('') + '</div>';
+      });
+      $('.res', b).innerHTML = h || '<p class="mut">Nothing in the FAQ about that. Ask Chaya.</p>';
+    }
+    inp.addEventListener('input', draw); draw(); inp.focus();
+  };
+
+  /* ---------- DEADLINES (from your desk) ---------- */
+  TOOLS.dl = async function () {
+    var b = card('My deadlines', '<a class="x lnk" target="_blank" rel="noopener" href="' + esc(SITE + '/SitePages/Deadlines.aspx') + '">Every deadline ↗</a>');
+    if (!(await need(['sp'], b, function () { open('dl'); }))) return;
+    b.innerHTML = '<p class="mut"><span class="spin"></span> Reading your desk…</p>';
+    var F; try { F = await deskInfo(); } catch (e) { b.innerHTML = '<p class="mut">My Desk did not open (' + esc(e.message || e) + ').</p>'; return; }
+    var mine = F.filter(function (f) { return !f.also && f.sheets.length; });
+    if (!mine.length) { b.innerHTML = '<p>Nothing is on your desk now.</p>'; return; }
+    var D = S.doc || {};
+    b.innerHTML = mine.map(function (f) {
+      return '<div class="gsec"><h4>' + esc(f.title || 'Deadline') + (f.due ? ' <span class="tag">' + esc(f.due) + '</span>' : '') + '</h4>' + f.sheets.map(function (s, i) {
+        var now = D.amud && sameAmud(s.amud, D.amud);
+        return '<div class="hit' + (now ? ' now' : '') + (s.later ? ' gone' : '') + '"><div class="meta"><b>' + esc(s.amud) + '</b><span>' + esc(s.stage) + '</span>' + (s.due ? '<span>' + esc(s.due) + '</span>' : '') + (s.later ? '<span>later</span>' : '') + (now ? '<span class="tag">open now</span>' : '') + '</div>' +
+          (now ? '' : '<div class="acts"><button class="btn" type="button" data-a="' + esc(s.amud) + '">Open' + (pref('copyOpen') ? ' my copy' : '') + '</button></div>') + '</div>';
+      }).join('') + '</div>';
+    }).join('');
+    $$('[data-a]', b).forEach(function (x) { x.addEventListener('click', function () {
+      var am = x.dataset.a, h = null; mine.forEach(function (f) { f.sheets.forEach(function (s) { if (s.amud === am) h = s; }); });
+      var link = h && h.el.querySelector('a[href*="Open-Amud"], a[href*="sourcedoc="], a[href$=".docx"], a[href*=".docx?"]');
+      if (pref('copyOpen')) return (link ? linkFile(link.getAttribute('href')) : Promise.resolve(null)).then(function (src) { openAsCopy(am, src); });
+      window.open(link ? link.href : SITE + '/' + (C.openAmudPage || 'SitePages/Open-Amud.aspx') + '?amud=' + encodeURIComponent(am), '_blank', 'noopener');
+    }); });
+  };
+  /* ---------- MY PACE (the site's own page module) ---------- */
+  TOOLS.pace = async function () {
+    var b = card('My Pace', '<a class="x lnk" target="_blank" rel="noopener" href="' + esc(SITE + '/SitePages/My-Pace.aspx') + '">On the site ↗</a>');
+    if (!(await need(['sp'], b, function () { open('pace'); }))) return;
+    siteSetup();
+    var box = BOX.pace || (BOX.pace = el('div', 'wa-ws wa-pace'));
+    b.parentNode.replaceChild(box, b);
+    if (!box.firstChild) box.innerHTML = '<p class="mut" style="padding:10px"><span class="spin"></span> Opening My Pace…</p>';
+    try { await MDYSitePages.show('pace', box, {}); $$(':scope > p.mut', box).forEach(function (x) { x.remove(); }); }
+    catch (e) { box.innerHTML = '<p class="mut" style="padding:10px">My Pace did not open (' + esc(e.message || e) + ').</p>'; }
+  };
+  /* ---------- PEOPLE on this amud: whose files it has, stage by stage ---------- */
+  TOOLS.who = async function () {
+    var D = S.doc || {}, b = card('People on ' + (D.amud || 'this amud'), '<a class="x lnk" target="_blank" rel="noopener" href="' + esc(SITE + '/SitePages/' + (C.contactsPage || 'Contacts.aspx')) + '">Contacts ↗</a>');
+    if (!D.p || !D.mas) { b.innerHTML = '<p class="mut">Open an amud’s file first: its name tells the pane which amud.</p>'; return; }
+    if (!(await need(['sp'], b, function () { open('who'); }))) return;
+    b.innerHTML = '<p class="mut"><span class="spin"></span> Reading the amud’s files…</p>';
+    var L; try { L = await amudFiles(D); } catch (e) { b.innerHTML = '<p class="mut">The files did not open (' + esc(e.message || e) + ').</p>'; return; }
+    var P = {}, order = [];
+    L.forEach(function (f) {
+      var seg = f.where.split(' › '), who = seg[1] || '';
+      if (!who || /^(claude|chaim levy|ai|ready)/i.test(who)) return;
+      var sur = who.replace(/^(R[’']|Mrs\.?)\s*/i, '').trim().split(/\s+/).pop().toLowerCase();
+      var t = (C.team || []).filter(function (p) { return p.key === sur; })[0];
+      var k = t ? t.key : who;
+      if (!P[k]) { P[k] = { name: t ? t.name : who, mail: t ? t.mail[0] : '', stages: [], last: '' }; order.push(k); }
+      if (P[k].stages.indexOf(f.stage) < 0) P[k].stages.push(f.stage);
+      if (f.mod > P[k].last) P[k].last = f.mod;
+    });
+    if (!order.length) { b.innerHTML = '<p class="mut">No one’s files for this amud yet (only Claude’s).</p>'; return; }
+    b.innerHTML = order.map(function (k) { var p = P[k];
+      return '<div class="hit"><div class="meta"><b>' + esc(p.name) + '</b><span>' + esc(p.stages.join(' · ')) + '</span><span>last saved ' + esc(fmtTime(p.last)) + '</span></div>' +
+        (p.mail ? '<div class="acts"><a class="btn" href="mailto:' + esc(p.mail) + '?subject=' + encodeURIComponent((D.amud || '') + (S.pick ? ': “' + shortT(S.pick, 60) + '”' : '')) + '">Email</a><button class="btn" type="button" data-m="' + esc(p.mail) + '">Copy address</button></div>' : '') + '</div>'; }).join('') +
+      '<p class="mut">From the names of the amud’s folders (Editors › R’ Ochs …), oldest stage first.</p>';
+    $$('[data-m]', b).forEach(function (x) { x.addEventListener('click', function () { copy(x.dataset.m, x); }); });
+  };
+  /* ---------- NOTES ON MY EDITING (a section of My Desk) ---------- */
+  TOOLS.enotes = async function () {
+    await TOOLS.desk();
+    try { await deskInfo(); } catch (e) { return; }
+    var s = BOX.desk && BOX.desk.querySelector('section.dken');
+    if (s && !s.hidden) flash(s); else status('There are no notes on your editing right now.', false, 8000);
+  };
+
+  /* ---------- split nikkud: a quiet warning for the paragraph you are in (Submit's Hebrew guard repairs it) ---------- */
+  var nkT = null, nkLast = '';
+  function nikkudCheck() {
+    if (!pref('nikkudWarn')) return;
+    clearTimeout(nkT);
+    nkT = setTimeout(function () {
+      run(async function (ctx) { var p = ctx.document.getSelection().paragraphs.getFirst(), ox = p.getOoxml(); await ctx.sync(); return ox.value; }).then(function (x) {
+        var n = 0; try { n = guardFind(String(x || '')).length; } catch (e) { n = 0; }
+        var w = $('#waWarn'); if (!w) return;
+        w.innerHTML = n ? '⚠ Word split the nikkud off ' + n + ' Hebrew letter' + (n === 1 ? '' : 's') + ' in this paragraph. Submit repairs it in the copy handed in; or retype the word.' : '';
+        w.className = 'wa-warn' + (n ? ' on' : '');
+      }, function () { });
+    }, 1200);
+  }
+
+  /* ---------- the tabs, the tool search and pins ---------- */
+  var TABS = [['sel', 'Selection'], ['amud', 'Amud'], ['rules', 'Rules'], ['ask', 'Ask'], ['work', 'My work']];
+  var EXT = {
+    acl: function () { return SITE + '/SitePages/Ask-Chaim-Levy.aspx' + (S.pick ? '?q=' + encodeURIComponent(S.pick) : ''); },
+    shop: function () { var D = S.doc || {}; return SITE + '/SitePages/Editing-Workshop.aspx' + (D.amud ? '?amud=' + encodeURIComponent(D.amud) + (D.path ? '&file=' + encodeURIComponent(D.path) : '') : ''); },
+    wf: function () { return SITE + '/SitePages/Workflow.aspx'; }
+  };
+  /* [id, label, tab, what it does] */
+  function REG() {
+    var lk = lookKind();
+    return [
+      ['find', 'Find', 'sel', 'Find the picked words in this document'], ['all', 'Everywhere', 'sel', 'Find them in every amud of the masechta, or its Finals'],
+      [lk[0], lk[1], 'sel', lk[2]], ['chk', 'Check', 'sel', 'Grammar and spelling of this paragraph; fixes go in as tracked changes'],
+      ['fix', 'Replace all', 'sel', 'Change one spelling everywhere in the document, as tracked changes'], ['note', 'Note it', 'sel', 'Add the picked words to my notes on this amud'],
+      ['src', 'Sources', 'amud', 'The Shtender’s sources on this line of the daf: Rashi, Tosafos, mefarshim, girsa'], ['sht', 'Shtender', 'amud', 'The daf and the Mesivta for this amud, here in the pane'],
+      ['ds', 'Dikdukei Soferim', 'amud', 'The scanned Dikdukei Soferim pages for this amud'], ['hist', 'History', 'amud', 'This paragraph in every file of the amud, stage by stage'],
+      ['gfx', 'Graphics', 'amud', 'This amud’s graphics, and a new idea for one'], ['oq', 'Questions', 'amud', 'Open Questions about this amud; ask a new one'],
+      ['aic', 'AI notes', 'amud', 'The AI Check’s comments in this document, one at a time'], ['notes', 'Comments', 'amud', 'Every Word comment in this document'],
+      ['who', 'People', 'amud', 'Who has worked on this amud, with their email'], ['fbk', 'Feedback', 'amud', 'Feedback to R’ Bressler, with the amud and phrase filled in'],
+      ['guide', 'Guide', 'rules', 'Every look-up of the Guide: renderings, spelling, definitions, rulings, style'], ['gram', 'Grammar', 'rules', 'The English Workshop’s grammar cards'],
+      ['ws', 'English Workshop', 'rules', 'Dictionaries, grammar cards, the passage check, headers'], ['faq', 'Help & FAQ', 'rules', 'The site’s Help & FAQ, searchable'],
+      ['ai', 'Ask Claude', 'ask', 'Ask Claude about the words you picked'], ['cl', 'Chaim Levy', 'ask', 'Suggested edits to this paragraph, applied as tracked changes'],
+      ['chaya', 'Ask Chaya', 'ask', 'The team secretary: the site, your desk, deadlines, how things work'], ['acl', 'Chaim Levy chat ↗', 'ask', 'The site’s Ask Chaim Levy page, with what you picked'],
+      ['desk', 'My Desk', 'work', 'Your desk, as on the site'], ['shelf', 'My shelf', 'work', 'Your own copies of amudim'], ['dl', 'Deadlines', 'work', 'What is on your desk and when it is due'],
+      ['pace', 'My Pace', 'work', 'Your hours and pace (the site’s My Pace)'], ['enotes', 'Notes on my editing', 'work', 'What later rounds said about your editing (My Desk)'],
+      ['note', 'My notes', 'work', 'Your own notes on this amud, kept on this computer'], ['shop', 'Editing Workshop ↗', 'work', 'This amud on the site’s Editing Workshop page'],
+      ['set', 'Settings', 'work', 'Settings and the version'], ['help', 'Help', 'work', 'How to use the Workshop in Word, and the shortcuts']
+    ];
+  }
+  function tabOf(k) { if (k === 'look' || k === 'rend' || k === 'check') return 'sel'; var r = REG().filter(function (x) { return x[0] === k; })[0]; return r ? r[2] : null; }
+  function drawActs() {
+    var L = REG(), pins = (pref('pins') || []).filter(function (id) { return L.some(function (x) { return x[0] === id; }); });
+    var tab = S.tab || pref('tab') || 'sel'; if (tab === 'pin' && !pins.length) tab = 'sel';
+    var KEY = {}; KEYS.forEach(function (k) { KEY[k[1]] = k[0]; }); KEY.rend = KEY.check = KEY.look;
+    var items = tab === 'pin' ? pins.map(function (id) { return L.filter(function (x) { return x[0] === id; })[0]; }) : L.filter(function (x) { return x[2] === tab && !(tab === 'sel' && x[0] === 'note'); });
+    var T = (pins.length ? [['pin', '★']] : []).concat(TABS);
+    acts.innerHTML = '<div class="wa-tabs" role="tablist">' + T.map(function (t) { return '<button type="button" role="tab" data-t="' + t[0] + '"' + (t[0] === tab ? ' class="on" aria-selected="true"' : '') + (t[0] === 'pin' ? ' title="Your pinned tools"' : '') + '>' + esc(t[1]) + '</button>'; }).join('') +
+      '<button type="button" class="srch" data-t="tools" title="Find a tool, pin your favourites (Ctrl+Alt+Shift+O)" aria-label="Find a tool">⌕</button></div>' +
+      '<div class="wa-tools">' + items.map(function (b) { return '<button type="button" data-x="' + b[0] + '" title="' + esc(b[3]) + (KEY[b[0]] ? ' (Ctrl+Alt+Shift+' + KEY[b[0]] + ')' : '') + '"' + (S.tool === b[0] ? ' class="on"' : '') + '>' + esc(b[1]) + '</button>'; }).join('') + '</div>';
+    $$('.wa-tabs button', acts).forEach(function (b) { b.addEventListener('click', function () { if (b.dataset.t === 'tools') return open('tools'); S.tab = b.dataset.t; setPref('tab', S.tab); drawActs(); }); });
+    $$('.wa-tools button', acts).forEach(function (b) { b.addEventListener('click', function () { act(b.dataset.x); }); });
+  }
+  /* every tool, searchable, with a pin each */
+  TOOLS.tools = function () {
+    var b = card('All tools');
+    b.innerHTML = '<div class="row"><input type="search" placeholder="Find a tool… (e.g. deadline, rashi, spelling)"></div><div class="res"></div><p class="mut">☆ pins a tool to the ★ tab. Enter opens the first one.</p>';
+    var inp = $('input', b);
+    function draw() {
+      var q = fold(inp.value.trim()), L = REG(), pins = pref('pins') || [], h = '';
+      TABS.forEach(function (t) {
+        var I = L.filter(function (x) { return x[2] === t[0] && (!q || fold(x[1] + ' ' + x[3]).indexOf(q) > -1); });
+        if (!I.length) return;
+        h += '<div class="gsec"><h4>' + esc(t[1]) + '</h4>' + I.map(function (x) { var on = pins.indexOf(x[0]) > -1;
+          return '<div class="hit click tl" data-k="' + x[0] + '"><button type="button" class="pin' + (on ? ' on' : '') + '" data-p="' + x[0] + '" title="' + (on ? 'Unpin' : 'Pin to ★') + '">' + (on ? '★' : '☆') + '</button><div><b>' + esc(x[1]) + '</b><div class="mut">' + esc(x[3]) + '</div></div></div>'; }).join('') + '</div>';
+      });
+      $('.res', b).innerHTML = h || '<p class="mut">No tool by that name.</p>';
+      $$('.hit[data-k]', b).forEach(function (n) { n.addEventListener('click', function (e) { if (e.target.closest('[data-p]')) return; act(n.dataset.k); }); });
+      $$('[data-p]', b).forEach(function (p) { p.addEventListener('click', function () { var P = (pref('pins') || []).slice(), i = P.indexOf(p.dataset.p); if (i > -1) P.splice(i, 1); else P.push(p.dataset.p); setPref('pins', P); draw(); drawActs(); }); });
+    }
+    inp.addEventListener('input', draw);
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { var f = $('.hit[data-k]', b); if (f) act(f.dataset.k); } });
+    draw(); inp.focus();
+  };
+
   /* ---------- KEYBOARD: the same keys in the pane and (from the 1.1 manifest) in the document ---------- */
   var KEYS = [
     ['F', 'find', 'Find the picked words in this document'], ['E', 'all', 'Everywhere: every amud of the masechta'], ['G', 'guide', 'Search the Guide (Hebrew without nikkud)'],
     ['M', 'src', 'Sources: the Shtender’s mefarshim on the words'], ['H', 'hist', 'History of this paragraph, stage by stage'], ['L', 'look', 'Look up / Rendered / Check'],
     ['A', 'ai', 'Ask Claude'], ['C', 'cl', 'Chaim Levy’s edits'], ['T', 'sht', 'The Shtender at this amud'], ['D', 'desk', 'My Desk'],
-    ['U', 'submit', 'Submit (hand in) this amud'], ['N', 'next', 'Next amud on my desk'], ['K', 'help', 'Help and shortcuts']
+    ['U', 'submit', 'Submit (hand in) this amud'], ['N', 'next', 'Next amud on my desk'], ['K', 'help', 'Help and shortcuts'],
+    ['O', 'tools', 'All tools: find one, pin your favourites'], ['R', 'chk', 'Check this paragraph (grammar and spelling)'], ['Q', 'oq', 'Open Questions about this amud'], ['Y', 'chaya', 'Ask Chaya (the site, your desk)']
   ];
   function act(k) {
     if (k === 'look') return open(lookKind()[0]);
     if (k === 'submit') return submitDoc();
     if (k === 'next') return nextAmud();
     if (k === 'desk') return open('desk', 'sheet');
+    if (k === 'more') k = 'tools';
+    if (k === 'eng') return open('ws', '#/workshop/look');
+    if (EXT[k]) return window.open(EXT[k](), '_blank', 'noopener');
     if (TOOLS[k]) return open(k);
   }
   function keyDown(e) {
@@ -1846,37 +2472,8 @@
   }
   function showPane() { try { if (Office.addin && Office.addin.showAsTaskpane) Office.addin.showAsTaskpane(); } catch (e) { } }
 
-  /* ---------- MORE ---------- */
-  TOOLS.more = function () {
-    var D = S.doc || {}, b = card('More');
-    var L = [
-      ['sht', 'Shtender', 'The daf, the Mesivta and every source for ' + (D.amud || 'the amud') + ', here in the pane'],
-      ['desk', 'My Desk', 'Your desk, as on the site: deadlines, hand-in, notes'],
-      ['shelf', 'My shelf', 'Your own copies of amudim (the site’s Workshop copies): open or delete them'],
-      ['notes', 'Comments in this document', 'Every Word comment and reply; click one to go to it'],
-      ['note', 'Add it to my notes', 'Your own notes on this amud, kept on this computer'],
-      ['fbk', 'Feedback about this', 'Goes to R’ Bressler, with the amud and the phrase filled in'],
-      ['acl', 'Ask Chaim Levy (chat) ↗', 'The site’s Ask Chaim Levy page, with what you picked'],
-      ['eng', 'English Workshop', 'Dictionaries, grammar cards, the passage check'],
-      ['gfx', 'Graphics for this amud ↗', 'Its graphics: ideas, drafts, approvals (Graphics page)'],
-      ['dl', 'Deadlines ↗', 'Every deadline, in your own time zone'],
-      ['oq', 'Open Questions ↗', 'Ask the team, vote, see what was settled'],
-      ['shop', 'Editing Workshop page ↗', 'This amud on the site’s Editing Workshop'],
-      ['set', 'Settings', ''], ['help', 'Help and keyboard shortcuts', '']
-    ];
-    b.innerHTML = L.map(function (x) { return '<div class="hit click" data-k="' + x[0] + '"><b>' + esc(x[1]) + '</b>' + (x[2] ? '<div class="mut">' + esc(x[2]) + '</div>' : '') + '</div>'; }).join('');
-    $$('.hit', b).forEach(function (h) { h.addEventListener('click', function () {
-      var k = h.dataset.k;
-      if (k === 'acl') return window.open(SITE + '/SitePages/Ask-Chaim-Levy.aspx' + (S.pick ? '?q=' + encodeURIComponent(S.pick) : ''), '_blank', 'noopener');
-      if (k === 'gfx') return window.open(SITE + '/SitePages/Graphics.aspx' + (D.p ? '?gtab=amud' : ''), '_blank', 'noopener');
-      if (k === 'dl') return window.open(SITE + '/SitePages/Deadlines.aspx', '_blank', 'noopener');
-      if (k === 'oq') return window.open(SITE + '/SitePages/Open-Questions.aspx', '_blank', 'noopener');
-      if (k === 'desk') return open('desk', 'sheet');
-      if (k === 'shop') return window.open(SITE + '/SitePages/Editing-Workshop.aspx' + (D.amud ? '?amud=' + encodeURIComponent(D.amud) + (D.path ? '&file=' + encodeURIComponent(D.path) : '') : ''), '_blank', 'noopener');
-      if (k === 'eng') return open('ws', '#/workshop/look');
-      open(k);
-    }); });
-  };
+  /* ---------- MORE: since 1.3.0 every tool is in the tabs and in All tools ---------- */
+  TOOLS.more = function () { TOOLS.tools(); };
   TOOLS.note = function () {
     var k = (S.doc && S.doc.amud) || 'general', all = store().notes || {};
     if (S.pick && S.tool === 'note' && S.noteFrom !== S.pick) { all[k] = (all[k] ? all[k].replace(/\s+$/, '') + '\n\n' : '') + S.pick; save('notes', all); S.noteFrom = S.pick; }
@@ -1917,6 +2514,7 @@
     b.innerHTML = '<div class="set"><label><input type="checkbox" data-p="follow"><span><b>Follow my selection.</b> While Find, Everywhere, Look up or Rendered is open, picking new words runs it again.</span></label>' +
       '<label><input type="checkbox" data-p="copyOpen"><span><b>Open my own copy.</b> Opening an amud from the desk here, or Next ›, makes your copy (or reuses it), puts it on your shelf and opens it, as the site’s Editing Workshop does.</span></label>' +
       '<label><input type="checkbox" data-p="copyOffer"><span><b>Offer to make my copy</b> when the document open is an amud’s original file.</span></label>' +
+      '<label><input type="checkbox" data-p="nikkudWarn"><span><b>Warn me about split nikkud.</b> A quiet line under the buttons when Word split the nikkud off a Hebrew letter in the paragraph you are in (Submit repairs it).</span></label>' +
       '<label><input type="checkbox" data-p="clComment"><span><b>Mark Chaim Levy’s edits with a comment</b> (“Chaim Levy: …”, his reason). Word writes tracked changes under your own name; the comment shows they were his.</span></label></div>' +
       '<p class="mut">Editing Workshop in Word ' + VERSION + (A.mode ? ' · sign-in: ' + (A.mode === 'naa' ? 'Office' : A.mode === 'dialog' ? 'window' : A.mode) : '') + (A.user ? ' · ' + esc(A.user) : '') + ' · ' + esc(platform()) + '</p>' +
       (A.lastErr ? '<p class="mut">Last sign-in error: ' + esc(A.lastErr) + '</p>' : '') +
@@ -1937,16 +2535,20 @@
       ['Look up · Check · Rendered', 'English: the English Workshop’s dictionaries and house lists (one to three words) or its passage check (more). Hebrew: how the delivered amudim rendered it.'],
       ['Ask Claude', 'the team’s Claude, with the house lists. It sees only what you send and never changes the document.'],
       ['Chaim Levy', 'suggested edits to the paragraph, aimed at your words. Apply writes one in as a tracked change; Hebrew is never changed.'],
-      ['⋯ More', 'the Shtender at this amud, comments in this document, your notes, feedback to R’ Bressler, Ask Chaim Levy, the Editing Workshop page and more.']
+      ['Check · Replace all', 'Check runs the English Workshop’s grammar and spelling check on the paragraph; Apply writes a fix in as a tracked change. Replace all changes one spelling everywhere in the document (the Transliteration list’s form is offered), as tracked changes you can untick first.'],
+      ['Dikdukei Soferim · Graphics · Questions', 'the amud’s Dikdukei Soferim pages; its graphics and a new idea for one; the Open Questions that mention it, and a new question with your words filled in.'],
+      ['AI notes · People', 'the AI Check’s comments in this document, one at a time; who has worked on this amud, with their email.'],
+      ['Ask Chaya · Help & FAQ', 'the team secretary’s help chat about the site and your desk, and the site’s Help & FAQ, searchable.'],
+      ['My work', 'My Desk, My shelf, Deadlines, My Pace, Notes on my editing, your own notes, the Editing Workshop page.']
     ];
     b.innerHTML = '<details class="hs" open><summary>Getting started</summary><ol><li>Open an amud’s file in Word. Its name tells the pane which amud it is (BER17a…), shown under the title.</li><li>Press <b>Sign in</b> once with your Aleh Zayis account. Word remembers it.</li><li><b>Pick words</b> in the document: double-click a word or drag over a phrase. They show under Picked.</li><li>Press a button below them. With <i>Follow my selection</i> on (Settings), picking new words runs the open tool again.</li></ol></details>' +
-      '<details class="hs" open><summary>The tools</summary>' + tools.map(function (t) { return '<p><b>' + esc(t[0]) + '</b>: ' + esc(t[1]) + '</p>'; }).join('') + '</details>' +
+      '<details class="hs" open><summary>The tools</summary><p>They sit in five tabs: <b>Selection</b> (what you picked), <b>Amud</b>, <b>Rules</b>, <b>Ask</b> and <b>My work</b>. <b>⌕</b> finds any tool by name; ☆ there pins it to a ★ tab of your own. <b>×</b> under Picked clears your words and closes the tool; × on a tool closes it.</p>' + tools.map(function (t) { return '<p><b>' + esc(t[0]) + '</b>: ' + esc(t[1]) + '</p>'; }).join('') + '</details>' +
       '<details class="hs"><summary>Your amud: the bar under the title</summary><p>It shows the amud’s stage and deadline from your desk. <b>Desk</b> opens your own My Desk in the pane, the same as on the site. <b>Submit</b> hands this document in through My Desk’s own form: the amud and the file are filled in for you; check the stage, add a note and press Send. Before it is handed in, the Hebrew guard repairs nikkud marks Word for the web split off (only in the copy handed in). <b>Next ›</b> opens the next amud on your desk, in a new tab.</p></details>' +
-      '<details class="hs" open><summary>Your own copy and your shelf</summary><p>Opening an amud from the desk in the pane, or pressing <b>Next ›</b>, makes your own copy of its latest file (or opens the one you already have) and puts it on your shelf, the same shelf as on the site. The original is never touched. When the document open is an original, the line under the title offers <b>Make my copy</b>. <b>Submit</b> from your copy hands it in through My Desk as usual. ⋯ › My shelf lists your copies. Settings can switch both off.</p></details>' +
+      '<details class="hs" open><summary>Your own copy and your shelf</summary><p>Opening an amud from the desk in the pane, or pressing <b>Next ›</b>, makes your own copy of its latest file (or opens the one you already have) and puts it on your shelf, the same shelf as on the site. The original is never touched. When the document open is an original, the line under the title offers <b>Make my copy</b>. <b>Submit</b> from your copy hands it in through My Desk as usual. My work › My shelf lists your copies. Settings can switch both off.</p></details>' +
       '<details class="hs" open><summary>Keyboard shortcuts</summary><p class="mut">Ctrl+Alt+Shift with a letter (on a Mac, ⌘+⌥+⇧). They work in the pane, and in the document once R’ Bressler has put up the add-in’s newest file.</p><table class="keys">' +
       KEYS.map(function (k) { return '<tr><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>' + k[0] + '</kbd></td><td>' + esc(k[2]) + '</td></tr>'; }).join('') + '<tr><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd></td><td>Open this pane (from the document)</td></tr><tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>Send to Claude (in Ask Claude)</td></tr></table></details>' +
       '<details class="hs"><summary>Signing in and your account</summary><p>Use your Aleh Zayis account (…@alehzayismdy.onmicrosoft.com) in Word: the Workshop button is then on the Home tab by itself (in Word in the browser it may sit under the ⋯ at the right end of the ribbon). Signed in to Word with a personal account? Word in the browser can still take it: download <a target="_blank" rel="noopener" href="https://yaakov-bressler.github.io/mdy-team-app/word/manifest.xml">the add-in file</a>, then Home › Add-ins › More Settings › Upload My Add-in and choose it (once per browser).</p><p>The pane only reads or changes what you already can on the site. It reads the document when you pick words or press a button. Chaim Levy’s edits go in only when you press Apply, as tracked changes under your name.</p></details>' +
-      '<details class="hs"><summary>When something does not work</summary><p>Settings (⚙) shows the version and the sign-in. “Sign in with a window instead” helps when Word’s own sign-in hangs. A tool that fails says so in the dark line at the bottom. Feedback (⋯ › Feedback) goes to R’ Bressler with the amud and the words filled in.</p></details>';
+      '<details class="hs"><summary>When something does not work</summary><p>Settings (⚙) shows the version and the sign-in. “Sign in with a window instead” helps when Word’s own sign-in hangs. A tool that fails says so in the dark line at the bottom. Feedback (Amud › Feedback) goes to R’ Bressler with the amud and the words filled in.</p></details>';
   };
 
   /* ---------- start ---------- */
@@ -1978,7 +2580,7 @@
     } catch (e) { }
     pickUp();
   }
-  window.MDYWordAddin = { version: VERSION, _t: { parseName: parseName, docInfo: docInfo, phraseSearch: phraseSearch, fold: fold, foldMap: foldMap, clean: clean, isHeb: isHeb, wdiff: wdiff, guardRepair: guardRepair, guardFind: guardFind, locate: locate, bareToks: bareToks, docxEntries: docxEntries, likeness: function (a, b) { return likeness(bag(a), bag(b)); }, deskRead: deskRead, nextSheet: nextSheet, parseAmud: parseAmud, unpointed: unpointed } };
+  window.MDYWordAddin = { version: VERSION, _t: { tabOf: tabOf, parseName: parseName, docInfo: docInfo, phraseSearch: phraseSearch, fold: fold, foldMap: foldMap, clean: clean, isHeb: isHeb, wdiff: wdiff, guardRepair: guardRepair, guardFind: guardFind, locate: locate, bareToks: bareToks, docxEntries: docxEntries, likeness: function (a, b) { return likeness(bag(a), bag(b)); }, deskRead: deskRead, nextSheet: nextSheet, parseAmud: parseAmud, unpointed: unpointed } };
   /* a tool that fails out of sight (an error no card shows) says so in the status line instead of spinning */
   window.addEventListener('unhandledrejection', function (e) { var r = e.reason || {}; status('Something went wrong: ' + (r.message || r), true, 15000); });
   window.addEventListener('error', function (e) { if (e && e.message) status('Something went wrong: ' + e.message, true, 15000); });

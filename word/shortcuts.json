@@ -69,6 +69,26 @@
       "id": "azg_help",
       "type": "ExecuteFunction",
       "name": "AZG Workshop: Help and shortcuts"
+    },
+    {
+      "id": "azg_tools",
+      "type": "ExecuteFunction",
+      "name": "AZG Workshop: All tools: find one, pin your favourites"
+    },
+    {
+      "id": "azg_chk",
+      "type": "ExecuteFunction",
+      "name": "AZG Workshop: Check this paragraph (grammar and spelling)"
+    },
+    {
+      "id": "azg_oq",
+      "type": "ExecuteFunction",
+      "name": "AZG Workshop: Open Questions about this amud"
+    },
+    {
+      "id": "azg_chaya",
+      "type": "ExecuteFunction",
+      "name": "AZG Workshop: Ask Chaya (the site, your desk)"
     }
   ],
   "shortcuts": [
@@ -168,6 +188,34 @@
       "key": {
         "default": "Ctrl+Alt+Shift+K",
         "mac": "Command+Alt+Shift+K"
+      }
+    },
+    {
+      "action": "azg_tools",
+      "key": {
+        "default": "Ctrl+Alt+Shift+O",
+        "mac": "Command+Alt+Shift+O"
+      }
+    },
+    {
+      "action": "azg_chk",
+      "key": {
+        "default": "Ctrl+Alt+Shift+R",
+        "mac": "Command+Alt+Shift+R"
+      }
+    },
+    {
+      "action": "azg_oq",
+      "key": {
+        "default": "Ctrl+Alt+Shift+Q",
+        "mac": "Command+Alt+Shift+Q"
+      }
+    },
+    {
+      "action": "azg_chaya",
+      "key": {
+        "default": "Ctrl+Alt+Shift+Y",
+        "mac": "Command+Alt+Shift+Y"
       }
     }
   ]
