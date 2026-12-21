@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.0.3';
+  var VERSION = '1.0.4';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -744,6 +744,9 @@
     pickUp();
   }
   window.MDYWordAddin = { version: VERSION, _t: { parseName: parseName, docInfo: docInfo, phraseSearch: phraseSearch, fold: fold, foldMap: foldMap, clean: clean, isHeb: isHeb } };
+  /* a tool that fails out of sight (an error no card shows) says so in the status line instead of spinning */
+  window.addEventListener('unhandledrejection', function (e) { var r = e.reason || {}; status('Something went wrong: ' + (r.message || r), true, 15000); });
+  window.addEventListener('error', function (e) { if (e && e.message) status('Something went wrong: ' + e.message, true, 15000); });
   if (TEST) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start(); }
   else Office.onReady(function () { start(); });
 })();
