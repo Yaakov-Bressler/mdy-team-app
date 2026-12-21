@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.0.2';
+  var VERSION = '1.0.3';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -535,7 +535,7 @@
     var ta = $('textarea', b), log = $('.chat', b);
     if (S.pick && ta.value.indexOf(S.pick) < 0) ta.value = '“' + S.pick + '”\n\n';
     function draw() {
-      log.innerHTML = S.chat.map(function (m) { return '<div class="msg ' + (m.role === 'user' ? 'u' : 'c') + '" dir="auto">' + gLinks(hebSpan(m.content)) + '</div>'; }).join('');
+      log.innerHTML = S.chat.map(function (m) { return '<div class="msg ' + (m.role === 'user' ? 'u' : 'c') + '" dir="auto">' + gLinks(m.role === 'user' ? hebSpan(m.content) : mdLite(hebSpan(m.content))) + '</div>'; }).join('');
       $$('[data-g]', log).forEach(function (a) { a.addEventListener('click', function () { open('ws', '#/workshop/g-' + a.dataset.g); }); });
     }
     async function send(text) {
@@ -554,6 +554,11 @@
     $('[data-k=new]', b.parentNode).addEventListener('click', function () { S.chat = []; draw(); });
     draw(); ta.focus();
   };
+  /* Claude's light Markdown (already escaped): **bold**, *italics*, "- " bullets */
+  function mdLite(h) {
+    return h.replace(/\*\*([^*\n]+?)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^*\s][^*\n]*?)\*(?=[\s.,;:!?)]|$)/gm, '$1<i>$2</i>')
+      .replace(/^[ \t]*[-•][ \t]+/gm, '• ').replace(/^#{1,4}[ \t]+(.*)$/gm, '<b>$1</b>');
+  }
   /* [g:id] in an answer: the grammar card in the English Workshop */
   function gLinks(h) { return h.replace(/\[g:([a-z0-9\-]+)\]/gi, '<button type="button" class="lnk" data-g="$1">grammar card</button>'); }
 
