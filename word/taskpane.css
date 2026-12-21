@@ -134,3 +134,11 @@ table.keys td { border-top: 1px solid #eef0f3; padding: 3px 2px; vertical-align:
 table.keys td:first-child { white-space: nowrap; padding-right: 6px; }
 kbd { font: 600 10.5px/1 "Segoe UI", system-ui, sans-serif; border: 1px solid #c9ccd2; border-bottom-width: 2px; border-radius: 4px; padding: 1px 4px; background: #fff; }
 .wa-acts button { flex: 1 1 30%; }
+
+/* 1.2.0: my own copy (the site's Workshop copies) and the shelf */
+.wa-copy:empty { display: none; }
+.wa-copy { margin: 8px 8px 0; border-radius: 10px; padding: 7px 9px; font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.wa-copy > span:first-child { flex: 1 1 180px; }
+.wa-copy.offer { background: #fff6dc; border: 1px solid var(--g); }
+.wa-copy.mine { background: #e3f1e9; border: 1px solid #b9dcc8; color: #17442c; }
+.wa-copy .cb { display: flex; gap: 8px; align-items: center; }

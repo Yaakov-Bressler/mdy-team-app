@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.1.1';
+  var VERSION = '1.2.0';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -36,7 +36,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function store() { try { return JSON.parse(localStorage.getItem(LS) || '{}'); } catch (e) { return {}; } }
   function save(k, v) { try { var s = store(); s[k] = v; localStorage.setItem(LS, JSON.stringify(s)); } catch (e) { } }
-  var PREF_DEF = { follow: true, clComment: false };
+  var PREF_DEF = { follow: true, clComment: false, copyOpen: true, copyOffer: true };
   function pref(k) { var p = store().prefs || {}; return k in p ? p[k] : PREF_DEF[k]; }
   function setPref(k, v) { var p = store().prefs || {}; p[k] = v; save('prefs', p); }
   function shortT(t, n) { t = String(t || ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
@@ -1256,6 +1256,7 @@
       siteSetup();
       var box = BOX.desk || (BOX.desk = el('div', 'wa-desk'));
       if (!box.parentNode) hold.appendChild(box);
+      if (!box._cw) { box._cw = 1; box.addEventListener('click', deskClick, true); }   /* 1.2.0: Open on a sheet opens my copy */
       var host = el('div'); box.innerHTML = ''; box.appendChild(host);
       if (TEST && TEST.deskMount) await TEST.deskMount(host); else await MDYDesk.mount(host);
       return host;
@@ -1347,9 +1348,11 @@
     var F; try { F = await deskInfo(true); } catch (e) { status('My Desk did not open (' + (e.message || e) + ').', true); return; }
     var n = nextSheet(F, S.doc && S.doc.amud);
     if (!n) { status('Nothing else is on your desk now.', false, 8000); return; }
-    var link = n.s.el.querySelector('a[href*="Open-Amud"], a[href$=".docx"], a[href*=".docx?"]');
+    var link = n.s.el.querySelector('a[href*="Open-Amud"], a[href*="sourcedoc="], a[href$=".docx"], a[href*=".docx?"]');
     var url = link ? link.href : SITE + '/' + (C.openAmudPage || 'SitePages/Open-Amud.aspx') + '?amud=' + encodeURIComponent(n.s.amud);
     S.nextHot = false; drawBar(S.sheet || null);
+    /* 1.2.0: my own copy of it, on my shelf (Settings can switch this off) */
+    if (pref('copyOpen')) { var src = link ? await linkFile(link.getAttribute('href')) : null; return openAsCopy(n.s.amud, src); }
     status('Opening ' + n.s.amud + (n.s.stage ? ' (' + n.s.stage + ')' : '') + '…', false, 8000);
     window.open(url, '_blank', 'noopener');
   }
@@ -1479,6 +1482,7 @@
       if (err) { status('Fill in My Desk by hand: ' + err + '.', true, 15000); return; }
       if (!sent) { status('Check the stage and the name, add a note, and press Send.' + (fixed ? ' (The Hebrew guard repaired ' + fixed.n + ' split nikkud mark' + (fixed.n === 1 ? '' : 's') + ' in the copy handed in.)' : ''), false, 20000); return; }
       S.nextHot = true; deskInfoP = null; barRefresh(true);
+      if (inCopies(D.path)) markSent(D.name, sent);
       status('Handed in: ' + sent + '. Next › opens the next amud on your desk.', false, 20000);
     });
   }
@@ -1542,6 +1546,267 @@
     draw();
   };
 
+  /* ======================================================================================================================
+     1.2.0 (YB 21 Dec 2026: "when i open an amud on my desk it should automatical open a copy like the workshop on the site, and
+     save it to my shelf" ... "this should be an option whenever someone opens an online version to create a copy and put on the
+     shelf"): the site Editing Workshop's working copies, from Word.
+     Each editor's copies live in Shared Documents › Workshop copies › <their folder> (only they and the site owners can open it),
+     with shelf.json beside them ({items:{name:{src,srcMod,made,amud,sent}}}), exactly as the site's workshop keeps them, so the
+     same copy shows on the site's shelf and here. A copy keeps the original's name, so My Desk's own hand-in form names and files
+     it as usual. The original is never written.
+       Open Amud on the desk in the pane, and Next ›   make (or reuse) my copy of the amud's latest file and open it
+       the banner on an original                        "Make my copy": the same, for the document that is open
+       My shelf                                         every copy: open, delete (to the site's Recycle bin), handed in or not
+     ====================================================================================================================== */
+  var COPIES = '/Shared Documents/Workshop copies', SHELF_FILE = 'shelf.json';
+  /* site user id -> the editor's folder (both sign-ins of each person), the same table as the site's mdy-editshop.js */
+  var COPY_FOLDER = { 11: "R' Bressler", 31: "R' Bressler", 28: "R' Waldman", 95: "R' Waldman", 19: "R' Goodman", 96: "R' Goodman", 18: "R' Muller", 97: "R' Muller",
+    23: "R' Ochs", 90: "R' Ochs", 83: "R' Rosenfeld", 53: "R' Rosenfeld", 22: "R' Langer", 88: "R' Langer", 16: "R' Spetner", 91: "R' Spetner",
+    21: "R' Prager", 92: "R' Prager", 20: "R' Shonek", 93: "R' Shonek", 40: "R' Revah", 98: "R' Revah", 50: 'Mrs. Mayer', 105: 'Mrs. Mayer',
+    45: "R' Schneider", 13: "R' Greenes", 89: "R' Greenes", 30: "R' Szimonowitz" };
+  var FSEL = '?$select=Name,ServerRelativeUrl,UniqueId,TimeLastModified,Length';
+  var meP = null;
+  function me() {
+    if (!meP) {
+      meP = sp('/_api/web/currentuser?$select=Id,Title,Email').then(function (u) {
+        var nm = COPY_FOLDER[u.Id];
+        return { id: u.Id, title: u.Title, email: u.Email, folder: nm ? COPIES + '/' + nm : null, folderName: nm || '' };
+      });
+      meP['catch'](function () { meP = null; });
+    }
+    return meP;
+  }
+  function inCopies(p) { return String(p || '').toLowerCase().indexOf(COPIES.toLowerCase() + '/') === 0; }
+  function sq(p) { return encodeURIComponent(p).replace(/'/g, "''"); }
+  async function fileMeta(path) { return sp(fileApi(path) + FSEL); }
+  async function copyFiles(folder) {
+    var d = await sp(folderApi(folder) + '/Files' + FSEL);
+    return (d.value || []).filter(function (x) { return /\.docx$/i.test(x.Name) && !/^~/.test(x.Name); });
+  }
+  /* the shelf file; a missing file is an empty shelf, any other failure stops (so a write never drops the others' entries) */
+  async function shelfRead(folder) {
+    try {
+      var r = await sp(fileApi(folder + '/' + SHELF_FILE) + '/$value', { raw: true }), o = null;
+      try { o = JSON.parse(await r.text()); } catch (e) { o = null; }
+      return o && o.items ? o : { v: 1, items: {} };
+    } catch (e) {
+      var d = await sp(folderApi(folder) + "/Files?$select=Name&$filter=Name eq '" + SHELF_FILE + "'");
+      if (!(d.value || []).length) return { v: 1, items: {} };
+      throw e;
+    }
+  }
+  async function shelfPut(folder, fn) {
+    var o = await shelfRead(folder);
+    fn(o.items); o.v = 1;
+    await sp(folderApi(folder) + "/Files/AddUsingPath(decodedurl='" + sq(SHELF_FILE) + "',overwrite=true)", { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: JSON.stringify(o, null, 1) });
+    return o;
+  }
+  async function copyTo(from, to, over) {
+    try { await sp(fileApi(from) + "/copyTo(strNewUrl='" + sq(to) + "',bOverWrite=" + (over ? 'true' : 'false') + ')', { method: 'POST' }); }
+    catch (e) { throw new Error(e.status === 403 ? 'your account cannot write to your copies folder' : 'the copy failed (' + (e.status || e.message || e) + ')'); }
+  }
+
+  /* the amud's latest file, read and ordered as the site's Open Amud page does (later stage first, the right part, the longer
+     name, the newest save) */
+  var WX_STAGES = [
+    [/^writers\//i, 10, 'Writer'], [/^editors\/(chaim levy|claude)/i, 20, 'AI edit'], [/^editors\/r' muller/i, 40, 'Content edit'], [/^editors\//i, 30, 'First edit'],
+    [/^mevakrim\/r' kramer/i, 60, 'R’ Kramer'], [/^mevakrim\/claude/i, 12, 'AI check'], [/^mevakrim\//i, 50, 'Mevaker'], [/^proofreading\/r' waldman/i, 70, 'Overseeing edit'],
+    [/^proofreading\/ready/i, 75, 'Ready for proofreader'], [/^proofreading\/claude/i, 15, 'AI proofread'], [/^proofreading\//i, 80, 'Proofread'], [/^final editing\/claude/i, 14, 'AI check'], [/^final editing\/r' (waldman|bressler)/i, 72, 'Final edit'], [/^final editing\//i, 74, 'Mevaker review'],
+    [/^final(\/|$)/i, 90, 'Final']
+  ];
+  var WX_STAGE_DIRS = { writers: 1, editors: 1, mevakrim: 1, proofreading: 1, 'final editing': 1, final: 1 };
+  var WX_SKIP_DIR = /^(\.|_|forms$|graphics$|source texts?$|reports$|archive)/i;
+  function wxStageOf(rel) {
+    for (var i = 0; i < WX_STAGES.length; i++) if (WX_STAGES[i][0].test(rel + '/')) return { rank: WX_STAGES[i][1], label: WX_STAGES[i][2] };
+    return { rank: 5, label: rel.split('/')[0] };
+  }
+  var treeC = {};
+  function masTree(mUrl) {
+    var c = treeC[mUrl]; if (c && Date.now() - c.at < 120000) return c.p;
+    var p = (async function () {
+      var out = [];
+      async function walk(url, rel, depth) {
+        var f; try { f = await sp(folderApi(url) + '?$expand=Files,Folders&$select=Folders/Name,Folders/ServerRelativeUrl,Files/Name,Files/ServerRelativeUrl,Files/UniqueId,Files/TimeLastModified,Files/Length'); } catch (e) { return; }
+        (f.Files || []).forEach(function (x) {
+          if (!/\.docx$/i.test(x.Name) || /^~/.test(x.Name)) return;
+          var q = parseName(x.Name); if (!q) return;
+          x.rel = rel; x.st = wxStageOf(rel); x.p = q; out.push(x);
+        });
+        if (depth >= 3) return;
+        var subs = (f.Folders || []).filter(function (d) { return !WX_SKIP_DIR.test(d.Name) && (depth > 0 || WX_STAGE_DIRS[d.Name.toLowerCase()]); });
+        await pool(subs, 6, function (d) { return walk(d.ServerRelativeUrl, rel ? rel + '/' + d.Name : d.Name, depth + 1); });
+      }
+      await walk(mUrl, '', 0);
+      return out;
+    })();
+    treeC[mUrl] = { at: Date.now(), p: p };
+    p['catch'](function () { delete treeC[mUrl]; });
+    return p;
+  }
+  function wxChain(n) { return String(n).replace(/\.[^.]+$/, '').split(/[_ .]+/).length; }
+  async function latestFile(label) {
+    var a = parseAmud(label); if (!a) return null;
+    var F = await masFolder(a.mas); if (!F) throw new Error('there is no folder for ' + a.mas + ' in the library');
+    var files = (await masTree(F.ServerRelativeUrl)).filter(function (x) { return x.p.daf === a.daf && x.p.side === a.side && (!a.part || !x.p.part || x.p.part === a.part); });
+    files.sort(function (x, y) {
+      return y.st.rank - x.st.rank || ((y.p.part === a.part) - (x.p.part === a.part)) || wxChain(y.Name) - wxChain(x.Name) || String(y.TimeLastModified).localeCompare(String(x.TimeLastModified));
+    });
+    return files[0] || null;
+  }
+  /* a desk link -> the file it opens (a direct file, or Doc.aspx?sourcedoc={id}); null = the amud's latest file */
+  async function linkFile(h) {
+    h = String(h || '');
+    var m = /sourcedoc=(?:%7B|\{)([0-9a-f\-]{36})/i.exec(h);
+    if (m) return sp("/_api/web/GetFileById('" + m[1] + "')" + FSEL)['catch'](function () { return null; });
+    if (/\.docx(\?|#|$)/i.test(h)) { var p = ''; try { p = decodeURIComponent(new URL(h, SITE).pathname); } catch (e) { return null; } return fileMeta(p)['catch'](function () { return null; }); }
+    return null;
+  }
+
+  /* a small choice in the pane */
+  function choose(title, msg, opts) {
+    return new Promise(function (ok) {
+      S.tool = null; drawActs(); parkAll('');
+      var b = card(title);
+      b.innerHTML = '<p></p><div class="row"></div>';
+      $('p', b).textContent = msg;
+      opts.forEach(function (o, i) { var x = el('button', 'btn' + (i ? '' : ' pri'), esc(o[1])); x.type = 'button'; x.addEventListener('click', function () { ok(o[0]); }); $('.row', b).appendChild(x); });
+    });
+  }
+  /* make (or reuse) my copy of src, put it on my shelf; {file, how: 'new'|'kept', folder} or {none} (no copies folder) */
+  async function makeCopy(src, label) {
+    var u = await me();
+    if (!u.folder) return { none: true };
+    var target = u.folder + '/' + src.Name, have = null;
+    try { have = await fileMeta(target); } catch (e) { have = null; }
+    var sh = await shelfRead(u.folder), e0 = sh.items[src.Name], how = 'kept';
+    if (!have) {
+      try { await copyTo(src.ServerRelativeUrl, target, false); how = 'new'; }
+      catch (e) { try { have = await fileMeta(target); } catch (x) { throw e; } }
+    } else if (e0 && e0.src === src.ServerRelativeUrl && e0.srcMod && new Date(src.TimeLastModified) > new Date(e0.srcMod)) {
+      var k = await choose('Your copy of ' + (label || src.Name), 'The original changed since you made your copy (it was saved ' + fmtTime(src.TimeLastModified) + ').', [['keep', 'Keep working on my copy'], ['fresh', 'Start a new copy from the latest file']]);
+      if (k === 'fresh') { await copyTo(src.ServerRelativeUrl, target, true); how = 'new'; }
+    }
+    await shelfPut(u.folder, function (it) {
+      var x = it[src.Name] || {};
+      if (how === 'new') x = { src: src.ServerRelativeUrl, srcMod: src.TimeLastModified, made: new Date().toISOString() };
+      if (label) x.amud = label;
+      it[src.Name] = x;
+    });
+    return { file: await fileMeta(target), how: how, folder: u.folder };
+  }
+  function docLink(f) { return SITE + '/_layouts/15/Doc.aspx?sourcedoc=%7B' + String(f.UniqueId).replace(/[{}]/g, '') + '%7D&action=edit'; }
+  function wordLink(f) { return 'ms-word:ofe|u|' + SITE + encodeURI(f.ServerRelativeUrl); }
+  function onWeb() { var p = platform(); return !p || /online/i.test(p); }
+  /* open a file: Word for the web in a new tab (in Word on the web), else the Word app; the card keeps both links */
+  function openFile(f, label, how) {
+    var u = onWeb() ? docLink(f) : wordLink(f);
+    try { window.open(u, '_blank', 'noopener'); } catch (e) { }
+    S.tool = 'shelf'; drawActs(); parkAll('');
+    var c = inCopies(f.ServerRelativeUrl), b = card(c ? 'Your copy' + (label ? ' of ' + label : '') : 'Opening ' + (label || f.Name));
+    b.innerHTML = '<p>' + (c ? (how === 'new' ? 'Your own copy is made and on your shelf. ' : 'This copy is on your shelf. ') + 'The original stays as it was.' : 'This is the amud’s own file.') + '</p>' +
+      '<p class="mut">' + esc(f.Name) + '</p>' +
+      '<p class="mut">It opens in a new ' + (onWeb() ? 'tab' : 'window') + '. If nothing opened, use a link:</p>' +
+      '<div class="row"><a class="btn pri" target="_blank" rel="noopener" href="' + esc(docLink(f)) + '">Open in the browser</a><a class="btn" href="' + esc(wordLink(f)) + '">Open in the Word app</a></div>' +
+      (c ? '<p class="mut">When you are done, <b>Submit</b> (in the bar) hands your copy in through My Desk, as from the site’s Editing Workshop.</p><div class="row"><button class="btn" type="button" data-k="shelf">My shelf</button></div>' : '');
+    var s = $('[data-k=shelf]', b); if (s) s.addEventListener('click', function () { open('shelf'); });
+  }
+  async function openAsCopy(label, src) {
+    if (!(await signedOrAsk('desk'))) return;
+    status('Finding ' + (label || 'the file') + '…', false, 0);
+    try { if (!src) src = await latestFile(label); }
+    catch (e) { status('Could not look up ' + label + ' (' + (e.message || e) + ').', true, 12000); return; }
+    if (!src) { status('There is no Word file for ' + label + ' yet.', true, 10000); return; }
+    if (inCopies(src.ServerRelativeUrl)) { status(''); openFile(src, label, 'kept'); return; }
+    status('Making your copy of ' + (label || src.Name) + '…', false, 0);
+    var r;
+    try { r = await makeCopy(src, label); }
+    catch (e) { status('Could not make your copy (' + (e.message || e) + '). Opening the original instead.', true, 15000); openFile(src, label); return; }
+    if (r.none) { status('You have no Workshop copies folder yet, so the original opens. Ask R’ Bressler to add you.', true, 15000); openFile(src, label); return; }
+    status(r.how === 'new' ? 'Your copy of ' + (label || src.Name) + ' is on your shelf.' : 'Opening your copy from your shelf.', false, 10000);
+    openFile(r.file, label, r.how);
+    return true;
+  }
+  /* the desk in the pane: its Open links open my copy */
+  function deskClick(e) {
+    if (!pref('copyOpen')) return;
+    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null; if (!a) return;
+    var sh = a.closest('article.dksheet'); if (!sh || a.closest('section.dkgfx, section.dken, section.dkgp')) return;
+    var h = a.getAttribute('href') || '';
+    if (!/Open-Amud\.aspx|Doc\.aspx\?sourcedoc=|\.docx(\?|#|$)/i.test(h)) return;
+    var am = sh.querySelector('.dkam'), label = am ? am.textContent.trim() : '';
+    if (!parseAmud(label)) return;
+    e.preventDefault(); e.stopPropagation();
+    linkFile(h).then(function (src) { openAsCopy(label, src); });
+  }
+  function markSent(name, sentAs) {
+    me().then(function (u) {
+      if (!u.folder) return;
+      return shelfPut(u.folder, function (it) { var x = it[name] || {}; x.sent = { at: new Date().toISOString(), name: sentAs }; it[name] = x; });
+    })['catch'](function () { });
+  }
+
+  /* the line above Picked: on an original, the offer to make my copy; on my copy, that it is mine */
+  function drawCopy() {
+    var box = $('#waCopy'); if (!box) return;
+    var D = S.doc || {};
+    if (!D.path) { box.innerHTML = ''; return; }
+    if (inCopies(D.path)) {
+      box.className = 'wa-copy mine';
+      box.innerHTML = '<span>✎ <b>Your copy.</b> Only you can see it; the original stays as it was.</span><button type="button" class="lnk" data-k="shelf">My shelf</button>';
+    } else {
+      var hid = false; try { hid = sessionStorage.getItem('mdyWAnocopy') === D.path; } catch (e) { }
+      if (S.copyMade) { box.className = 'wa-copy offer'; box.innerHTML = '<span><b>Your copy is open in its own ' + (onWeb() ? 'tab' : 'window') + '.</b> This one is still the original: close it so you don’t edit the original by mistake.</span><button type="button" class="lnk" data-k="shelf">My shelf</button>'; }
+      else if (!pref('copyOffer') || hid || !D.amud) { box.innerHTML = ''; box.className = 'wa-copy'; return; }
+      else {
+      box.className = 'wa-copy offer';
+      box.innerHTML = '<span><b>This is the original.</b> Work on your own copy instead: it goes on your shelf, as in the site’s Editing Workshop.</span>' +
+        '<span class="cb"><button type="button" class="btn pri" data-k="mk">Make my copy</button><button type="button" class="lnk" data-k="no">Not now</button></span>';
+      }
+    }
+    $$('[data-k]', box).forEach(function (x) { x.addEventListener('click', function () {
+      var k = x.dataset.k;
+      if (k === 'shelf') return open('shelf');
+      if (k === 'no') { try { sessionStorage.setItem('mdyWAnocopy', D.path); } catch (e) { } drawCopy(); return; }
+      if (k === 'mk') { x.disabled = true; fileMeta(D.path).then(function (src) { return openAsCopy(D.amud, src).then(function (ok) { if (ok) { S.copyMade = true; drawCopy(); } }); }, function (e) { status('Could not read this file on the site (' + (e.message || e) + ').', true, 10000); }).then(function () { x.disabled = false; }); }
+    }); });
+  }
+
+  /* ---------- MY SHELF: my copies ---------- */
+  TOOLS.shelf = async function () {
+    var b = card('My shelf', '<a class="x lnk" target="_blank" rel="noopener" href="' + esc(SITE + '/SitePages/My-Desk.aspx') + '">On the site ↗</a>');
+    if (!(await need(['sp'], b, function () { open('shelf'); }))) return;
+    b.innerHTML = '<p class="mut"><span class="spin"></span> Reading your shelf…</p>';
+    var u, L, sh;
+    try { u = await me(); if (!u.folder) { b.innerHTML = '<p>You have no Workshop copies folder yet. Ask R’ Bressler to add you.</p>'; return; } L = await copyFiles(u.folder); sh = await shelfRead(u.folder); }
+    catch (e) { b.innerHTML = '<p class="mut">Your shelf did not open (' + esc(e.message || e) + ').</p>'; return; }
+    var D = S.doc || {}, it = sh.items;
+    if (!L.length) { b.innerHTML = '<p>Your shelf is empty.</p><p class="mut">Open an amud from your desk (or press Next ›) and your own copy is made and put here. On an original, <b>Make my copy</b> does the same.</p>'; return; }
+    L.sort(function (x, y) { return String(y.TimeLastModified).localeCompare(String(x.TimeLastModified)); });
+    b.innerHTML = '<p class="mut" style="margin-top:0">Only you can see these. The same shelf as on the site’s My Desk and Editing Workshop.</p>' + L.map(function (f, i) {
+      var e = it[f.Name] || {}, now = D.path && D.path.toLowerCase() === f.ServerRelativeUrl.toLowerCase();
+      return '<div class="hit' + (now ? ' now' : '') + '" data-i="' + i + '"><div class="meta"><b>' + esc(e.amud || f.Name) + '</b>' + (e.sent ? '<span class="tag ok">handed in ' + esc(fmtTime(e.sent.at)) + '</span>' : '') + (now ? '<span class="tag">open now</span>' : '') + '<span class="chg"></span></div>' +
+        '<div class="mut">' + esc(f.Name) + ' · saved ' + esc(fmtTime(f.TimeLastModified)) + (e.made ? ' · made ' + esc(fmtTime(e.made)) : '') + '</div>' +
+        '<div class="acts">' + (now ? '' : '<button class="btn pri" type="button" data-k="open">Open</button>') + (now ? '' : '<button class="btn" type="button" data-k="del">Delete</button>') + '</div></div>';
+    }).join('');
+    $$('.hit', b).forEach(function (h) {
+      var f = L[+h.dataset.i], e = it[f.Name] || {};
+      var o = $('[data-k=open]', h); if (o) o.addEventListener('click', function () { openFile(f, e.amud, 'kept'); });
+      var d = $('[data-k=del]', h);
+      if (d) d.addEventListener('click', async function () {
+        if (!d.dataset.sure) { d.dataset.sure = '1'; d.textContent = 'Sure? Delete it'; d.classList.add('pri'); setTimeout(function () { if (d.isConnected && d.dataset.sure) { delete d.dataset.sure; d.textContent = 'Delete'; d.classList.remove('pri'); } }, 6000); return; }
+        d.disabled = true; d.textContent = 'Deleting…';
+        try {
+          if (!inCopies(f.ServerRelativeUrl) || f.ServerRelativeUrl.toLowerCase().indexOf(u.folder.toLowerCase() + '/') !== 0) throw new Error('only drafts on your shelf can be deleted');
+          await sp(fileApi(f.ServerRelativeUrl) + '/recycle()', { method: 'POST' });
+          await shelfPut(u.folder, function (x) { delete x[f.Name]; })['catch'](function () { });
+          h.innerHTML = '<p class="mut">Deleted ' + esc(f.Name) + '. The site’s Recycle bin keeps it for 93 days.</p>';
+        } catch (er) { d.disabled = false; d.textContent = 'Delete'; delete d.dataset.sure; status('Not deleted: ' + (er.message || er) + '.', true, 10000); }
+      });
+      /* has the original changed since the copy was made? */
+      if (e.src && e.srcMod) fileMeta(e.src).then(function (s) { if (new Date(s.TimeLastModified) > new Date(e.srcMod)) $('.chg', h).innerHTML = '<span class="tag fix" title="Saved ' + esc(fmtTime(s.TimeLastModified)) + '">the original changed since</span>'; }, function () { });
+    });
+  };
+
   /* ---------- KEYBOARD: the same keys in the pane and (from the 1.1 manifest) in the document ---------- */
   var KEYS = [
     ['F', 'find', 'Find the picked words in this document'], ['E', 'all', 'Everywhere: every amud of the masechta'], ['G', 'guide', 'Search the Guide (Hebrew without nikkud)'],
@@ -1587,6 +1852,7 @@
     var L = [
       ['sht', 'Shtender', 'The daf, the Mesivta and every source for ' + (D.amud || 'the amud') + ', here in the pane'],
       ['desk', 'My Desk', 'Your desk, as on the site: deadlines, hand-in, notes'],
+      ['shelf', 'My shelf', 'Your own copies of amudim (the site’s Workshop copies): open or delete them'],
       ['notes', 'Comments in this document', 'Every Word comment and reply; click one to go to it'],
       ['note', 'Add it to my notes', 'Your own notes on this amud, kept on this computer'],
       ['fbk', 'Feedback about this', 'Goes to R’ Bressler, with the amud and the phrase filled in'],
@@ -1649,6 +1915,8 @@
   TOOLS.set = function () {
     var b = card('Settings');
     b.innerHTML = '<div class="set"><label><input type="checkbox" data-p="follow"><span><b>Follow my selection.</b> While Find, Everywhere, Look up or Rendered is open, picking new words runs it again.</span></label>' +
+      '<label><input type="checkbox" data-p="copyOpen"><span><b>Open my own copy.</b> Opening an amud from the desk here, or Next ›, makes your copy (or reuses it), puts it on your shelf and opens it, as the site’s Editing Workshop does.</span></label>' +
+      '<label><input type="checkbox" data-p="copyOffer"><span><b>Offer to make my copy</b> when the document open is an amud’s original file.</span></label>' +
       '<label><input type="checkbox" data-p="clComment"><span><b>Mark Chaim Levy’s edits with a comment</b> (“Chaim Levy: …”, his reason). Word writes tracked changes under your own name; the comment shows they were his.</span></label></div>' +
       '<p class="mut">Editing Workshop in Word ' + VERSION + (A.mode ? ' · sign-in: ' + (A.mode === 'naa' ? 'Office' : A.mode === 'dialog' ? 'window' : A.mode) : '') + (A.user ? ' · ' + esc(A.user) : '') + ' · ' + esc(platform()) + '</p>' +
       (A.lastErr ? '<p class="mut">Last sign-in error: ' + esc(A.lastErr) + '</p>' : '') +
@@ -1674,6 +1942,7 @@
     b.innerHTML = '<details class="hs" open><summary>Getting started</summary><ol><li>Open an amud’s file in Word. Its name tells the pane which amud it is (BER17a…), shown under the title.</li><li>Press <b>Sign in</b> once with your Aleh Zayis account. Word remembers it.</li><li><b>Pick words</b> in the document: double-click a word or drag over a phrase. They show under Picked.</li><li>Press a button below them. With <i>Follow my selection</i> on (Settings), picking new words runs the open tool again.</li></ol></details>' +
       '<details class="hs" open><summary>The tools</summary>' + tools.map(function (t) { return '<p><b>' + esc(t[0]) + '</b>: ' + esc(t[1]) + '</p>'; }).join('') + '</details>' +
       '<details class="hs"><summary>Your amud: the bar under the title</summary><p>It shows the amud’s stage and deadline from your desk. <b>Desk</b> opens your own My Desk in the pane, the same as on the site. <b>Submit</b> hands this document in through My Desk’s own form: the amud and the file are filled in for you; check the stage, add a note and press Send. Before it is handed in, the Hebrew guard repairs nikkud marks Word for the web split off (only in the copy handed in). <b>Next ›</b> opens the next amud on your desk, in a new tab.</p></details>' +
+      '<details class="hs" open><summary>Your own copy and your shelf</summary><p>Opening an amud from the desk in the pane, or pressing <b>Next ›</b>, makes your own copy of its latest file (or opens the one you already have) and puts it on your shelf, the same shelf as on the site. The original is never touched. When the document open is an original, the line under the title offers <b>Make my copy</b>. <b>Submit</b> from your copy hands it in through My Desk as usual. ⋯ › My shelf lists your copies. Settings can switch both off.</p></details>' +
       '<details class="hs" open><summary>Keyboard shortcuts</summary><p class="mut">Ctrl+Alt+Shift with a letter (on a Mac, ⌘+⌥+⇧). They work in the pane, and in the document once R’ Bressler has put up the add-in’s newest file.</p><table class="keys">' +
       KEYS.map(function (k) { return '<tr><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>' + k[0] + '</kbd></td><td>' + esc(k[2]) + '</td></tr>'; }).join('') + '<tr><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd></td><td>Open this pane (from the document)</td></tr><tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>Send to Claude (in Ask Claude)</td></tr></table></details>' +
       '<details class="hs"><summary>Signing in and your account</summary><p>Use your Aleh Zayis account (…@alehzayismdy.onmicrosoft.com) in Word: the Workshop button is then on the Home tab by itself (in Word in the browser it may sit under the ⋯ at the right end of the ribbon). Signed in to Word with a personal account? Word in the browser can still take it: download <a target="_blank" rel="noopener" href="https://yaakov-bressler.github.io/mdy-team-app/word/manifest.xml">the add-in file</a>, then Home › Add-ins › More Settings › Upload My Add-in and choose it (once per browser).</p><p>The pane only reads or changes what you already can on the site. It reads the document when you pick words or press a button. Chaim Levy’s edits go in only when you press Apply, as tracked changes under your name.</p></details>' +
@@ -1688,7 +1957,7 @@
     S.doc = docInfo();
     $('#waAmud').textContent = S.doc.amud || S.doc.name || '';
     $('#waAmud').title = S.doc.name || '';
-    drawPicked(); drawActs(); drawWho(); drawBar(null);
+    drawPicked(); drawActs(); drawWho(); drawBar(null); drawCopy();
     S.tool = null;
     panel.innerHTML = '';
     TOOLS.help(); S.tool = null; drawActs();
