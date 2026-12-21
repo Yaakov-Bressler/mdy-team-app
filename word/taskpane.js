@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.1.0';
+  var VERSION = '1.1.1';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -141,7 +141,7 @@
       try { took(naaResult(kind, await withTimeout(A.pca.acquireTokenSilent(req), 20000))); return fresh(kind); }
       catch (e) {
         if (!interactive) throw signInNeeded(e);
-        try { took(naaResult(kind, await withTimeout(A.pca.acquireTokenPopup(req), 90000))); return fresh(kind); }
+        try { took(naaResult(kind, await withTimeout(A.pca.acquireTokenPopup(req), 45000))); return fresh(kind); }
         catch (e2) {
           A.lastErr = (e2.errorCode ? e2.errorCode + ': ' : '') + (e2.message || e2);
           /* Office's sign-in hung or was refused: the next press of Sign in uses the sign-in window (auth.html) */
@@ -180,7 +180,7 @@
   }
   async function signIn(btn) {
     if (btn) { btn.disabled = true; btn.textContent = 'Signing in…'; }
-    try { await token('sp', true); await token('id', true); status('Signed in as ' + (A.name || A.user) + '.'); setTimeout(function () { barRefresh(); }, 500); return true; }
+    try { await token('sp', true); spOk = true; await token('id', true); status('Signed in as ' + (A.name || A.user) + '.'); setTimeout(function () { barRefresh(); }, 500); return true; }
     catch (e) { A.lastErr = A.lastErr || ((e.errorCode ? e.errorCode + ': ' : '') + (e.message || e)); status(e.message || String(e), true, 12000); return false; }
     finally { drawWho(); if (btn) { btn.disabled = false; btn.textContent = 'Sign in'; } }
   }
@@ -1103,9 +1103,10 @@
         var hits = [];
         ds.forEach(function (d) {
           var bb = $('.srcb .he b', d), dh = bb ? bb.textContent : '';
+          if (!dh) { var he = $('.srcb .he', d), ht = he ? he.textContent : ''; var cut = ht.search(/\s[\u2013\u2014-]\s|[.:]/); dh = cut > 0 && cut < 90 ? ht.slice(0, cut) : ''; }
           if (dh) $('.dh', d).textContent = ' · ' + shortT(dh, 50);
           var dt = bareToks(dh), n = 0; dt.forEach(function (w) { if (qs[loose(w)]) n++; });
-          if (dt.length && n >= Math.min(2, dt.length)) hits.push(d);
+          if (dt.length && n >= Math.min(2, dt.length, q.length)) hits.push(d);
         });
         hits.reverse().forEach(function (d) { d.classList.add('on'); d.parentNode.insertBefore(d, $('details.src', sec)); });
         if (hits.length) { hits[hits.length - 1].open = true; $('h4 .tag', sec).textContent = hits.length + ' on these words · ' + ds.length; }
@@ -1324,16 +1325,19 @@
   /* the amud bar: stage and deadline from the desk, Submit, Next amud */
   function drawBar(info) {
     var bar = $('#waBar'); if (!bar) return;
+    if (info == null && S.doc && S.doc.amud && !spOk) info = 'out';
     var D = S.doc || {}, s = info && info.s, f = info && info.f;
-    var line = D.amud ? (s ? '<b>' + esc(s.stage || '') + '</b>' + (s.due || f.due ? ' · ' + esc(s.due || f.due) : '') + (f.title ? ' · ' + esc(shortT(f.title, 40)) : '') : (info === false ? 'Not on your desk' : '<span class="spin"></span> reading your desk…')) : 'Open an amud’s file to see its stage and deadline';
+    var line = D.amud ? (s ? '<b>' + esc(s.stage || '') + '</b>' + (s.due || f.due ? ' · ' + esc(s.due || f.due) : '') + (f.title ? ' · ' + esc(shortT(f.title, 40)) : '') : (info === false ? 'Not on your desk' : info === 'out' ? 'Sign in to see its stage and deadline' : '<span class="spin"></span> reading your desk…')) : 'Open an amud’s file to see its stage and deadline';
     bar.innerHTML = '<div class="ab-l" title="' + esc(s ? s.stage + ' · ' + (s.due || f.due || '') + ' · ' + (f.title || '') : '') + '">' + line + '</div><div class="ab-b">' +
       '<button type="button" data-a="desk" title="My Desk in the pane (Ctrl+Alt+Shift+D)">Desk</button>' +
       (D.amud ? '<button type="button" data-a="submit" title="Hand this amud in through My Desk (Ctrl+Alt+Shift+U)">Submit</button>' : '') +
       '<button type="button" data-a="next" title="Open the next amud on your desk (Ctrl+Alt+Shift+N)"' + (S.nextHot ? ' class="hot"' : '') + '>Next ›</button></div>';
     $$('button', bar).forEach(function (x) { x.addEventListener('click', function () { act(x.dataset.a); }); });
   }
+  var spOk = false;   /* signed in to the site (silently or by Sign in) */
   function barRefresh(fresh) {
     if (!S.doc || !S.doc.amud) { drawBar(null); return; }
+    if (!spOk) { drawBar('out'); return; }
     drawBar(undefined);
     deskInfo(fresh).then(function (F) { var h = findSheet(F, S.doc.amud); S.sheet = h; drawBar(h || false); }, function () { drawBar(false); });
   }
@@ -1529,7 +1533,7 @@
       var list = L.filter(function (c) { return show === 'all' || !c.done; });
       b.innerHTML = '<div class="tabs"><button type="button" data-s="open"' + (show === 'open' ? ' class="on"' : '') + '>Open (' + L.filter(function (c) { return !c.done; }).length + ')</button><button type="button" data-s="all"' + (show === 'all' ? ' class="on"' : '') + '>All (' + L.length + ')</button></div>' +
         (list.length ? list.map(function (c, i) {
-          return '<div class="hit click" data-id="' + esc(c.id) + '"><div class="meta"><b>' + esc(c.who || '') + '</b><span>' + esc(fmtTime(c.at)) + '</span>' + (c.done ? '<span class="tag ok">resolved</span>' : '') + '</div>' + (c.on ? '<div class="mut" dir="auto">on “' + hebSpan(shortT(c.on, 90)) + '”</div>' : '') + '<div class="txt" dir="auto">' + hebSpan(c.text) + '</div>' +
+          return '<div class="hit click" data-id="' + esc(c.id) + '"><div class="meta"><b>' + esc(c.who || '') + '</b><span>' + esc(c.at && new Date(c.at).getFullYear() > 2000 ? fmtTime(c.at) : '') + '</span>' + (c.done ? '<span class="tag ok">resolved</span>' : '') + '</div>' + (c.on ? '<div class="mut" dir="auto">on “' + hebSpan(shortT(c.on, 90)) + '”</div>' : '') + '<div class="txt" dir="auto">' + hebSpan(c.text) + '</div>' +
             c.replies.map(function (r) { return '<div class="rep" dir="auto"><b>' + esc(r.who || '') + ':</b> ' + hebSpan(r.text) + '</div>'; }).join('') + '</div>';
         }).join('') : '<p class="mut">No ' + (show === 'open' ? 'open ' : '') + 'comments.</p>');
       $$('.tabs button', b).forEach(function (x) { x.addEventListener('click', function () { show = x.dataset.s; save('cmShow', show); draw(); }); });
@@ -1695,7 +1699,6 @@
     await authInit();
     drawWho();
     /* signed in already (Office's own sign-in): no button to press */
-    var spOk = false;
     try { await token('sp', false); spOk = true; await token('id', false); } catch (e) { }
     drawWho();
     /* signed in: read the desk out of sight for the amud bar (its stage and deadline) */
