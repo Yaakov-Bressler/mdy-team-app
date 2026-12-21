@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.5.0';
+  var VERSION = '1.5.1';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -1726,6 +1726,20 @@
     return aclP;
   }
   function aclEd() { var b = BOX.acl; return b && $('.mdyAsk .ed', b); }
+  /* the chat fills the pane (as the Shtender does): the card is scrolled up under the header and the conversation
+     takes the height left over above the question box, so answers are read in the pane without scrolling it */
+  function aclFit(box) {
+    try {
+      var log = $('.mdyAsk .log', box); if (!log) return;
+      var hdr = $('.wa-top'), hb = hdr ? hdr.getBoundingClientRect().bottom : 0, cardEl = box.closest('.wa-card') || box;
+      var top = cardEl.getBoundingClientRect().top;
+      if (Math.abs(top - hb - 4) > 2) { panel.style.minHeight = Math.max(0, window.innerHeight - hb) + 'px'; window.scrollBy(0, top - hb - 4); }
+      var below = cardEl.getBoundingClientRect().bottom - log.getBoundingClientRect().bottom;
+      var h = Math.max(200, Math.floor(window.innerHeight - log.getBoundingClientRect().top - below - 6));
+      log.style.minHeight = log.style.maxHeight = h + 'px';
+    } catch (e) { }
+  }
+  window.addEventListener('resize', function () { var b = BOX.acl; if (b && b.isConnected && S.tool === 'acl') { clearTimeout(b.__ft); b.__ft = setTimeout(function () { aclFit(b); }, 150); } });
   function aclCaret(ed) {
     try { ed.focus(); var sel = window.getSelection(), rg = document.createRange(); rg.selectNodeContents(ed); rg.collapse(false); sel.removeAllRanges(); sel.addRange(rg); } catch (e) { }
   }
@@ -1759,6 +1773,7 @@
     if (arg && arg.q) aclSend(arg.q);
     else if (S.pick && S.aclFrom !== S.pick) aclPut(arg === 'pick');
     else { var ed = aclEd(); if (ed) aclCaret(ed); }
+    aclFit(box); setTimeout(function () { aclFit(box); }, 300);
   };
   /* links to the site's Ask page (Chaya's answers, Help & FAQ) open the chat here instead of the browser */
   document.addEventListener('click', function (e) {

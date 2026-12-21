@@ -227,15 +227,17 @@ ol.home li { margin-bottom: 4px; }
 /* 1.5.0 Ask Chaim Levy: the site's Ask page (MDY Lookup 'ask' mode) in the pane, made to fit a narrow column */
 .wa-acl { background: #fff; border: 1px solid #dde1e6; border-radius: 10px; overflow: hidden; }
 .wa-acl .mdyAsk { max-width: none; }
-.wa-acl .mdyAsk .hero { border-radius: 0; padding: 8px 10px; gap: 8px; }
+.wa-acl .mdyAsk .hero { border-radius: 0; padding: 6px 10px; gap: 8px; flex-wrap: nowrap !important; }
+.wa-acl .mdyAsk .who { display: none; }
+.wa-acl .mdyAsk .new { margin-left: auto !important; }
 .wa-acl .mdyAsk .hero:after, .wa-acl .mdyAsk .tagline, .wa-acl .mdyAsk .srcs, .wa-acl .mdyAsk .tb .lbl, .wa-acl .mdyAsk .hint .keys { display: none; }
-.wa-acl .mdyAsk .av { width: 34px; height: 34px; }
+.wa-acl .mdyAsk .av { width: 30px; height: 30px; }
 .wa-acl .mdyAsk .av .bot { font-size: 8px; padding: 2px 3px; right: -4px; }
 .wa-acl .mdyAsk h2 { font-size: 17px; gap: 6px; }
 .wa-acl .mdyAsk h2 .tag { font-size: 8.5px; padding: 3px 6px; }
 .wa-acl .mdyAsk .new { font-size: 12px; padding: 5px 9px 5px 7px; }
 .wa-acl .mdyAsk .body { border: 0; border-radius: 0; box-shadow: none; }
-.wa-acl .mdyAsk .log { padding: 10px 8px 4px; min-height: 160px; max-height: calc(100vh - 330px); }
+.wa-acl .mdyAsk .log { padding: 10px 8px 4px; min-height: 200px; max-height: calc(100vh - 260px); }
 .wa-acl .mdyAsk .row { gap: 6px; margin-bottom: 12px; }
 .wa-acl .mdyAsk .mini { width: 24px; height: 24px; margin-top: 18px; }
 .wa-acl .mdyAsk .col { max-width: calc(100% - 30px); }
@@ -252,7 +254,10 @@ ol.home li { margin-bottom: 4px; }
 .wa-acl .mdyAsk .tries small { font-size: 11.5px; }
 .wa-acl .mdyAsk .composer { padding: 8px; border-radius: 0; }
 .wa-acl .mdyAsk .ed { font-size: 13.5px; padding: 8px 10px 2px; max-height: 160px; }
-.wa-acl .mdyAsk .hint { font-size: 11px; }
+.wa-acl .mdyAsk .hint { font-size: 11px; margin-top: 5px; }
+.wa-acl .mdyAsk .hint .note { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; cursor: help; }
+.wa-acl .mdyAsk .hint .note:hover { white-space: normal; }
+.wa-acl .mdyAsk .hint .note svg { vertical-align: -2px; margin-right: 4px; }
 /* 1.5.0 the Selection tab: grouped actions; dimmed ones say what they need when clicked */
 .wa-acts .wa-sel.fold { display: none; }
 .wa-sel .wa-selh { margin: 0 0 6px; font-size: 12px; color: var(--m); }
