@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.6.2';
+  var VERSION = '1.6.3';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -324,18 +324,124 @@
       });
     } catch (e) { return S.para; }
   }
+  /* ---------- an edit written with the least redlining (YB 23 Dec: "make the accept edits from claude or chaim levy in the
+     addon use minimal redlining at the character level"): only the letters that change are struck out and put in, so
+     "mean" -> "means" is one added s, and everything between two changes keeps its own formatting, comments and history ---------- */
+  function foldQ(s) { return String(s).replace(/[‘’]/g, "'").replace(/[“”]/g, '"'); }
+  /* where two words differ, as [from, to, from, to] in each: what they share at the start and the end stays, and so does
+     any stretch of three letters or more between */
+  function charOps(a, b, da, db) {
+    var n = Math.min(a.length, b.length), p = 0, z = 0; while (p < n && a[p] === b[p]) p++; while (z < n - p && a[a.length - 1 - z] === b[b.length - 1 - z]) z++;
+    var x = a.slice(p, a.length - z), y = b.slice(p, b.length - z), L = 0, ia = 0, ib = 0; da = (da || 0) + p; db = (db || 0) + p;
+    if (!x && !y) return [];
+    for (var i = 0; i < x.length; i++) for (var j = 0; j < y.length; j++) { var k = 0; while (i + k < x.length && j + k < y.length && x[i + k] === y[j + k]) k++; if (k > L) { L = k; ia = i; ib = j; } }
+    if (L >= 3) return charOps(x.slice(0, ia), y.slice(0, ib), da, db).concat(charOps(x.slice(ia + L), y.slice(ib + L), da + ia + L, db + ib + L));
+    return [[da, da + x.length, db, db + y.length]];
+  }
+  /* what to strike out of a and put in to get b. A word that keeps too few of its letters (under half of the shorter word,
+     or a third of the longer) is another word, and changes whole: "said" -> "asked" with one letter kept would be harder to read, not easier */
+  function redline(a, b) {
+    var re = /[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}]+)*|\s+|[^\p{L}\p{M}\p{N}\s]/gu, A = a.match(re) || [], B = b.match(re) || [], n = A.length, m = B.length, D = [], memo = {}, i, j;
+    function kind(t) { return /[\p{L}\p{N}]/u.test(t) ? 'w' : /\s/.test(t) ? 's' : 'p'; }
+    function pair(x, y) {
+      var k = x + '\n' + y; if (memo[k]) return memo[k];
+      var O = x === y ? [] : kind(x) === 'w' ? charOps(x, y) : [[0, x.length, 0, y.length]], gone = 0; O.forEach(function (o) { gone += o[1] - o[0]; });
+      if (O.length && ((x.length - gone) * 2 < Math.min(x.length, y.length) || (x.length - gone) * 3 < Math.max(x.length, y.length))) O = [[0, x.length, 0, y.length]];
+      var c = 0; O.forEach(function (o) { c += o[1] - o[0] + o[3] - o[2] + 0.5; }); return (memo[k] = { o: O, c: c });
+    }
+    for (i = 0; i <= n; i++) { D[i] = []; for (j = 0; j <= m; j++) {
+      if (!i && !j) { D[i][j] = [0, '']; continue; }
+      var best = [Infinity, ''];
+      if (i && j && kind(A[i - 1]) === kind(B[j - 1])) best = [D[i - 1][j - 1][0] + pair(A[i - 1], B[j - 1]).c, 'x'];
+      if (i && D[i - 1][j][0] + A[i - 1].length + 0.5 < best[0]) best = [D[i - 1][j][0] + A[i - 1].length + 0.5, '-'];
+      if (j && D[i][j - 1][0] + B[j - 1].length + 0.5 < best[0]) best = [D[i][j - 1][0] + B[j - 1].length + 0.5, '+'];
+      D[i][j] = best;
+    } }
+    var O = [], x = a.length, y = b.length; i = n; j = m;
+    while (i || j) {
+      var w = D[i][j][1];
+      if (w === 'x') { i--; j--; x -= A[i].length; y -= B[j].length; pair(A[i], B[j]).o.slice().reverse().forEach(function (o) { O.push([x + o[0], x + o[1], y + o[2], y + o[3]]); }); }
+      else if (w === '-') { i--; x -= A[i].length; O.push([x, x + A[i].length, y, y]); }
+      else { j--; y -= B[j].length; O.push([x, x, y, y + B[j].length]); }
+    }
+    var out = []; O.reverse().forEach(function (o) { var q = out[out.length - 1]; if (q && q[1] === o[0] && q[3] === o[2]) { q[1] = o[1]; q[3] = o[3]; } else out.push(o.slice()); });
+    return out;
+  }
+  /* the changes for turning text T (its italics letter by letter in I: true, false, or null when not known) into u, the
+     new text with its italics: ops {a, b, to, it} and, where letters stay but their italics change, fmt {a, b, it} */
+  function leastPlan(T, u, I) {
+    var N = u.plain, J = []; for (var i = 0; i < N.length; i++) J.push(false);
+    u.ital.forEach(function (x) { for (var k = 0; k < x[1].length; k++) J[x[0] + k] = true; });
+    var O = redline(T, N), ops = O.map(function (o) { return { a: o[0], b: o[1], to: N.slice(o[2], o[3]), it: J.slice(o[2], o[3]) }; }), fmt = [], a = 0, b = 0;
+    /* a new text with no italics marked says nothing about the words that stay, unless the italics are the whole change */
+    if (u.has || !O.length) O.concat([[T.length, T.length, N.length, N.length]]).forEach(function (o) {
+      for (; a < o[0]; a++, b++) {
+        var want = J[b], q = fmt[fmt.length - 1]; if (I[a] === want || (I[a] === null && !want && O.length)) continue;
+        if (q && q.b === a && q.it === want) q.b++; else fmt.push({ a: a, b: a + 1, it: want });
+      }
+      a = o[1]; b = o[3];
+    });
+    fmt = fmt.filter(function (f) { while (f.a < f.b && /\s/.test(T[f.a])) f.a++; while (f.b > f.a && /\s/.test(T[f.b - 1])) f.b--; return /[\p{L}\p{N}]/u.test(T.slice(f.a, f.b)); });
+    return { ops: ops, fmt: fmt };
+  }
+  /* ranges for stretches [from, to) of a host (a range or a paragraph) that reads T. Word has no way to ask for "letters 5
+     to 8", so the first and the last letter of each are found with its search and counted. null when the count does not
+     come out. mixed: the host may have struck out letters in it, which the search finds too */
+  async function spots(ctx, host, T, want, mixed) {
+    var F = foldQ(T), C = {}, K; want.forEach(function (w) { C[T[w[0]]] = 1; C[T[w[1] - 1]] = 1; }); K = Object.keys(C); if (!K.length) return [];
+    var R = K.map(function (c) { var x = host.search(wq(c), { matchCase: true }); x.load('items/text'); return x; }); await ctx.sync();
+    function fit(c, items) {   /* a straight quotation mark also finds the curly ones, in some Words */
+      var P = [[], []]; for (var i = 0; i < T.length; i++) { if (F[i] === foldQ(c)) P[0].push(i); if (T[i] === c) P[1].push(i); }
+      var p = P.filter(function (p) { return p.length === items.length; })[0]; if (!p) return false;
+      C[c] = {}; p.forEach(function (at, i) { C[c][at] = items[i]; }); return true;
+    }
+    var left = K.map(function (c, i) { return i; }).filter(function (i) { return mixed || !fit(K[i], R[i].items); });
+    if (left.length) {
+      if (!canReviewed()) return null;
+      var V = left.map(function (i) { return R[i].items.map(function (x) { return x.getReviewedText('Current'); }); }); await ctx.sync();
+      if (!left.every(function (i, k) { return fit(K[i], R[i].items.filter(function (x, q) { return String(V[k][q].value || '').replace(/[\r\n]/g, ''); })); })) return null;
+    }
+    return want.map(function (w) { var s = C[T[w[0]]][w[0]], e = C[T[w[1] - 1]][w[1] - 1]; return w[1] - w[0] < 2 ? s : s.expandTo(e); });
+  }
+  /* italics on parts of nr, which reads plain: ital = [[from, text]] */
+  async function italOn(ctx, nr, plain, ital) {
+    for (var i = 0; i < ital.length; i++) {
+      var w = ital[i][1], n = plain.slice(0, ital[i][0]).split(w).length - 1, rs = nr.search(wq(w), { matchCase: true }); rs.load('items'); await ctx.sync();
+      if (rs.items[n]) rs.items[n].font.italic = true;
+    }
+  }
+  /* gets such an edit ready (nothing is changed yet): a function that writes it, or null when it has to go in whole.
+     h: { host, text, at, r, mixed }: r is the stretch to change, letters at to at + find.length of a host that reads text */
+  async function leastReady(ctx, h, find, md) {
+    var T = h.text.slice(h.at, h.at + find.length), u = unmark(md); if (!T || !u.plain || foldQ(T) !== foldQ(find)) return null;
+    /* the document's curly quotation marks stay where the suggestion only typed them straight */
+    if (/[‘’“”]/.test(T) && /['"]/.test(u.plain)) { redline(foldQ(T), foldQ(u.plain)).concat([[T.length, 0, u.plain.length, 0]]).reduce(function (q, o) { for (var a = q[0], b = q[1]; a < o[0]; a++, b++) if (/['"]/.test(u.plain[b])) u.plain = u.plain.slice(0, b) + T[a] + u.plain.slice(b + 1); return [o[1], o[3]]; }, [0, 0]); u.ital = u.ital.map(function (x) { return [x[0], u.plain.slice(x[0], x[0] + x[1].length)]; }); }
+    var I = null, it = null; h.r.font.load('italic'); var ox = h.r.getOoxml(); await ctx.sync(); it = h.r.font.italic;
+    if (it !== true && it !== false) { var f = fitRuns(ooxmlRuns(ox.value), T); if (f && f.map(function (x) { return x[0]; }).join('') === T) { I = []; f.forEach(function (x) { for (var k = 0; k < x[0].length; k++) I.push(x[1]); }); } it = null; }
+    if (!I) I = T.split('').map(function () { return it; });
+    var P = leastPlan(T, u, I), some = u.has || I.some(function (x) { return x !== false; }); if (!P.ops.length && !P.fmt.length) return null;
+    /* letters only added go in after the letter before them (or before the one after, at the very start) */
+    var want = P.ops.map(function (o) { return o.b > o.a ? [o.a, o.b] : o.a ? [o.a - 1, o.a] : [0, 1]; }).concat(P.fmt.map(function (o) { return [o.a, o.b]; }));
+    var G = await spots(ctx, h.host, h.text, want.map(function (w) { return [w[0] + h.at, w[1] + h.at]; }), h.mixed); if (!G) return null;
+    return async function () {
+      P.fmt.forEach(function (o, i) { G[P.ops.length + i].font.italic = o.it; });
+      for (var i = P.ops.length - 1; i >= 0; i--) {
+        var o = P.ops[i], nr = G[i].insertText(o.to, o.b > o.a ? 'Replace' : o.a ? 'End' : 'Start'); if (!o.to || !some) continue;
+        var on = o.it.filter(Boolean).length; nr.font.italic = on === o.it.length; if (!on || on === o.it.length) continue;
+        var L = []; o.it.forEach(function (x, k) { if (x) { if (k && o.it[k - 1]) L[L.length - 1][1] += o.to[k]; else L.push([k, o.to[k]]); } });
+        await italOn(ctx, nr, o.to, L);
+      }
+      await ctx.sync();
+      return u.plain;
+    };
+  }
   /* write md (with *italics*) over range r: the text, then its italics exactly as marked; when nothing is marked and the
      old text was not italic, Word's own formatting stays as it is */
   async function writeMarked(ctx, r, md, wasItal) {
     var u = unmark(md), nr = r.insertText(u.plain, 'Replace');
     if (!u.has && !wasItal) return nr;
     try {
-      nr.font.italic = false;
-      for (var i = 0; i < u.ital.length; i++) {
-        var w = u.ital[i][1], before = u.plain.slice(0, u.ital[i][0]), n = before.split(w).length - 1;
-        var rs = nr.search(wq(w), { matchCase: true }); rs.load('items'); await ctx.sync();
-        if (rs.items[n]) rs.items[n].font.italic = true;
-      }
+      nr.font.italic = false; await italOn(ctx, nr, u.plain, u.ital);
     } catch (e) { }
     return nr;
   }
@@ -1287,19 +1393,35 @@
       var best = -1, bs = 0; txt.forEach(function (t, i) { var l = likeness(bag(t), bag(key)); if (l > bs) { bs = l; best = i; } });
       if (best > -1 && bs > 0.75) txt.forEach(function (t, i) { if (t === txt[best]) idx.push(i); });
     }
-    if (!idx.length && canNotes()) { var N = await noteHits(ctx, key, find); if (N) return N; }
-    return { rs: rs, ps: ps, idx: await liveHits(ctx, rs.items, idx, find, function (i) { return txt[i]; }) };
+    var H = !idx.length && canNotes() && await noteHits(ctx, key, find) || { rs: rs, ps: ps, idx: await liveHits(ctx, rs.items, idx, find, function (i) { return txt[i]; }) };
+    return (!H.idx.length || H.idx.part) && await spanHit(ctx, key, find) || H;
+  }
+  /* the words are there, but something was struck out between them (an edit put in before, letter by letter): Word's search
+     does not find them in one piece, so the paragraph is found by how it reads now, and the words by their first and
+     last letters */
+  async function spanHit(ctx, key, find) {
+    if (!canReviewed()) return null;
+    try {
+      var q = ctx.document.body.paragraphs, fns = canNotes() ? ctx.document.body.footnotes : null; q.load('items'); if (fns) fns.load('items'); await ctx.sync();
+      var N = fns ? fns.items.map(function (f) { var x = f.body.paragraphs; x.load('items'); return x; }) : []; if (N.length) await ctx.sync();
+      var L = q.items.map(function (p) { return { p: p, n: -1 }; }); N.forEach(function (x, i) { x.items.forEach(function (p) { L.push({ p: p, n: i }); }); });
+      L.forEach(function (x) { x.t = x.p.getReviewedText('Current'); }); await ctx.sync();
+      var g = bag(key), F = foldQ(find); L.forEach(function (x) { x.t = String(x.t.value || ''); var t = flat(clean(x.t)); x.s = t === key ? 2 : likeness(bag(t), g); });
+      var top = Math.max.apply(null, L.map(function (x) { return x.s; })); L = L.filter(function (x) { return x.s === top && foldQ(x.t).indexOf(F) > -1; }); if (top <= 0.75 || L.length !== 1) return null;
+      var h = L[0], at = foldQ(h.t).indexOf(F); if (at !== foldQ(h.t).lastIndexOf(F)) return null;
+      var G = await spots(ctx, h.p, h.t, [[at, at + find.length]], true); if (!G) return null;
+      return { rs: { items: [G[0]] }, ps: [h.p], idx: [0], span: { host: h.p, text: h.t, at: at, r: G[0], mixed: true }, note: h.n > -1 ? fns.items[h.n] : null, noteN: h.n + 1 };
+    } catch (e) { return null; }
   }
   /* Word's search also finds words inside a tracked deletion: with the same words struck out and put in again beside it,
      they were there "twice" and nothing could be applied. Only the hits still in the text count. */
   async function liveHits(ctx, items, idx, find, now) {   /* now(i): the hit's paragraph as it reads now */
     if (!idx.length || !canReviewed()) return idx;
     var R = null; try { R = idx.map(function (i) { return items[i].getReviewedText('Current'); }); await ctx.sync(); } catch (e) { return idx; }
-    var live = idx.filter(function (i, k) { return flat(clean(R[k].value)); });
-    if (!live.length) return now && flat(now(idx[0])).indexOf(flat(clean(find))) < 0 ? [] : idx;
-    if (live.length < 2) return live;
-    var same = idx.filter(function (i, k) { return flat(clean(R[k].value)) === flat(clean(find)); });
-    return same.length ? same : live;
+    var same = idx.filter(function (i, k) { return foldQ(flat(clean(R[k].value))) === foldQ(flat(clean(find))); }), live = idx.filter(function (i, k) { return flat(clean(R[k].value)); });
+    if (same.length) return same;
+    if (!live.length) live = now && flat(now(idx[0])).indexOf(flat(clean(find))) < 0 ? [] : idx;
+    live = live.slice(); live.part = true; return live;   /* part of the words found is struck out: they may stand whole elsewhere */
   }
   async function liveItems(ctx, rs, find) { var L = await liveHits(ctx, rs.items, rs.items.map(function (x, i) { return i; }), find); return L.map(function (i) { return rs.items[i]; }); }
   /* the same in the side notes, which the body's search does not reach */
@@ -1340,14 +1462,16 @@
       var hebBefore = hebOnly(p.text);
       if (HEB.test(r.text)) throw new Error('That would touch Hebrew: not applied.');
       var wasItal = false; try { r.font.load('italic'); await ctx.sync(); wasItal = r.font.italic !== false; } catch (x) { wasItal = false; }
+      var least = null; try { least = await leastReady(ctx, H.span || { host: r, text: r.text, at: 0, r: r }, e.find, e.replace || ''); } catch (x) { least = null; }
       var prev = doc.changeTrackingMode, off = !prev || /^off$/i.test(prev);
       if (off) doc.changeTrackingMode = 'TrackAll';
-      var nr = await writeMarked(ctx, r, e.replace || '', wasItal);
+      var put = least ? await least() : '', nr = least ? r : await writeMarked(ctx, r, e.replace || '', wasItal);
       if (pref('clComment') && e.why) { try { nr.insertComment('Chaim Levy: ' + String(e.why).replace(/\s*\[g:[^\]]*\]/g, '')); } catch (x) { } }
       await ctx.sync();
       if (off) { doc.changeTrackingMode = prev || 'Off'; await ctx.sync(); }
-      var p2 = nr.paragraphs.getFirst(); p2.load('text'); var now = canReviewed() ? p2.getReviewedText('Current') : null; await ctx.sync();
+      var p2 = least ? p : nr.paragraphs.getFirst(); p2.load('text'); var now = canReviewed() ? p2.getReviewedText('Current') : null; await ctx.sync();
       if (hebOnly(p2.text) !== hebBefore) status('Check the Hebrew of that paragraph: Word changed it (the edit itself had no Hebrew).', true, 0);
+      else if (put && now && flat(now.value).indexOf(flat(put)) < 0) status('Look at that change in the document: Word may not have put it in exactly.', true, 0);
       /* the paragraph as it reads now, for the next edit from the same card */
       return clean(now ? now.value : p2.text);
     });
