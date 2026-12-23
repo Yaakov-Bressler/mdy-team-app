@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.6.0';
+  var VERSION = '1.6.1';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -416,7 +416,7 @@
       else { var ps = ctx.document.body.paragraphs; ps.load('items'); await ctx.sync(); host = ps.items[h.p]; }
       if (!host) throw new Error('That place is gone: the document changed. Find again.');
       var rs = host.search(wq(h.exact), { matchCase: true }); rs.load('items'); await ctx.sync();
-      var r = rs.items[h.occ] || rs.items[0];
+      var live = await liveItems(ctx, rs, h.exact), r = live[h.occ] || live[0];
       /* Word's own search can miss words with a tracked deletion between them: find the first and last words, and take
          everything from one to the other */
       if (!r) {
@@ -835,7 +835,7 @@
      keep thus"): then they go in at once. "numbers" points at changes already listed; "whole" is a job for the whole document
      (YB 23 Dec: "ask claude to do stuff in the document such as 'replace wherever it uses the word aware with know, adjusted
      for context in each place'"), which talkWhole goes through paragraph by paragraph, side notes too. Always tracked changes, by applyEdit; Hebrew is never touched. */
-  function newTalk(who, brief) { return { who: who, brief: brief || '', head: [], list: [], paras: [], done: [] }; }
+  function newTalk(who, brief) { return { who: who, brief: brief || '', head: [], list: [], paras: [], done: [], boxes: [] }; }
   /* the paragraphs of the talk, read again before each message (the editor may have changed them), and the one picked now.
      fixed: only the paragraph the talk began with. A paragraph object stays the same object: its changes point to it. */
   function talkRead(T, fixed) {
@@ -935,7 +935,7 @@
     var V = talkVet(T, block.edits, max), ok = canTrack(), can = V.filter(function (v) { return !v.bad; });
     if (!V.length) return null;
     var bx = el('div', 'edb', '<div class="edh"></div>' + V.map(function (v, i) {
-      return '<div class="edi" data-i="' + i + '"><div dir="auto"><span class="n">' + (i + 1) + '</span> <del>' + hebSpan(v.find) + '</del> → ' + (v.replace ? '<ins>' + mdItal(v.replace) + '</ins>' : '<span class="mut">(taken out)</span>') + '</div>' + (v.why ? '<div class="mut">' + esc(v.why) + '</div>' : '') + '<div class="edw"></div>' +
+      return '<div class="edi" data-i="' + i + '"><div dir="auto"><span class="n">' + (i + 1) + '</span> ' + (v.para && v.para.fn != null ? '<span class="mut">Side note ' + (v.para.fn + 1) + ':</span> ' : '') + '<del>' + hebSpan(v.find) + '</del> → ' + (v.replace ? '<ins>' + mdItal(v.replace) + '</ins>' : '<span class="mut">(taken out)</span>') + '</div>' + (v.why ? '<div class="mut">' + mdLite(esc(v.why)) + '</div>' : '') + '<div class="edw"></div>' +
         '<div class="eda">' + (v.bad ? '' : ok ? '<button class="btn" type="button" data-k="ap">Apply</button>' : '') + (v.para ? '<button class="btn" type="button" data-k="go">Show</button>' : '') + (ok && !v.bad ? '' : '<button class="btn" type="button" data-k="cp">Copy the new text</button>') + '</div></div>';
     }).join('') + '<div class="edf"></div>');
     var hd = $('.edh', bx), ft = $('.edf', bx), rows = $$('.edi', bx);
@@ -954,7 +954,7 @@
       w.textContent = '';
       var was = v.para.text;
       return applyEdit({ find: v.find, replace: v.replace, why: T.who === 'Chaim Levy' ? v.why : '' }, was).then(function (now) {
-        v.st = 'in'; r.classList.add('in'); if (now) { v.para.text = now; if (S.para === was) S.para = now; }
+        v.st = 'in'; r.classList.add('in'); if (now) { v.para.text = now; if (S.para === was) S.para = now; T.boxes.forEach(function (f) { f(was, now); }); }
         if (ap) { ap.textContent = 'Applied'; ap.disabled = true; }
         T.done.push('Put in as a tracked change: “' + v.find + '” → “' + unmark(v.replace).plain + '”.');
       }, function (er) {
@@ -975,6 +975,15 @@
       if (c) c.addEventListener('click', function () { copy(unmark(v.replace).plain, this); });
     });
     head();
+    T.boxes.push(function (was, now) {
+      V.forEach(function (v, i) {
+        if (!v.para || v.bad || v.st || (v.para.text !== was && v.para.text !== now)) return;
+        v.para.text = now; if (now.indexOf(v.find) > -1) return;
+        v.bad = 'Those words have been changed since.'; can = can.filter(function (x) { return x !== v; });
+        rows[i].classList.add('in'); $('.edw', rows[i]).textContent = v.bad; $$('[data-k=ap],[data-k=go]', rows[i]).forEach(function (x) { x.style.display = 'none'; });
+      });
+      head();
+    });
     if (block.apply && ok) {
       V.forEach(function (v) { if (v.bad) T.done.push('NOT put in: “' + v.find + '” (' + v.bad + ')'); });
       put(can);
@@ -1010,7 +1019,7 @@
       var t = clean(x.text); if (!/[A-Za-z]{2}/.test(t)) return;
       var ru = by[x.fn != null ? 'n' + x.fn : 't' + flat(t)], md = ru && marked(ru, t) || t;
       if (x.fn == null) { out.push({ text: t, md: md, kind: x.kind }); return; }
-      var a = t.split('\n'), b = md.split('\n'); a.forEach(function (y, i) { if (/[A-Za-z]{2}/.test(y)) out.push({ text: y.trim(), md: (a.length === b.length ? b[i] : y).trim(), kind: x.kind }); });
+      var a = t.split('\n'), b = md.split('\n'); a.forEach(function (y, i) { if (/[A-Za-z]{2}/.test(y)) out.push({ text: y.trim(), md: (a.length === b.length ? b[i] : y).trim(), kind: x.kind, fn: x.fn }); });
     });
     return out;
   }
@@ -1061,7 +1070,7 @@
       if (bx) host.appendChild(bx);
       function list(t, A, why) {
         if (!A.length) return;
-        var d = el('details', 'edl', '<summary>' + t + ' (' + A.length + ')</summary>' + A.map(function (e, i) { return '<div class="edi"><span dir="auto">“' + hebSpan(shortT(e.find || e.text, 90)) + '”</span> <span class="mut">' + esc(why || e.why || '') + '</span> <button class="lnk" type="button" data-i="' + i + '">Show</button></div>'; }).join(''));
+        var d = el('details', 'edl', '<summary>' + t + ' (' + A.length + ')</summary>' + A.map(function (e, i) { return '<div class="edi">' + (e.para && e.para.fn != null ? '<span class="mut">Side note ' + (e.para.fn + 1) + ':</span> ' : '') + '<span dir="auto">“' + hebSpan(shortT(e.find || e.text, 90)) + '”</span> <span class="mut">' + mdLite(esc(why || e.why || '')) + '</span> <button class="lnk" type="button" data-i="' + i + '">Show</button></div>'; }).join(''));
         d.open = A.length <= 6; host.appendChild(d);
         $$('[data-i]', d).forEach(function (x) { x.addEventListener('click', function () { var e = A[+x.dataset.i], p = e.para || e, f = e.find && p.text.indexOf(e.find) > -1 ? e.find : (p.text.match(/[A-Za-z][A-Za-z ,'’]{3,60}/) || [p.text])[0]; findIn(p.text, f.trim(), true).then(null, function (er) { status(er.message || String(er), true); }); }); });
       }
@@ -1184,7 +1193,7 @@
   }
   /* Claude's light Markdown (already escaped): **bold**, *italics*, "- " bullets */
   function mdLite(h) {
-    return h.replace(/\*\*([^*\n]+?)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^*\s][^*\n]*?)\*(?=[\s.,;:!?)]|$)/gm, '$1<i>$2</i>')
+    return h.replace(/\*\*([^*\n]+?)\*\*/g, '<b>$1</b>').replace(/(^|[\s(\[“‘"'—–\-;])\*([^*\s][^*\n]*?)\*(?=[\s.,;:!?)\]”’"'—–\-&]|$)/gm, '$1<i>$2</i>')
       .replace(/^[ \t]*[-•][ \t]+/gm, '• ').replace(/^#{1,4}[ \t]+(.*)$/gm, '<b>$1</b>');
   }
   /* *italics* in a suggestion, shown as italics */
@@ -1230,7 +1239,7 @@
     if (!E.length) { b.innerHTML = '<p>Chaim Levy has nothing to change in this paragraph.</p>'; clReply(b, T); return; }
     var ok = canTrack();
     b.innerHTML = '<p class="mut" style="margin-top:0">' + (ok ? '<b>Apply</b> writes the edit into the document as a tracked change' + (pref('clComment') ? ', with his reason as a comment' : '') + '. Accept or reject it in Word as usual.' : 'This version of Word cannot write tracked changes from an add-in: copy the new text instead.') + '</p>' +
-      E.map(function (e, i) { return '<div class="hit" data-i="' + i + '"><div dir="auto"><span class="n">' + (i + 1) + '</span> <del>' + hebSpan(e.find) + '</del> → <ins>' + mdItal(e.replace || '') + '</ins></div><div class="mut">' + esc(String(e.why || '').replace(/\s*\[g:[^\]]*\]/g, '')) + '</div>' +
+      E.map(function (e, i) { return '<div class="hit" data-i="' + i + '"><div dir="auto"><span class="n">' + (i + 1) + '</span> <del>' + hebSpan(e.find) + '</del> → <ins>' + mdItal(e.replace || '') + '</ins></div><div class="mut">' + mdLite(esc(String(e.why || '').replace(/\s*\[g:[^\]]*\]/g, ''))) + '</div>' +
         '<div class="acts"><button class="btn pri" type="button" data-k="ap"' + (ok ? '' : ' disabled') + '>Apply</button><button class="btn" type="button" data-k="go">Show</button><button class="btn" type="button" data-k="cp">Copy the new text</button></div></div>'; }).join('') +
       (E.length > 1 && ok ? '<div class="row"><button class="btn" type="button" data-k="all">Apply all</button></div>' : '');
     function one(h, e) {
@@ -1281,18 +1290,31 @@
       if (best > -1 && bs > 0.75) txt.forEach(function (t, i) { if (t === txt[best]) idx.push(i); });
     }
     if (!idx.length && canNotes()) { var N = await noteHits(ctx, key, find); if (N) return N; }
-    return { rs: rs, ps: ps, idx: idx };
+    return { rs: rs, ps: ps, idx: await liveHits(ctx, rs.items, idx, find, function (i) { return txt[i]; }) };
   }
+  /* Word's search also finds words inside a tracked deletion: with the same words struck out and put in again beside it,
+     they were there "twice" and nothing could be applied. Only the hits still in the text count. */
+  async function liveHits(ctx, items, idx, find, now) {   /* now(i): the hit's paragraph as it reads now */
+    if (!idx.length || !canReviewed()) return idx;
+    var R = null; try { R = idx.map(function (i) { return items[i].getReviewedText('Current'); }); await ctx.sync(); } catch (e) { return idx; }
+    var live = idx.filter(function (i, k) { return flat(clean(R[k].value)); });
+    if (!live.length) return now && flat(now(idx[0])).indexOf(flat(clean(find))) < 0 ? [] : idx;
+    if (live.length < 2) return live;
+    var same = idx.filter(function (i, k) { return flat(clean(R[k].value)) === flat(clean(find)); });
+    return same.length ? same : live;
+  }
+  async function liveItems(ctx, rs, find) { var L = await liveHits(ctx, rs.items, rs.items.map(function (x, i) { return i; }), find); return L.map(function (i) { return rs.items[i]; }); }
   /* the same in the side notes, which the body's search does not reach */
   async function noteHits(ctx, key, find) {
     try {
       var fns = ctx.document.body.footnotes; fns.load('items'); await ctx.sync();
       var S1 = fns.items.map(function (f) { var r = f.body.search(wq(find), { matchCase: true }); r.load('items/text'); return r; }); await ctx.sync();
-      var L = []; S1.forEach(function (r) { L = L.concat(r.items); }); if (!L.length) return null;
+      var L = [], of = []; S1.forEach(function (r, k) { r.items.forEach(function (x) { L.push(x); of.push(k); }); }); if (!L.length) return null;
       var rv = canReviewed(), ps = L.map(function (r) { return r.paragraphs.getFirst(); }), T = ps.map(function (p) { if (rv) return p.getReviewedText('Current'); p.load('text'); return null; }); await ctx.sync();
       var g = bag(key), sc = ps.map(function (p, i) { var t = flat(clean(rv ? T[i].value : p.text)); return t === key ? 2 : likeness(bag(t), g); }), top = Math.max.apply(null, sc), idx = [];
       if (top > 0.75) sc.forEach(function (x, i) { if (x === top) idx.push(i); });
-      return { rs: { items: L }, ps: ps, idx: idx };
+      idx = await liveHits(ctx, L, idx, find, function (i) { return clean(rv ? T[i].value : ps[i].text); });
+      return { rs: { items: L }, ps: ps, idx: idx, note: idx.length === 1 ? fns.items[of[idx[0]]] : null, noteN: idx.length === 1 ? of[idx[0]] + 1 : 0 };
     } catch (e) { return null; }
   }
   /* the one place in the document where "find" sits inside the paragraph the suggestions were made for */
@@ -1301,7 +1323,11 @@
       var H = await clHits(ctx, para, find);
       if (!H.idx.length) throw new Error('That paragraph changed since Chaim Levy read it: pick it again.');
       if (H.idx.length > 1) throw new Error('That text is in the paragraph twice: apply it by hand.');
-      if (select) { H.rs.items[H.idx[0]].select(); await ctx.sync(); }
+      if (select) {
+        H.rs.items[H.idx[0]].select(); await ctx.sync();
+        /* Word on the web does not go to a place in a side note: go to the note's number in the text, and say so */
+        if (H.note && !onPC()) { try { H.note.reference.select(); await ctx.sync(); status('It is in side note ' + H.noteN + ': its number is picked in the text.', false, 8000); } catch (e) { } }
+      }
       return true;
     });
   }
@@ -3582,7 +3608,8 @@
     if (!host) return null;
     var occ = h.ctx.slice(0, h.a).split(h.text).length - 1;
     var rs = host.search(wq(h.text), { matchCase: true }); rs.load('items/text'); await ctx.sync();
-    return rs.items[occ] || (rs.items.length === 1 ? rs.items[0] : null);
+    var live = await liveItems(ctx, rs, h.text);
+    return live[occ] || (live.length === 1 ? live[0] : null);
   }
   function hsSay(h) {
     var he = h.house.he ? ' <bdi class="he" lang="he" dir="rtl">' + esc(h.house.he) + '</bdi>' : '';
