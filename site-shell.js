@@ -140,7 +140,7 @@ var MDYShell = (function () {
     if (off) return text + '\n//# sourceURL=site/' + (name || 'script.js');
     var names = {}, re = /^(?:var|let|const)\s+(MDY\w*)\s*[=;]/gm, m;
     while ((m = re.exec(text))) names[m[1]] = 1;
-    return '(function(location,history){' + text + '\n' + Object.keys(names).map(function (n) { return ';window.' + n + '=' + n; }).join('') +
+    return '(function(location,history){' + text + '\n' + Object.keys(names).map(function (n) { return ';if(typeof ' + n + '!=="undefined")window.' + n + '=' + n; }).join('') +
       ';})(window.__azgSite.location,window.__azgSite.history);\n//# sourceURL=site/' + (name || 'script.js');
   }
 
