@@ -32,6 +32,7 @@ html.shell #view[data-site] > .loading { padding: 40px 24px; color: #5b6573; }
 /* a banner is about to become the site's page header (mdy-site.js): not shown as a picture first */
 .azgCanvas .azgFull .ControlZone:not(.mdyS-headed) img[alt*=": "] { visibility: hidden; max-height: 150px; }
 .azgCanvas .azgNote { color: #5b6573; }
+.azgFrame { padding: 16px; font-size: 15px; }
 
 /* rich text, as SharePoint sets it */
 .azgCanvas .cke_editable { padding: 1px 2px 0; overflow-wrap: break-word; }

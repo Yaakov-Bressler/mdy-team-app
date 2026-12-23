@@ -302,6 +302,21 @@ var MDYShell = (function () {
       return tabOpen(url, target, how);
     };
   }
+  /* Word's own preview (Amud History, "Word preview") may be framed by the site only */
+  function watchFrames() {
+    var fix = function (f) {
+      if (!/\/_layouts\/15\/(Doc|WopiFrame)\.aspx/i.test(f.getAttribute('src') || '')) return;
+      var p = el('p', 'azgNote azgFrame'), a = el('a');
+      a.href = f.getAttribute('src').replace(/action=embedview/, 'action=default'); a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Open it in Word';
+      p.appendChild(document.createTextNode('Word\u2019s own preview shows only on the site. ')); p.appendChild(a);
+      f.replaceWith(p);
+    };
+    new MutationObserver(function (ms) {
+      ms.forEach(function (m) { Array.prototype.forEach.call(m.addedNodes, function (n) {
+        if (n.tagName === 'IFRAME') fix(n); else if (n.querySelectorAll) Array.prototype.forEach.call(n.querySelectorAll('iframe'), fix);
+      }); });
+    }).observe(document.body, { childList: true, subtree: true });
+  }
   function styleFiles(st) {
     var re = /url\(\s*(['"]?)(\/(?:SiteAssets|Shared%20Documents|Shared Documents)\/[^'")]+)\1\s*\)/gi, m, seen = {};
     while ((m = re.exec(st.textContent))) seen[m[2]] = 1;
@@ -441,7 +456,7 @@ var MDYShell = (function () {
     if (ready) return ready;
     A = a; off = false;
     ready = (async function () {
-      if (!hooked) { hooked = true; wrapFetch(); hookElements(); hookOpen(); }
+      if (!hooked) { hooked = true; wrapFetch(); hookElements(); hookOpen(); watchFrames(); }
       window.__mdySiteLoading = true;       /* the bundle need not load mdy-site.js: it is run here */
       MDYDesk.watch();
       var u = urlOf(real.hash.slice(1)); if (u) V = u;
@@ -512,6 +527,7 @@ var MDYShell = (function () {
       MDYDesk.fixTree(made.lay);
       tell();                                 /* the page is up: the site's scripts for it start now */
       if (V.hash) toFragment();
+      if (page === 'feedback' && V.searchParams.get('about')) { var fm = made.lay.querySelector('.azgForm'); if (fm) fm.scrollIntoView({ block: 'center' }); }
       if (page === 'home') [1500, 4000, 9000].forEach(function (ms) { setTimeout(function () { footLast(made.lay); }, ms); });
     };
     if (k) await draw(k); else view.innerHTML = '<div class="loading">Opening…</div>';
