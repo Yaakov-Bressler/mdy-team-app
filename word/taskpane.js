@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.6.7';
+  var VERSION = '1.6.8';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -288,45 +288,49 @@
   /* every letter of a package's body with whether a tracked change struck it out; paragraphs are parted by a line break */
   function ooxmlLetters(x) {
     x = String(x || ''); var b = x.indexOf('<w:body'), z = x.indexOf('</w:body>'); if (b > -1) x = x.slice(b, z > b ? z : undefined);
-    var full = '', del = [], out = 0, m, re = /<w:(?:del|moveFrom)(?:\s[^>]*)?>|<\/w:(?:del|moveFrom)>|<w:(?:t|delText)(?:\s[^>]*)?>([^<]*)<\/w:(?:t|delText)>|<w:tab\/>|<w:(?:br|cr)\/>|<\/w:p>/g;
+    x = x.replace(/<w:rPrChange\b[\s\S]*?<\/w:rPrChange>/g, '');
+    var full = '', del = [], ital = [], it = false, out = 0, m, re = /<w:rPr>([\s\S]*?)<\/w:rPr>|<w:r[ >]|<w:(?:del|moveFrom)(?:\s[^>]*)?>|<\/w:(?:del|moveFrom)>|<w:(?:t|delText)(?:\s[^>]*)?>([^<]*)<\/w:(?:t|delText)>|<w:tab\/>|<w:(?:br|cr)\/>|<\/w:p>/g;
     while ((m = re.exec(x))) {
-      var k = m[0], t = m[1] != null ? xmlText(m[1]) : /^<w:tab/.test(k) ? '\t' : /^<w:(br|cr)|^<\/w:p>/.test(k) ? '\n' : '';
+      if (/^<w:r[ >]/.test(m[0])) { it = false; continue; }
+      if (m[1] != null) { var i0 = /<w:i(?:\s+w:val="([^"]*)")?\s*\/>/.exec(m[1]); it = !!i0 && !/^(0|false|off)$/i.test(i0[1] || ''); continue; }
+      var k = m[0], t = m[2] != null ? xmlText(m[2]) : /^<w:tab/.test(k) ? '\t' : /^<w:(br|cr)|^<\/w:p>/.test(k) ? '\n' : '';
       if (!t) { if (/^<\//.test(k)) out = Math.max(0, out - 1); else if (!/\/>$/.test(k) && /^<w:(del|moveFrom)[\s>]/.test(k)) out++; continue; }
-      full += t; for (var i = 0; i < t.length; i++) del.push(out > 0);
+      full += t; for (var i = 0; i < t.length; i++) { del.push(out > 0); ital.push(it); }
     }
-    while (/\n$/.test(full)) { full = full.slice(0, -1); del.pop(); }
-    return { full: full, del: del };
+    while (/\n$/.test(full)) { full = full.slice(0, -1); del.pop(); ital.pop(); }
+    return { full: full, del: del, ital: ital };
   }
   /* side notes (paragraphs, bodies or ranges in one) as they read now. In a side note Word on the web takes out the wrong
      letters: getReviewedText leaves out what stands one letter after each deletion ("sundown sor" for "sundown or", seen
      23 Dec), so a note with deletions is read from its own XML, checked against its text. Answers for each { t, full, del,
      ok }: full and del are every letter and whether it is struck out; ok false = not certain, so nothing may be written by it */
-  var noteDiag = [];   /* why a side note could not be read for certain: shown in Settings */
-  async function noteTexts(ctx, items) {
+  var noteXml = true, noteDiag = [];   /* why a side note could not be read for certain: shown in Settings */
+  async function noteTexts(ctx, items, italics) {   /* italics: read the XML in any case, for ital, the italics of the letters of t */
     function bare(v) { return String(v || '').replace(/[\u0000-\u001f]/g, '').trim(); }
     var V = items.map(function (x) { x.load('text'); return x.getReviewedText('Current'); }); await ctx.sync();
-    var R = items.map(function (x, i) { var t = String(V[i].value || ''); return { t: t, full: t, del: [], ok: bare(x.text) === bare(t) }; });
+    var R = items.map(function (x, i) { var t = String(V[i].value || ''); return { t: t, full: t, del: [], ok: !italics && bare(x.text) === bare(t) }; });
     var odd = R.map(function (x, i) { return i; }).filter(function (i) { return !R[i].ok; }); if (!odd.length) return R;
     /* is this XML the note Word gave this text for? Word on the web may drop or add a letter or two at the ends of a note's text */
     function fits(o, text) {
       var live = o.full.split('').filter(function (c, q) { return !o.del[q]; }).join(''), t = tight(text), F = tight(o.full), L = tight(live), n = t.length; if (!t || !F) return null;
       for (var a = 0; a < 4; a++) for (var z = 0; z < 4; z++) {
         var c = t.slice(a, n - z); if (c.length < 3 && a + z) continue;
-        if ((F.indexOf(c) > -1 && F.length - c.length < 4) || (L.indexOf(c) > -1 && L.length - c.length < 4)) return { t: live, full: o.full, del: o.del, ok: true };
+        if ((F.indexOf(c) > -1 && F.length - c.length < 4) || (L.indexOf(c) > -1 && L.length - c.length < 4)) return { t: live, full: o.full, del: o.del, ital: o.ital.filter(function (x, q) { return !o.del[q]; }), ok: true };
       }
       return null;
     }
     function tight(v) { return String(v || '').replace(/[\s\u0000-\u001f\u00a0\u200e\u200f]+/g, ''); }
     noteDiag = [];
-    try {
+    if (noteXml) try {
       var X = odd.map(function (i) { return items[i].getOoxml(); }); await ctx.sync();
       odd.forEach(function (i, k) { var o = ooxmlLetters(X[k].value); R[i] = fits(o, items[i].text) || R[i]; if (!R[i].ok) noteDiag.push('text “' + items[i].text + '” read “' + R[i].t + '” xml “' + o.full + '” struck ' + o.del.filter(Boolean).length); });
-    } catch (e) { noteDiag.push('xml: ' + (e && e.message || e)); }
+    } catch (e) { noteXml = false; noteDiag.push('xml: ' + (e && e.message || e)); }   /* Word on the web: "unsupportedSelection" */
     odd = odd.filter(function (i) { return !R[i].ok; }); if (!odd.length) return R;
     try {   /* the document's own package holds every side note */
       var D = ctx.document.body.getOoxml(); await ctx.sync();
       var all = (String(D.value || '').match(/<w:footnote [\s\S]*?<\/w:footnote>/g) || []).map(ooxmlLetters); noteDiag.push('notes in package: ' + all.length);
       odd.forEach(function (i) { var h = all.map(function (o) { return fits(o, items[i].text); }).filter(Boolean); if (h.length === 1) R[i] = h[0]; });
+      if (R.every(function (x) { return x.ok; })) noteDiag = [];
     } catch (e) { noteDiag.push('package: ' + (e && e.message || e)); }
     return R;
   }
@@ -474,7 +478,7 @@
     }
     if (j < E.length || !X.length) return now;
     var G = await spots(ctx, p, now, X.map(function (x) { return [x, x + 1]; }), true, note); if (!G) return now;
-    for (var q = G.length - 1; q >= 0; q--) G[q].insertText('', 'Replace');
+    for (var q = G.length - 1; q >= 0; q--) { if (note) G[q].delete(); else G[q].insertText('', 'Replace'); }
     if (note) { await ctx.sync(); return (await noteTexts(ctx, [p]))[0].t; }
     var v = p.getReviewedText('Current'); await ctx.sync(); return v.value;
   }
@@ -492,7 +496,10 @@
     /* the document's curly quotation marks stay where the suggestion only typed them straight */
     if (/[‘’“”]/.test(T) && /['"]/.test(u.plain)) { redline(foldQ(T), foldQ(u.plain)).concat([[T.length, 0, u.plain.length, 0]]).reduce(function (q, o) { for (var a = q[0], b = q[1]; a < o[0]; a++, b++) if (/['"]/.test(u.plain[b])) u.plain = u.plain.slice(0, b) + T[a] + u.plain.slice(b + 1); return [o[1], o[3]]; }, [0, 0]); u.ital = u.ital.map(function (x) { return [x[0], u.plain.slice(x[0], x[0] + x[1].length)]; }); }
     var I = null;
-    if (it !== true && it !== false) { var ox = h.r.getOoxml(); await ctx.sync(); var f = fitRuns(ooxmlRuns(ox.value), T); if (f && f.map(function (x) { return x[0]; }).join('') === T) { I = []; f.forEach(function (x) { for (var k = 0; k < x[0].length; k++) I.push(x[1]); }); } it = null; }
+    if (h.note && it !== true && it !== false) {   /* Word on the web gives no XML for a stretch of a side note */
+      var N = (await noteTexts(ctx, [h.p], true))[0], k0 = N.ok && N.ital ? foldQ(N.t).indexOf(foldQ(find)) : -1; if (k0 < 0 || foldQ(N.t).indexOf(foldQ(find), k0 + 1) > -1) return null;
+      I = N.ital.slice(k0, k0 + find.length); it = null;
+    } else if (it !== true && it !== false) { var ox = h.r.getOoxml(); await ctx.sync(); var f = fitRuns(ooxmlRuns(ox.value), T); if (f && f.map(function (x) { return x[0]; }).join('') === T) { I = []; f.forEach(function (x) { for (var k = 0; k < x[0].length; k++) I.push(x[1]); }); } it = null; }
     if (!I) I = T.split('').map(function () { return it; });
     var P = leastPlan(T, u, I);
     /* no italics marked in the new text: new letters look like the word they join, or like the rest when all of it is italic */
@@ -511,7 +518,8 @@
     return async function () {
       P.fmt.forEach(function (o, i) { G[P.ops.length + i].font.italic = o.it; });
       for (var i = P.ops.length - 1; i >= 0; i--) {
-        var o = P.ops[i], nr = G[i].insertText(o.to, o.b > o.a ? 'Replace' : o.a ? 'End' : 'Start'); if (!o.to || !some) continue;
+        var o = P.ops[i]; if (!o.to && h.note) { G[i].delete(); continue; }   /* in a side note even an empty text brings a space of Word's own */
+        var nr = G[i].insertText(o.to, o.b > o.a ? 'Replace' : o.a ? 'End' : 'Start'); if (!o.to || !some) continue;
         var on = o.it.filter(Boolean).length; nr.font.italic = on === o.it.length; if (!on || on === o.it.length) continue;
         var L = []; o.it.forEach(function (x, k) { if (x) { if (k && o.it[k - 1]) L[L.length - 1][1] += o.to[k]; else L.push([k, o.to[k]]); } });
         await italOn(ctx, nr, o.to, L);
@@ -1565,7 +1573,7 @@
       var nw = H.note && was ? (await noteTexts(ctx, [p]))[0] : null; if (nw) was = { value: nw.t };
       if (HEB.test(H.span ? e.find : r.text)) throw new Error('That would touch Hebrew: not applied.');
       var wasItal = false, it = null; try { r.font.load('italic'); await ctx.sync(); it = r.font.italic; wasItal = it !== false; } catch (x) { wasItal = false; }
-      var least = null; try { least = await leastReady(ctx, H.span || { host: r, text: r.text, at: 0, r: r }, e.find, e.replace || '', it); } catch (x) { least = null; }
+      var least = null; try { var h0 = H.span || { host: r, text: r.text, at: 0, r: r }; h0.note = !!H.note; h0.p = p; least = await leastReady(ctx, h0, e.find, e.replace || '', it); } catch (x) { least = null; }
       var prev = doc.changeTrackingMode, off = !prev || /^off$/i.test(prev);
       if (off) doc.changeTrackingMode = 'TrackAll';
       var put = least ? await least() : '', nr = least ? r : await writeMarked(ctx, r, e.replace || '', wasItal);
