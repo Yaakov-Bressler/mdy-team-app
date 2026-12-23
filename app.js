@@ -85,15 +85,10 @@
     while ((m = AMUD_RE.exec(text))) out.push({ k: parseInt(m[1], 10) * 10 + (m[2].toLowerCase() === 'b' ? 5 : 0), part: m[3] ? parseInt(m[3], 10) : null });
     return out;
   }
-  function rowAmud(r) {
-    var m = /(\d{1,3})\s*([ab])\b(?:\s*\((\d)\))?/i.exec(r.title || '');
-    return m ? { k: parseInt(m[1], 10) * 10 + (m[2].toLowerCase() === 'b' ? 5 : 0), part: m[3] ? parseInt(m[3], 10) : null } : null;
-  }
   var ICON = {
     star: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.8z"/></svg>',
     chev: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
     back: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" style="fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round"><path d="M15 6l-6 6 6 6"/></svg>',
-    up: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5M6.5 10.5L12 5l5.5 5.5M5 20h14"/></svg>',
     tick: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
     up: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5M6.5 10.5L12 5l5.5 5.5M5 20h14"/></svg>',
     cal: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
@@ -298,7 +293,6 @@
     S.myTeam = t; S.myTeamFor = S.me;
     return t;
   }
-  function firstName() { return (S.me && S.me.givenName) || nameParts()[0] || ''; }
   function initials() {
     var p = nameParts();
     if (!p.length) return 'XX';
@@ -769,7 +763,6 @@
   function openAmudUrl(r) { return C.siteUrl + '/' + (C.openAmudPage || 'SitePages/Open-Amud.aspx') + '?amud=' + encodeURIComponent(r.title); }
   function historyUrl(r) { return C.siteUrl + '/' + (C.historyPage || 'SitePages/History.aspx') + '?amud=' + encodeURIComponent(r.title); }
   /* 20 Dec 2026: the Shtender is an app screen; the Editing Workshop opens on the site (it needs the site's own Word) */
-  function isAzg(m) { return (C.azgMasechtos || []).indexOf(m) > -1; }
   function shtenderRoute(title) { return '#/shtender' + (title ? '/' + encodeURIComponent(title) : ''); }
   function editshopUrl(r) { return C.siteUrl + '/' + (C.editshopPage || 'SitePages/Editing-Workshop.aspx') + '?env=WebView' + (r ? '&amud=' + encodeURIComponent(r.title) : ''); }
 

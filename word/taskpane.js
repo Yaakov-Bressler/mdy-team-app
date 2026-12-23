@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.6.1';
+  var VERSION = '1.6.2';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -55,10 +55,9 @@
   function hebSpan(t) { return esc(t).replace(/([\u0590-\u05FF\uFB1D-\uFB4F][\u0590-\u05FF\uFB1D-\uFB4F\s"'״׳.,:;־\-()\[\]]*[\u0590-\u05FF\uFB1D-\uFB4F])|([\u0590-\u05FF\uFB1D-\uFB4F])/g, '<bdi class="he" lang="he" dir="rtl">$&</bdi>'); }
   /* Word's text: paragraph marks to new lines, its control characters (footnote marks, fields, cell ends) out */
   function clean(t) { return String(t || '').replace(/\r\n?|\u000b/g, '\n').replace(/[\u0000-\u0008\u000c\u000e-\u001f\u0007]/g, '').replace(/[ \t]+\n/g, '\n').trim(); }
-  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
   var S = { pick: '', para: '', doc: null, tool: null, talk: null, wsMounted: false, last: 0 };
-  var top, picked, acts, panel, statusEl;
+  var picked, acts, panel, statusEl;
 
   function status(msg, bad, ms) {
     if (!statusEl) return;
@@ -332,7 +331,6 @@
     if (!u.has && !wasItal) return nr;
     try {
       nr.font.italic = false;
-      var seen = {};
       for (var i = 0; i < u.ital.length; i++) {
         var w = u.ital[i][1], before = u.plain.slice(0, u.ital[i][0]), n = before.split(w).length - 1;
         var rs = nr.search(wq(w), { matchCase: true }); rs.load('items'); await ctx.sync();
@@ -1759,7 +1757,7 @@
       });
     }, function () { $('.tag', w).textContent = '–'; $('.pmb', w).innerHTML = '<p class="mut">Sefaria did not answer for the mefarshim.</p>'; });
   }
-  var mzIdx = null, gfC = {};
+  var gfC = {};
   async function girsaFor(mas, am, q) {
     var key = mas.toLowerCase(), k = key + '/' + am;
     if (!gfC[k]) gfC[k] = Promise.all([spJsonFile(MZ + key + '/w/' + am + '.json'), spJsonFile(MZ + key + '/fs/' + am + '.json')]);
@@ -1780,7 +1778,7 @@
     return L.map(function (s) { return wit[s] || s; });
   }
   TOOLS.src = function () {
-    var D = S.doc || {}, b = card('Sources on the words', '<button class="x lnk" type="button" data-k="sht">Shtender</button>');
+    var b = card('Sources on the words', '<button class="x lnk" type="button" data-k="sht">Shtender</button>');
     $('[data-k=sht]', b.parentNode).addEventListener('click', function () { open('sht'); });
     FOLLOW.src = function () { srcRun(b); };
     srcRun(b);
@@ -2274,7 +2272,7 @@
     V.push({ f: { Name: D.name || 'This document', where: 'Open in Word now', stage: 'now', mod: new Date().toISOString(), now: true }, text: para, score: 1 });
     var mode = store().histMode || 'chg';
     function draw() {
-      var prev = null, shown = 0;
+      var prev = null;
       var h = '<div class="tabs"><button type="button" data-m="chg"' + (mode === 'chg' ? ' class="on"' : '') + '>What changed</button><button type="button" data-m="plain"' + (mode === 'plain' ? ' class="on"' : '') + '>As written</button><button type="button" data-m="first"' + (mode === 'first' ? ' class="on"' : '') + '>First vs now</button></div>';
       var first = V.filter(function (v) { return v.text; })[0];
       if (mode === 'first') {
@@ -2287,7 +2285,7 @@
           if (mode === 'chg' && prev) { var ops = wdiff(prev, v.text), n = diffCount(ops); body = n ? diffHtml(ops) : hebSpan(v.text); tag = n ? '<span class="tag fix">' + n + ' word' + (n === 1 ? '' : 's') + ' changed</span>' : '<span class="tag ok">no change</span>'; }
           else body = markIn(v.text, pick);
           h += '<div class="hit' + (f.now ? ' now' : '') + '">' + meta.replace('</div>', tag + '</div>') + '<div class="txt" dir="auto">' + body + '</div></div>';
-          prev = v.text; shown++;
+          prev = v.text;
         });
       }
       h += '<p class="mut">' + V.length + ' versions: the stage folders of ' + esc(D.amud) + ', oldest stage first, as each file reads with its tracked changes accepted.</p>';
@@ -3459,7 +3457,7 @@
   };
 
   /* ---------- split nikkud: a quiet warning for the paragraph you are in (Submit's Hebrew guard repairs it) ---------- */
-  var nkT = null, nkLast = '';
+  var nkT = null;
   function nikkudCheck() {
     if (!pref('nikkudWarn') || onPC()) return;   /* Word for the web only: see onPC */
     clearTimeout(nkT);
@@ -4042,7 +4040,7 @@
 
   /* ---------- start ---------- */
   function shell() {
-    top = $('.wa-top'); picked = $('#waPicked'); acts = $('#waActs'); panel = $('#waPanel'); statusEl = $('#waStatus'); hold = $('#waHold');
+    picked = $('#waPicked'); acts = $('#waActs'); panel = $('#waPanel'); statusEl = $('#waStatus'); hold = $('#waHold');
     document.addEventListener('keydown', keyDown, true);
     wireOut();
     $('#waSet').addEventListener('click', function () { open('set'); });

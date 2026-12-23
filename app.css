@@ -35,7 +35,7 @@ a { color: var(--navy); }
 .kicker a { color: var(--gold); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; }
 .top h1 { margin: 2px 0 0; font-family: var(--serif); font-size: 28px; font-weight: 700; line-height: 1.15; }
 .icon-btn { width: 44px; height: 44px; border-radius: 999px; border: 1px solid #3a4a60; background: transparent; color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex: none; }
-.icon-btn:focus-visible, .btn:focus-visible, .chipbtn:focus-visible, .card-btn:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.icon-btn:focus-visible, .btn:focus-visible, .chipbtn:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 #subhead:not(:empty) { margin-top: 12px; }
 
 /* main */
@@ -78,15 +78,10 @@ h2.sec small { font-family: var(--sans); font-size: 13.5px; font-weight: 400; co
 .star[aria-pressed="true"] svg { fill: currentColor; }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 @media (min-width: 560px) { .grid2 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.card-btn { text-align: left; display: flex; flex-direction: column; gap: 6px; padding: 12px; background: var(--card); border: 1px solid var(--line); border-top-width: 5px; border-radius: 8px; cursor: pointer; min-height: 96px; color: var(--ink); }
-.card-btn b { font-family: var(--serif); font-size: 17px; }
-.card-btn .who { font-size: 13px; color: var(--muted); }
-.card-btn .stage { align-self: flex-start; }
 
 /* progress */
 .bar { display: flex; height: 7px; gap: 2px; border-radius: 999px; overflow: hidden; background: #eef0f3; }
 .bar > i { display: block; height: 100%; }
-.legend { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 
 /* deadline */
 .dl { display: flex; gap: 14px; align-items: center; text-decoration: none; color: var(--ink); }
@@ -186,7 +181,6 @@ mark { background: #f6e6c6; color: inherit; border-radius: 3px; padding: 0 1px; 
 .signin img { width: 96px; height: 96px; border-radius: 22px; }
 .signin h2 { margin: 0; font-family: var(--serif); font-size: 28px; }
 .signin p { margin: 0; color: var(--ink-2); max-width: 320px; }
-.slogan { text-align: center; font-family: var(--serif); font-style: italic; color: var(--muted); margin: 8px 0 0; }
 .clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .cites { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .cite { min-height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid #d7dce3; background: #fafbfc; font-size: 13.5px; font-weight: 600; color: var(--navy); cursor: pointer; }
@@ -336,8 +330,6 @@ input::placeholder, textarea::placeholder { color: #7b8189; }
 
 /* volume banner on the Tracker (as on the site's Workflow page) */
 .card.vol { margin-bottom: 12px; }
-.volhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 10px; }
-.volhead .volcount { margin-left: auto; }
 
 /* days in stage, pace lines, On your desk, graphics review, editor changes (1 Nov 2026) */
 .indays { display: inline-block; flex: none; font-style: normal; font-family: var(--sans); vertical-align: 1px; padding: 1px 8px; border-radius: 999px; background: #eef0f3; color: #5b6470; font-size: 12px; font-weight: 700; white-space: nowrap; }
@@ -345,7 +337,6 @@ input::placeholder, textarea::placeholder { color: #7b8189; }
 .indays.late { background: #fde2e1; color: #b3261e; }
 .sec .indays { vertical-align: 3px; margin-left: 6px; }
 .row .rt span .indays { margin-right: 6px; }
-.card-btn .stg { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .row .rt b a.openf { color: inherit; text-decoration: none; }
 .row .rt b a.openf:hover, .row .rt b a.openf:focus-visible { text-decoration: underline; }
 .pace { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--muted); line-height: 1.35; }
@@ -363,7 +354,6 @@ details.later .rows { margin-top: 10px; }
 .sheetlinks { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 12px; }
 .sheetlinks .btn { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; min-height: 40px; }
 .sheetlinks .btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; }
-.chip-mine[aria-pressed="true"] { background: var(--gold) !important; color: var(--navy) !important; border-color: var(--gold) !important; }
 .thumb .gmeta { padding: 0 10px 4px; color: var(--muted); font-size: 12px; }
 .thumb .gacts { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 10px 10px; }
 .thumb .gact { min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid; font-size: 13.5px; font-weight: 700; cursor: pointer; }

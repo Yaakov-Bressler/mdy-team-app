@@ -226,7 +226,6 @@ var MDYDesk = (function () {
   }
 
   /* ---------- mount ---------- */
-  var current = null;
   async function mount(host, opt) {
     opt = opt || {};
     var b = await load(!!opt.fresh);
@@ -240,7 +239,6 @@ var MDYDesk = (function () {
     wp.context = { pageContext: { web: { absoluteUrl: SITE } } };
     wp.properties = { mode: 'desk' };
     wp.domElement = host;
-    current = { host: host, wp: wp };
     wp.render();
     fixTree(host);
     return b.build;
@@ -249,7 +247,6 @@ var MDYDesk = (function () {
     unhook();
     var ch = document.querySelectorAll('body > .mdyL.dkch, body > .gpviewer, body > .gpv');
     for (var i = 0; i < ch.length; i++) ch[i].parentNode.removeChild(ch[i]);
-    current = null;
   }
   function build() { return bundle ? bundle.build : ''; }
 
