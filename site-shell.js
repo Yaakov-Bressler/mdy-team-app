@@ -79,10 +79,11 @@ var MDYShell = (function () {
 
   /* ---------- the site's address, as its scripts see it ---------- */
   var V = new URL(SITE + PATH + 'Home.aspx?env=WebView');
+  var tabOpen = window.open.bind(window);
   function openOut(url) {
-    var w = null;
-    try { w = window.open(url, '_blank', 'noopener'); } catch (e) { }
-    return w;
+    /* a new tab right after a tap; otherwise (a page that sends you on by itself) the browser would block one, so this tab goes */
+    var ua = navigator.userActivation;
+    if (ua && !ua.isActive) real.href = url; else tabOpen(url, '_blank', 'noopener');
   }
   function go(to, replace) {
     var u; try { u = new URL(String(to), V.href); } catch (e) { return; }
@@ -290,6 +291,17 @@ var MDYShell = (function () {
         } });
     });
   }
+  /* a script's window.open: a page of the site opens here, a file of the site at the site's address */
+  function hookOpen() {
+    window.open = function (url, target, how) {
+      if (url) {
+        var u; try { u = new URL(String(url), siteFile(String(url)) ? SITE : real.href); } catch (e) { return tabOpen(url, target, how); }
+        if (u.origin === V.origin && inApp(u)) { go(u.href); return null; }
+        url = u.href;
+      }
+      return tabOpen(url, target, how);
+    };
+  }
   function styleFiles(st) {
     var re = /url\(\s*(['"]?)(\/(?:SiteAssets|Shared%20Documents|Shared Documents)\/[^'")]+)\1\s*\)/gi, m, seen = {};
     while ((m = re.exec(st.textContent))) seen[m[2]] = 1;
@@ -429,7 +441,7 @@ var MDYShell = (function () {
     if (ready) return ready;
     A = a; off = false;
     ready = (async function () {
-      if (!hooked) { hooked = true; wrapFetch(); hookElements(); }
+      if (!hooked) { hooked = true; wrapFetch(); hookElements(); hookOpen(); }
       window.__mdySiteLoading = true;       /* the bundle need not load mdy-site.js: it is run here */
       MDYDesk.watch();
       var u = urlOf(real.hash.slice(1)); if (u) V = u;

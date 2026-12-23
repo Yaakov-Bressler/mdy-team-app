@@ -4596,6 +4596,7 @@
     var name = r[0] || 'home', arg = r[1] ? decodeURIComponent(r[1]) : null;
     if (await shellStart()) {
       if (id !== routing) return;
+      if (!MDYShell.urlOf(currentRoute()) && name !== 'submit') { location.hash = '#/home'; return; }      /* no such page */
       try {
         var shown = await MDYShell.show(currentRoute(), view(), function (t) { document.title = (t ? t + ' \u00b7 ' : '') + 'Aleh Zayis Team'; });
         if (shown || id !== routing) return;
