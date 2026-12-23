@@ -337,7 +337,8 @@ var MDYShell = (function () {
     return index;
   }
   function kept(name) { try { return JSON.parse(localStorage.getItem('azgPage:' + name) || 'null'); } catch (e) { return null; } }
-  function keep(name, o) { try { localStorage.setItem('azgPage:' + name, JSON.stringify(o)); } catch (e) { } }
+  /* kept so a page opens at once next time; not the Contacts page (people's phone numbers). Signing out clears them (app.js). */
+  function keep(name, o) { if (name === 'contacts') return; try { localStorage.setItem('azgPage:' + name, JSON.stringify(o)); } catch (e) { } }
   async function freshPage(name) {
     var p = (await pages())[name + '.aspx'];
     if (!p) { var e = new Error('The site has no page called ' + name + '.'); e.status = 404; throw e; }

@@ -195,6 +195,7 @@
   function signOut() {
     if (TEST) return;
     localStorage.removeItem('mdy-stars');
+    Object.keys(localStorage).forEach(function (k) { if (k.indexOf('azgPage:') === 0) localStorage.removeItem(k); });
     msalApp.logoutRedirect({ account: msalApp.getActiveAccount() });
   }
   async function getToken() {
