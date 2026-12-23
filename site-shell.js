@@ -481,6 +481,9 @@ var MDYShell = (function () {
     /* a step within the page ("Jump to"), or Back from one */
     if (u && !again && page === shownPage && u.search === V.search && u.hash !== V.hash && page !== 'shtender' && page !== 'english-workshop') { V = u; if (V.hash) toFragment(); else window.scrollTo(0, 0); return true; }
     chrome(!u, view);
+    document.documentElement.setAttribute('data-page', u ? page : 'app');
+    /* the Shtender keeps its amud in the app's address: gone once you leave it */
+    if (real.search && page !== 'shtender') realHist.replaceState(realHist.state, '', BASE + real.hash);
     if (!(page === 'files' && shownPage === 'files')) window.scrollTo(0, 0);
     if (!u) {
       V = new URL(SITE + PATH + 'Submit-Work.aspx?env=WebView');

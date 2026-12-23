@@ -99,6 +99,8 @@ html.shell .app > .tabs-site { display: none; }
   html.shell :is(.mdyFun, .mdyCh, .mdyChm, .mdyCy, .mdyF-toasts) { bottom: calc(14px + var(--tabs-h)) !important; }
   html.shell :is(.mdyCv, .mdyCvRun, .mdyGgComma, .mdyCvSeek.bot) { bottom: var(--tabs-h) !important; z-index: 979 !important; }   /* they duck behind the bar, as behind the screen's edge */
   html.shell :is(.mztoast, .mdyS-wn) { bottom: calc(22px + var(--tabs-h)) !important; }
+  /* the Shtender has its own buttons along the bottom */
+  html.shell[data-page="shtender"] :is(.mdyFun, .mdyCh, .mdyChm, .mdyCv, .mdyCvSeek, .mdyGgComma) { display: none !important; }
   html.shell-own #view { padding-bottom: calc(24px + var(--tabs-h)); }
 }
 @media print { html.shell .app > .tabs-site { display: none; } }
