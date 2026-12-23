@@ -8,7 +8,7 @@
            xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
            xsi:type="TaskPaneApp">
   <Id>f1ef1600-c7ec-4547-9c78-f92face3bcdb</Id>
-  <Version>1.1.0.0</Version>
+  <Version>1.2.0.0</Version>
   <ProviderName>Aleh Zayis Gemara</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="AZG Editing Workshop"/>
@@ -76,6 +76,131 @@
               </Group>
             </OfficeTab>
           </ExtensionPoint>
+          <!-- 1.2 (23 Dec 2026, "any way that the add-on tools can be used in word in the right click menu"): Word takes one entry,
+               here a menu; each item runs the same function as its keyboard shortcut (wireActions in taskpane.js) -->
+          <ExtensionPoint xsi:type="ContextMenu">
+            <OfficeMenu id="ContextMenuText">
+              <Control xsi:type="Menu" id="AZG.ContextMenu">
+                <Label resid="Group.Label"/>
+                <Supertip>
+                  <Title resid="Group.Label"/>
+                  <Description resid="Menu.Tip"/>
+                </Supertip>
+                <Icon>
+                  <bt:Image size="16" resid="Icon.16x16"/>
+                  <bt:Image size="32" resid="Icon.32x32"/>
+                  <bt:Image size="80" resid="Icon.80x80"/>
+                </Icon>
+                <Items>
+                  <Item id="AZG.Menu.ai">
+                    <Label resid="Menu.ai"/>
+                    <Supertip>
+                      <Title resid="Menu.ai"/>
+                      <Description resid="Menu.ai.Tip"/>
+                    </Supertip>
+                    <Icon>
+                      <bt:Image size="16" resid="Icon.16x16"/>
+                      <bt:Image size="32" resid="Icon.32x32"/>
+                      <bt:Image size="80" resid="Icon.80x80"/>
+                    </Icon>
+                    <Action xsi:type="ExecuteFunction">
+                      <FunctionName>azg_ai</FunctionName>
+                    </Action>
+                  </Item>
+                  <Item id="AZG.Menu.acl">
+                    <Label resid="Menu.acl"/>
+                    <Supertip>
+                      <Title resid="Menu.acl"/>
+                      <Description resid="Menu.acl.Tip"/>
+                    </Supertip>
+                    <Icon>
+                      <bt:Image size="16" resid="Icon.16x16"/>
+                      <bt:Image size="32" resid="Icon.32x32"/>
+                      <bt:Image size="80" resid="Icon.80x80"/>
+                    </Icon>
+                    <Action xsi:type="ExecuteFunction">
+                      <FunctionName>azg_acl</FunctionName>
+                    </Action>
+                  </Item>
+                  <Item id="AZG.Menu.cl">
+                    <Label resid="Menu.cl"/>
+                    <Supertip>
+                      <Title resid="Menu.cl"/>
+                      <Description resid="Menu.cl.Tip"/>
+                    </Supertip>
+                    <Icon>
+                      <bt:Image size="16" resid="Icon.16x16"/>
+                      <bt:Image size="32" resid="Icon.32x32"/>
+                      <bt:Image size="80" resid="Icon.80x80"/>
+                    </Icon>
+                    <Action xsi:type="ExecuteFunction">
+                      <FunctionName>azg_cl</FunctionName>
+                    </Action>
+                  </Item>
+                  <Item id="AZG.Menu.look">
+                    <Label resid="Menu.look"/>
+                    <Supertip>
+                      <Title resid="Menu.look"/>
+                      <Description resid="Menu.look.Tip"/>
+                    </Supertip>
+                    <Icon>
+                      <bt:Image size="16" resid="Icon.16x16"/>
+                      <bt:Image size="32" resid="Icon.32x32"/>
+                      <bt:Image size="80" resid="Icon.80x80"/>
+                    </Icon>
+                    <Action xsi:type="ExecuteFunction">
+                      <FunctionName>azg_look</FunctionName>
+                    </Action>
+                  </Item>
+                  <Item id="AZG.Menu.guide">
+                    <Label resid="Menu.guide"/>
+                    <Supertip>
+                      <Title resid="Menu.guide"/>
+                      <Description resid="Menu.guide.Tip"/>
+                    </Supertip>
+                    <Icon>
+                      <bt:Image size="16" resid="Icon.16x16"/>
+                      <bt:Image size="32" resid="Icon.32x32"/>
+                      <bt:Image size="80" resid="Icon.80x80"/>
+                    </Icon>
+                    <Action xsi:type="ExecuteFunction">
+                      <FunctionName>azg_guide</FunctionName>
+                    </Action>
+                  </Item>
+                  <Item id="AZG.Menu.find">
+                    <Label resid="Menu.find"/>
+                    <Supertip>
+                      <Title resid="Menu.find"/>
+                      <Description resid="Menu.find.Tip"/>
+                    </Supertip>
+                    <Icon>
+                      <bt:Image size="16" resid="Icon.16x16"/>
+                      <bt:Image size="32" resid="Icon.32x32"/>
+                      <bt:Image size="80" resid="Icon.80x80"/>
+                    </Icon>
+                    <Action xsi:type="ExecuteFunction">
+                      <FunctionName>azg_find</FunctionName>
+                    </Action>
+                  </Item>
+                  <Item id="AZG.Menu.src">
+                    <Label resid="Menu.src"/>
+                    <Supertip>
+                      <Title resid="Menu.src"/>
+                      <Description resid="Menu.src.Tip"/>
+                    </Supertip>
+                    <Icon>
+                      <bt:Image size="16" resid="Icon.16x16"/>
+                      <bt:Image size="32" resid="Icon.32x32"/>
+                      <bt:Image size="80" resid="Icon.80x80"/>
+                    </Icon>
+                    <Action xsi:type="ExecuteFunction">
+                      <FunctionName>azg_src</FunctionName>
+                    </Action>
+                  </Item>
+                </Items>
+              </Control>
+            </OfficeMenu>
+          </ExtensionPoint>
         </DesktopFormFactor>
       </Host>
     </Hosts>
@@ -94,10 +219,25 @@
         <bt:String id="GetStarted.Title" DefaultValue="The Editing Workshop is in Word"/>
         <bt:String id="Group.Label" DefaultValue="Aleh Zayis"/>
         <bt:String id="Button.Label" DefaultValue="Workshop"/>
+        <bt:String id="Menu.ai" DefaultValue="Ask Claude"/>
+        <bt:String id="Menu.acl" DefaultValue="Ask Chaim Levy"/>
+        <bt:String id="Menu.cl" DefaultValue="Chaim Levy edits this paragraph"/>
+        <bt:String id="Menu.look" DefaultValue="Look up"/>
+        <bt:String id="Menu.guide" DefaultValue="Search the Guide"/>
+        <bt:String id="Menu.find" DefaultValue="Find in this amud"/>
+        <bt:String id="Menu.src" DefaultValue="Sources on this line"/>
       </bt:ShortStrings>
       <bt:LongStrings>
         <bt:String id="GetStarted.Description" DefaultValue="Open it from Home > Workshop (or Ctrl+Alt+Shift+W). Pick words and the pane offers Find, the Guide, the Shtender sources, the amud history, Ask Claude and Chaim Levy; your desk, Submit and Next amud are on top."/>
         <bt:String id="Button.Tooltip" DefaultValue="Open the Editing Workshop: Find, Everywhere, Look up, Rendered, Ask Claude and Chaim Levy on the words you pick."/>
+        <bt:String id="Menu.Tip" DefaultValue="The Editing Workshop’s tools on the words you picked."/>
+        <bt:String id="Menu.ai.Tip" DefaultValue="Ask Claude about the English of the words you picked: wording, style, grammar."/>
+        <bt:String id="Menu.acl.Tip" DefaultValue="Ask Chaim Levy about the words you picked."/>
+        <bt:String id="Menu.cl.Tip" DefaultValue="Chaim Levy’s edits to this paragraph, to put in as tracked changes."/>
+        <bt:String id="Menu.look.Tip" DefaultValue="Look up the words you picked: the house lists, dictionaries and grammar."/>
+        <bt:String id="Menu.guide.Tip" DefaultValue="How the words you picked were rendered, the Transliteration List, Definitions and House Rulings."/>
+        <bt:String id="Menu.find.Tip" DefaultValue="Every place in this document with the words you picked."/>
+        <bt:String id="Menu.src.Tip" DefaultValue="Rashi, Tosafos and the other mefarshim on the words you picked."/>
       </bt:LongStrings>
     </Resources>
   </VersionOverrides>
