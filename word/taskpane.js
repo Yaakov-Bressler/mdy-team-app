@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.6.4';
+  var VERSION = '1.6.5';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -403,6 +403,23 @@
     }
     return want.map(function (w) { var s = C[T[w[0]]][w[0]], e = C[T[w[1] - 1]][w[1] - 1]; return w[1] - w[0] < 2 ? s : s.expandTo(e); });
   }
+  /* Word on the web puts a space of its own after text an add-in writes into a side note. was: how the paragraph read
+     before, find -> put: the edit. Takes such spaces out again (they are this edit's own, so no mark stays) and answers
+     how the paragraph reads then */
+  async function tidySpaces(ctx, p, was, find, put, now) {
+    var F = foldQ(was), k = F.indexOf(foldQ(find)); if (k < 0 || F.indexOf(foldQ(find), k + 1) > -1) return now;
+    var E = was.slice(0, k) + put + was.slice(k + find.length), X = [], i = 0, j = 0;
+    while (i < now.length) {
+      if (j < E.length && now[i] === E[j]) { i++; j++; continue; }
+      if (now[i] !== ' ' && now[i] !== '\u00a0') return now;
+      var f = i; while (f > 0 && now[f - 1] === now[i] && X.indexOf(f - 1) < 0) f--;   /* of two spaces in a row, the first is the one put in */
+      X.push(f); i++;
+    }
+    if (j < E.length || !X.length) return now;
+    var G = await spots(ctx, p, now, X.map(function (x) { return [x, x + 1]; }), true); if (!G) return now;
+    for (var q = G.length - 1; q >= 0; q--) G[q].insertText('', 'Replace');
+    var v = p.getReviewedText('Current'); await ctx.sync(); return v.value;
+  }
   /* italics on parts of nr, which reads plain: ital = [[from, text]] */
   async function italOn(ctx, nr, plain, ital) {
     for (var i = 0; i < ital.length; i++) {
@@ -419,7 +436,17 @@
     var I = null;
     if (it !== true && it !== false) { var ox = h.r.getOoxml(); await ctx.sync(); var f = fitRuns(ooxmlRuns(ox.value), T); if (f && f.map(function (x) { return x[0]; }).join('') === T) { I = []; f.forEach(function (x) { for (var k = 0; k < x[0].length; k++) I.push(x[1]); }); } it = null; }
     if (!I) I = T.split('').map(function () { return it; });
-    var P = leastPlan(T, u, I), some = u.has || I.some(function (x) { return x !== false; }); if (!P.ops.length && !P.fmt.length) return null;
+    var P = leastPlan(T, u, I);
+    /* no italics marked in the new text: new letters look like the word they join, or like the rest when all of it is italic */
+    if (!u.has && P.ops.length) {
+      var keep = I.slice(), L1 = /[\p{L}\p{N}]/u; P.ops.forEach(function (o) { for (var k = o.a; k < o.b; k++) keep[k] = 0; });
+      var rest = keep.filter(function (x, k) { return x !== 0 && L1.test(T[k]); }), all = rest.length > 0 && rest.every(function (x) { return x === true; });
+      P.ops.forEach(function (o) {
+        var v = o.a && L1.test(T[o.a - 1]) && L1.test(o.to[0] || '') ? I[o.a - 1] : o.b < T.length && L1.test(T[o.b]) && L1.test(o.to[o.to.length - 1] || '') ? I[o.b] : all;
+        o.it = o.it.map(function () { return v === true; });
+      });
+    }
+    var some = u.has || I.some(function (x) { return x !== false; }); if (!P.ops.length && !P.fmt.length) return null;
     /* letters only added go in after the letter before them (or before the one after, at the very start) */
     var want = P.ops.map(function (o) { return o.b > o.a ? [o.a, o.b] : o.a ? [o.a - 1, o.a] : [0, 1]; }).concat(P.fmt.map(function (o) { return [o.a, o.b]; }));
     var G = await spots(ctx, h.host, h.text, want.map(function (w) { return [w[0] + h.at, w[1] + h.at]; }), h.mixed); if (!G) return null;
@@ -1458,8 +1485,8 @@
       var H = await clHits(ctx, para, e.find), rs = H.rs, ps = H.ps, idx = H.idx;
       if (!idx.length) throw new Error('Its words are not in the paragraph any more (an edit applied before changed them, or it is in already).');
       if (idx.length > 1) throw new Error('That text is in the paragraph twice: apply it by hand.');
-      var r = rs.items[idx[0]], p = ps[idx[0]]; p.load('text'); await ctx.sync();
-      var hebBefore = hebOnly(p.text);
+      var r = rs.items[idx[0]], p = ps[idx[0]], was = canReviewed() ? p.getReviewedText('Current') : null; p.load('text'); await ctx.sync();
+      var hebBefore = hebOnly(p.text); was = was && { value: was.value };
       if (HEB.test(H.span ? e.find : r.text)) throw new Error('That would touch Hebrew: not applied.');
       var wasItal = false, it = null; try { r.font.load('italic'); await ctx.sync(); it = r.font.italic; wasItal = it !== false; } catch (x) { wasItal = false; }
       var least = null; try { least = await leastReady(ctx, H.span || { host: r, text: r.text, at: 0, r: r }, e.find, e.replace || '', it); } catch (x) { least = null; }
@@ -1467,11 +1494,12 @@
       if (off) doc.changeTrackingMode = 'TrackAll';
       var put = least ? await least() : '', nr = least ? r : await writeMarked(ctx, r, e.replace || '', wasItal);
       if (pref('clComment') && e.why) { try { nr.insertComment('Chaim Levy: ' + String(e.why).replace(/\s*\[g:[^\]]*\]/g, '')); } catch (x) { } }
-      await ctx.sync();
-      if (off) { doc.changeTrackingMode = prev || 'Off'; await ctx.sync(); }
-      var p2 = least ? p : nr.paragraphs.getFirst(); p2.load('text'); var now = canReviewed() ? p2.getReviewedText('Current') : null; await ctx.sync();
+      var p2 = least ? p : nr.paragraphs.getFirst(), now = was ? p2.getReviewedText('Current') : null; await ctx.sync();
+      if (now) { now = { value: now.value }; try { now.value = await tidySpaces(ctx, p2, was.value, e.find, unmark(e.replace || '').plain, now.value); } catch (x) { } }
+      if (off) doc.changeTrackingMode = prev || 'Off';
+      p2.load('text'); await ctx.sync();
       if (hebOnly(p2.text) !== hebBefore) status('Check the Hebrew of that paragraph: Word changed it (the edit itself had no Hebrew).', true, 0);
-      else if (put && now && flat(now.value).indexOf(flat(put)) < 0) status('Look at that change in the document: Word may not have put it in exactly.', true, 0);
+      else if (put && now && flat(now.value).indexOf(flat(put)) < 0) status('Look at that change in the document: Word may not have put it in exactly. The paragraph now reads: “' + flat(now.value).slice(0, 220) + '”', true, 0);
       /* the paragraph as it reads now, for the next edit from the same card */
       return clean(now ? now.value : p2.text);
     });
