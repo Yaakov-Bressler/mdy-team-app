@@ -270,3 +270,21 @@ ol.home li { margin-bottom: 4px; }
 .pmef { margin-top: 8px; border-top: 1px dashed #e2d7bf; padding-top: 6px; }
 .pmef h5 { margin: 0 0 4px; font-size: 12px; color: var(--n); }
 .pmef details.src.pm summary { font-size: 12.5px; }
+
+/* 1.6.0: the changes a chat suggests, under its answer; answering Chaim Levy under his edits */
+.edb { margin-top: 8px; border: 1px solid var(--g); border-radius: 9px; background: #fff; padding: 7px 9px; font-size: 13px; line-height: 1.45; white-space: normal; color: #1a1a1a; }
+.edb .edh { font-size: 12.5px; color: var(--n); }
+.edb .edi { border-top: 1px solid #eef0f3; padding: 6px 0; margin-top: 5px; word-break: break-word; }
+.edb .edi.in > div:not(.eda) { opacity: .65; }
+.edb .edw:not(:empty) { color: var(--bad); font-size: 12.5px; }
+.edb .eda, .edb .edf { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 4px; }
+.edb p { margin: 2px 0; }
+.edb .n, .hit .n { display: inline-block; min-width: 17px; text-align: center; border-radius: 9px; background: var(--n); color: #fff; font-size: 11px; font-weight: 700; line-height: 17px; }
+.edl { margin-top: 6px; font-size: 12.5px; }
+.edl summary { cursor: pointer; font-weight: 600; color: var(--n); }
+.edl .edi { padding: 3px 0; }
+.edx, .edx .edl { white-space: normal; }
+.edask.edw, .edask .edw { color: var(--bad); }
+.edask { margin-top: 5px; font-size: 12.5px; }
+.clre { border-top: 1px solid var(--b); margin-top: 8px; padding-top: 8px; }
+.clre textarea { width: 100%; box-sizing: border-box; }
