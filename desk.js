@@ -97,7 +97,7 @@ var MDYDesk = (function () {
     var cls = got && (got['default'] || got);
     if (typeof cls !== 'function') throw new Error('The site’s desk code did not load (no web part in the bundle).');
     var m = /var BUILD = '([^']+)'/.exec(text);
-    return { build: m ? m[1] : '', cls: cls };
+    return { build: m ? m[1] : '', cls: cls, mod: got };
   }
   async function cacheGet(build) {
     try { var c = await caches.open(CACHE), hit = await c.match('bundle-' + build); return hit ? hit.text() : null; } catch (e) { return null; }
@@ -248,7 +248,13 @@ var MDYDesk = (function () {
     var ch = document.querySelectorAll('body > .mdyL.dkch, body > .gpviewer, body > .gpv');
     for (var i = 0; i < ch.length; i++) ch[i].parentNode.removeChild(ch[i]);
   }
+  /* an amud handed in on the app's own Submit screen: the person's copy of it leaves their shelf, exactly as when My Desk's
+     Send is used (YB 23 Dec 2026: "when an amud from the shelf is submitted it should be deleted") -> { gone, left } */
+  async function handedIn(title, name) {
+    var b = await load(false);
+    return b.mod && typeof b.mod.handedIn === 'function' ? b.mod.handedIn(SITE, title, name) : { gone: 0, left: 0 };
+  }
   function build() { return bundle ? bundle.build : ''; }
 
-  return { setup: setup, mount: mount, leave: leave, load: load, build: build, getText: getText, watch: watch, fixTree: fixTree, _srcFile: srcFile };
+  return { setup: setup, mount: mount, leave: leave, load: load, build: build, handedIn: handedIn, getText: getText, watch: watch, fixTree: fixTree, _srcFile: srcFile };
 })();

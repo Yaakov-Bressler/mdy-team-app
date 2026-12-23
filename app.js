@@ -3713,6 +3713,8 @@
     var row = rows.filter(function (r) { return r.id === s.rowId; })[0] || null;
     if (s.sent) {
       setView('<div class="done"><div class="tick">' + ICON.tick + '</div><h2>Sent</h2><p>' + esc(s.sent.name) + ' is in ' + esc(s.sent.path) + (s.sent.stage ? ', and ' + esc(s.sent.title) + ' is now marked ' + esc(s.sent.stage) : '') + '.</p>' +
+        (s.sent.shelf && s.sent.shelf.gone ? '<p>Your copy is off your shelf (the site’s Recycle bin keeps it for 93 days).</p>' : '') +
+        (s.sent.shelf && s.sent.shelf.left ? '<p>Your copy is still open in Word, so it leaves your shelf the next time you open My work.</p>' : '') +
         (s.sent.url ? '<a class="btn ghost block" href="' + esc(s.sent.url) + '" target="_blank" rel="noopener">Open the file</a>' : '') +
         '<button class="btn ghost block" data-act="again">Submit another</button><a class="btn block" href="#/home">Back to My work</a></div>');
       return;
@@ -3810,7 +3812,12 @@
         changed = s.stage;
       }
       delete S.folders[s.parentId];
-      s.sent = { name: (item && item.name) || s.name, url: item && item.webUrl, path: s.path || row.masechta, title: row.title, stage: changed };
+      /* their copy of it leaves their shelf; the hand-in is already done, so nothing here can fail it */
+      var shelf = { gone: 0, left: 0 };
+      if (window.MDYDesk && /\.docx?$/i.test(s.file.name)) {
+        try { await ensureDesk(); shelf = await MDYDesk.handedIn(row.title, (item && item.name) || s.name); } catch (e) { console.warn('shelf', e); }
+      }
+      s.sent = { name: (item && item.name) || s.name, url: item && item.webUrl, path: s.path || row.masechta, title: row.title, stage: changed, shelf: shelf };
       s.busy = false;
       await renderSubmit();
     } catch (e) {
