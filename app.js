@@ -139,7 +139,7 @@
     return 'ms-word:ofe|u|' + u.origin + u.pathname;
   }
   window.addEventListener('click', function (ev) {
-    if (ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey || !wordOn()) return;
+    if (window.MDYSite || ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey || !wordOn()) return;   /* with the site's pages on, the site's own mdy-site.js does this */
     var a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
     if (!a || a.hasAttribute('download') || a.getAttribute('data-wordapp') === 'off') return;
     var w = wordAppUrl(a.getAttribute('href'));
@@ -3099,7 +3099,7 @@
   var deskSetup = false, deskChecked = 0;
   async function ensureDesk() {
     await spToken();
-    if (!deskSetup) { MDYDesk.setup({ siteUrl: C.siteUrl, token: spToken, appLink: appLink }); deskSetup = true; }
+    if (!deskSetup) { MDYDesk.setup({ siteUrl: C.siteUrl, token: spToken, appLink: function (u) { return shellOn() ? '' : appLink(u); }, wrap: window.MDYShell && !S.shellOff ? MDYShell.wrap : null }); deskSetup = true; }
   }
   async function screenHome() {
     frame({ title: 'My work', tab: 'home', refresh: true, kicker: (S.me && S.me.displayName) || 'Aleh Zayis Gemara Team' });
@@ -3181,8 +3181,8 @@
   function fitSite() {
     var h = $('.sphost.sp-shtender');
     if (!h || !document.contains(h)) return;
-    var top = Math.max(0, h.getBoundingClientRect().top), tabs = $('#tabs'), bottom = 0;
-    if (tabs && !tabs.hidden) { var tr = tabs.getBoundingClientRect(); if (tr.top > window.innerHeight / 2) bottom = window.innerHeight - tr.top; }
+    var top = Math.max(0, h.getBoundingClientRect().top + (shellOn() ? window.scrollY : 0)), tabs = $(shellOn() ? '#tabs-site' : '#tabs'), bottom = 0;
+    if (tabs && !tabs.hidden && getComputedStyle(tabs).display !== 'none') { var tr = tabs.getBoundingClientRect(); if (tr.top > window.innerHeight / 2) bottom = window.innerHeight - tr.top; }
     h.style.setProperty('--sp-h', Math.max(360, Math.round(window.innerHeight - top - bottom - 10)) + 'px');
   }
   window.addEventListener('resize', function () { clearTimeout(fitSite._t); fitSite._t = setTimeout(fitSite, 120); });
@@ -3716,7 +3716,7 @@
         (s.sent.shelf && s.sent.shelf.gone ? '<p>Your copy is off your shelf (the site’s Recycle bin keeps it for 93 days).</p>' : '') +
         (s.sent.shelf && s.sent.shelf.left ? '<p>Your copy is still open in Word, so it leaves your shelf the next time you open My work.</p>' : '') +
         (s.sent.url ? '<a class="btn ghost block" href="' + esc(s.sent.url) + '" target="_blank" rel="noopener">Open the file</a>' : '') +
-        '<button class="btn ghost block" data-act="again">Submit another</button><a class="btn block" href="#/home">Back to My work</a></div>');
+        '<button class="btn ghost block" data-act="again">Submit another</button><a class="btn block" href="' + (shellOn() ? '#/desk">Back to My Desk' : '#/home">Back to My work') + '</a></div>');
       return;
     }
     var pool = s.showAll ? rows : rows.filter(isMine);
@@ -4296,6 +4296,17 @@
   async function screenFeedback(arg) {
     frame({ title: 'Feedback', tab: 'more', back: '#/more', backLabel: 'More' });
     loading();
+    await feedbackForm(null, arg);
+  }
+  /* box = where on the site's Feedback page the form goes; none = the whole screen */
+  var fbBox = null;
+  function fbHost() { return fbBox && document.contains(fbBox) ? fbBox : view(); }
+  async function feedbackForm(box, arg) {
+    fbBox = box;
+    try { await drawFeedback(arg); }
+    catch (e) { if (!box) throw e; box.innerHTML = errBox(e); }
+  }
+  async function drawFeedback(arg) {
     var fb = await feedbackList();
     var siteCats = fb.cat ? fb.cat.choice.choices : [];
     var cats = siteCats.slice();
@@ -4308,7 +4319,7 @@
     }).join('') + '</div>';
     h += '<div class="field"><label class="lbl" for="fbText">Your feedback</label><textarea id="fbText" rows="7">' + esc(S.fbDraft || '') + '</textarea></div>' +
       '<button class="btn block" data-act="fbsend">Send feedback</button>';
-    setView(h);
+    fbHost().innerHTML = h;
     $('#fbText').addEventListener('input', function (e) { S.fbDraft = e.target.value; });
   }
   async function sendFeedback() {
@@ -4331,10 +4342,10 @@
     try {
       await g('/sites/' + (await siteId()) + '/lists/' + fb.id + '/items', { method: 'POST', body: { fields: fields } });
       S.fbDraft = '';
-      setView('<div class="done"><div class="tick">' + ICON.tick + '</div><h2>Thank you</h2><p>Logged under ' + esc(S.fbCat || 'Feedback') + '.</p><button class="btn ghost block" data-act="fbmore">Send more</button></div>');
+      fbHost().innerHTML = ('<div class="done"><div class="tick">' + ICON.tick + '</div><h2>Thank you</h2><p>Logged under ' + esc(S.fbCat || 'Feedback') + '.</p><button class="btn ghost block" data-act="fbmore">Send more</button></div>');
     } catch (e) {
       if (b) { b.disabled = false; b.textContent = 'Send feedback'; }
-      view().insertAdjacentHTML('afterbegin', errBox(e));
+      fbHost().insertAdjacentHTML('afterbegin', errBox(e));
     }
   }
 
@@ -4529,6 +4540,52 @@
       '<p class="note"><a href="' + esc(p.webUrl) + '" target="_blank" rel="noopener">Open the Contacts page on the site</a></p>');
   }
 
+  /* ---------- the site itself, in the app (site-shell.js; YB, 23 Dec 2026: "make the app match the site way more") ----------
+     Every page of the site shows as the site shows it, under the site's own menu; the app adds the phone's bottom bar, Submit and
+     the sign-in. The older screens in this file (Tracker, Guide, Deadlines, ...) are only for when the site's code cannot be
+     loaded: no SharePoint sign-in for the account yet, or no connection to the site. */
+  function shellOn() { return !!(window.MDYShell && !S.shellOff && MDYShell.isUp()); }
+  function shellClass(on) {
+    document.documentElement.classList.toggle('shell', on);
+    if (!on) { document.documentElement.classList.remove('shell-own'); $('#app-css').media = 'all'; $('#view').removeAttribute('data-site'); }
+    $('#tabs-site').hidden = !on;
+    $('#tabs').hidden = on;
+  }
+  async function shellStart() {
+    if (!window.MDYShell || S.shellOff) return false;
+    if (MDYShell.isUp()) return true;
+    try {
+      await ensureDesk();
+      if (!siteSetup) { MDYSitePages.setup({ idToken: idToken }); siteSetup = true; }
+      await MDYShell.start({ token: spToken, signOut: signOut, route: route, feedbackForm: feedbackForm, module: shellModule });
+      shellClass(true);
+      return true;
+    } catch (e) {
+      S.shellOff = true;
+      if (window.console) console.warn('The site could not be shown in the app; using the app\u2019s own screens', e);
+      if (MDYShell.stop) MDYShell.stop();
+      shellClass(false);
+      return false;
+    }
+  }
+  /* the Shtender and the English Workshop: site-pages.js mounts them, and keeps them as they were left */
+  async function shellModule(key, path) {
+    var arg = path.replace(/^\/?[^\/]+\/?/, '').split('/').map(function (x) { try { return decodeURIComponent(x); } catch (e) { return x; } }).join('/'), mine = currentRoute();
+    document.title = C.siteModules[key].label + ' \u00b7 Aleh Zayis Team';
+    if (!$('.sphost.sp-' + key, view())) loading('Opening the ' + C.siteModules[key].label + '\u2026');
+    await MDYSitePages.load(key);
+    if (currentRoute() !== mine) return true;
+    setView('');
+    var opt = {};
+    if (key === 'shtender' && arg) opt.amud = arg;
+    if (key === 'workshop' && arg) opt.hash = arg;
+    await MDYSitePages.show(key, view(), opt);
+    if (key === 'shtender') fitSite();
+    return true;
+  }
+  /* the app's names for its older screens, from the site's */
+  var LEGACY = { desk: 'home', workflow: 'tracker', snapshot: 'recent' };
+
   /* ---------- router ---------- */
   var routing = 0;
   async function route() {
@@ -4537,8 +4594,23 @@
     closeMenu();
     var r = currentRoute().replace(/^\/?/, '').split('/');
     var name = r[0] || 'home', arg = r[1] ? decodeURIComponent(r[1]) : null;
+    if (await shellStart()) {
+      if (id !== routing) return;
+      try {
+        var shown = await MDYShell.show(currentRoute(), view(), function (t) { document.title = (t ? t + ' \u00b7 ' : '') + 'Aleh Zayis Team'; });
+        if (shown || id !== routing) return;
+        name = 'submit';
+      } catch (e) {
+        if (id === routing) fail(e, route);
+        if (window.console) console.error(e);
+        return;
+      }
+    } else {
+      if (id !== routing) return;
+      name = name.split('?')[0]; name = LEGACY[name] || name;
+    }
     window.scrollTo(0, 0);
-    if (name !== 'home' && window.MDYDesk) MDYDesk.leave();
+    if (name !== 'home' && window.MDYDesk && !shellOn()) MDYDesk.leave();
     try {
       if (name === 'home') await screenHome();
       else if (name === 'tracker') await screenTracker(arg);
@@ -4579,7 +4651,7 @@
     if (act === 'closemenu') { closeMenu(); return; }
     if (act === 'retry') { if (retryFn) retryFn(); return; }
     if (act === 'spconsent') { spConsent(); return; }
-    if (act === 'deskretry') { S.deskFresh = true; route(); return; }
+    if (act === 'deskretry') { S.deskFresh = true; S.shellOff = false; route(); return; }
     if (act === 'signin') { signIn(); return; }
     if (act === 'signout') { signOut(); return; }
     if (act === 'star') {
@@ -4709,7 +4781,7 @@
     try { signedIn = await initAuth(); }
     catch (e) { signInScreen('Sign-in did not finish: ' + (e.errorMessage || e.message)); return; }
     if (!signedIn) { signInScreen(); return; }
-    $('#tabs').hidden = false;
+    if (!window.MDYShell) $('#tabs').hidden = false;
     try { await me(); } catch (e) { /* shown by the first screen */ }
     if (!location.hash || /code=|state=/.test(location.hash)) history.replaceState(null, '', '#/home');
     route();

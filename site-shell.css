@@ -1,0 +1,102 @@
+/* The Team App showing the site's own pages (site-shell.js, 23 Dec 2026). While a page of the site is on the screen the app's own
+   sheet (app.css) is switched off, so the page has the site's look and nothing else; this file is then the only app styling:
+   SharePoint's page layout (measured on the live site), its rich text, and the app's bottom bar. All under html.shell. */
+html.shell { --navy: #0b1f3a; --gold: #d6a846; --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px); --tabs-h: 0px; }
+html.shell, html.shell body { margin: 0; height: 100%; }
+html.shell:not(.shell-own) body { background: #fff; color: #1a1a1a; font: 14px/normal "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", sans-serif; -webkit-text-size-adjust: 100%; }
+html.shell .app { display: block; min-height: 100%; max-width: none; margin: 0; }
+html.shell .app > .tabs:not(.tabs-site), html.shell .drawer-wrap { display: none !important; }
+html.shell .app [hidden] { display: none !important; }
+html.shell #spPageCanvasContent { display: block; min-height: 100vh; }
+html.shell .mdyS { padding-top: var(--safe-t); }
+
+/* the app's title bar: only over its own screens (Submit), under the site's menu */
+html.shell:not(.shell-own) .top { display: none; }
+html.shell-own .top { position: static; padding-top: 16px; }
+html.shell-own .top > div, html.shell-own #view { max-width: 860px; margin-left: auto; margin-right: auto; }
+
+/* ---------- a page of the site ---------- */
+html.shell #view[data-site] { display: block; padding: 0 0 calc(24px + var(--tabs-h)); outline: none; }
+html.shell #view[data-site] > .loading { padding: 40px 24px; color: #5b6573; }
+.azgCanvas .CanvasZone { padding: 0 16px; box-sizing: border-box; background: #fff; }
+.azgCanvas .CanvasZone:has(> * > .azgFull) { padding: 0; }
+.azgCanvas .CanvasZoneSectionContainer { display: flex; flex-wrap: wrap; }
+.azgCanvas .CanvasSection { flex: 0 0 auto; width: calc(100% * var(--f, 1)); min-width: 0; padding: 0 8px; box-sizing: border-box; }
+.azgCanvas .azgFull { padding: 0; }
+.azgCanvas .ControlZone { margin: 24px 0; padding: 8px; }
+.azgCanvas .azgFull .ControlZone { margin: 0; padding: 0; }
+.azgCanvas .azgEm1 { background: #faf9f8; } .azgCanvas .azgEm2 { background: #edebe9; }
+@media (max-width: 640px) { .azgCanvas .CanvasSection { width: 100%; } }
+.azgCanvas figure { margin: 0; }
+.azgCanvas [data-automation-id="imageRead"] img { display: block; width: 100%; height: auto; }
+/* a banner is about to become the site's page header (mdy-site.js): not shown as a picture first */
+.azgCanvas .azgFull .ControlZone:not(.mdyS-headed) img[alt*=": "] { visibility: hidden; max-height: 150px; }
+.azgCanvas .azgNote { color: #5b6573; }
+
+/* rich text, as SharePoint sets it */
+.azgCanvas .cke_editable { padding: 1px 2px 0; overflow-wrap: break-word; }
+.azgCanvas .cke_editable :is(p, ul, ol, li, td, th) { font-size: 18px; line-height: 1.4; }
+.azgCanvas .cke_editable p { margin: 0 0 25.2px; }
+.azgCanvas .cke_editable :is(ul, ol) { margin: 0 0 25.2px; padding: 0 0 0 50px; }
+.azgCanvas .cke_editable > :is(p, ul, ol):last-child { margin-bottom: 0; }
+.azgCanvas .cke_editable h2 { font-size: 28px; line-height: 1.4; margin: 0 0 12px; }
+.azgCanvas .cke_editable h3 { font-size: 24px; line-height: 1.4; margin: 0 0 12px; }
+.azgCanvas .cke_editable h4 { font-size: 20px; line-height: 1.4; margin: 0 0 12px; }
+.azgCanvas .cke_editable strong { font-weight: 600; }
+.azgCanvas .cke_editable :is(h2, h3, h4), .azgGroup > summary { scroll-margin-top: 72px; }
+.azgCanvas .canvasRteResponsiveTable { overflow-x: auto; margin: 0 0 12px; }
+.azgCanvas .cke_editable table { width: 100%; box-sizing: border-box; border-collapse: collapse; background: #fff; }
+.azgCanvas .cke_editable td, .azgCanvas .cke_editable th { padding: 8px 16px 8px 8px; font-size: 16px; line-height: 25.2px; vertical-align: middle; border: 1px solid #0b1f3a; text-align: start; }
+.azgCanvas .cke_editable td p { margin: 0; font-size: 16px; }
+.azgCanvas .bandedRowTableStyleTheme tr:first-child { background: #0b1f3a; }
+.azgCanvas .bandedRowTableStyleTheme tr:first-child :is(td, th, td *, th *) { color: #fff !important; font-weight: 700; }
+.azgCanvas .bandedRowTableStyleTheme tr:nth-child(even) { background: #dde0e3; }
+
+/* a collapsible section (Guide's style sections) */
+.azgGroup > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 26px; margin: 24px 0; cursor: pointer; list-style: none; font-size: 28px; line-height: 39px; font-weight: 600; }
+.azgGroup > summary::-webkit-details-marker { display: none; }
+.azgGroup > summary::after { content: ""; flex: none; width: 10px; height: 10px; margin-right: 6px; border: solid #0b1f3a; border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .15s; }
+.azgGroup[open] > summary::after { transform: rotate(225deg); }
+
+/* Feedback: the form (the site shows its list there, which only SharePoint can draw) */
+.azgForm { max-width: 720px; font: 16px/1.4 "Source Sans 3", "Segoe UI", system-ui, sans-serif; color: #16202e; }
+.azgForm .note { margin: 0 0 14px; color: #5b6573; }
+.azgForm .lbl { display: block; margin: 0 0 6px; font-weight: 700; }
+.azgForm .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+.azgForm .chipbtn { min-height: 38px; padding: 0 14px; border-radius: 999px; border: 1px solid #d7dce3; background: #fff; color: #16202e; font: 700 14px/1 inherit; font-family: inherit; cursor: pointer; }
+.azgForm .chipbtn[aria-pressed="true"] { background: #0b1f3a; border-color: #0b1f3a; color: #fff; }
+.azgForm textarea { display: block; width: 100%; box-sizing: border-box; min-height: 150px; margin: 0 0 14px; padding: 10px 12px; border: 1px solid #d7dce3; border-radius: 8px; background: #fff; color: #16202e; font: inherit; resize: vertical; }
+.azgForm .btn { min-height: 46px; padding: 0 22px; border: 0; border-radius: 8px; background: #0b1f3a; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.azgForm .btn.ghost { background: #fff; color: #16202e; border: 1px solid #d7dce3; }
+.azgForm .btn[disabled] { background: #d7dce3; color: #4a4f57; }
+.azgForm .tick svg { width: 40px; height: 40px; fill: none; stroke: #1f8a4c; stroke-width: 2.4; }
+.azgForm .err { margin: 0 0 14px; padding: 12px 14px; border: 1px solid #efc2bd; border-radius: 8px; background: #fbeceb; color: #a3271b; }
+
+/* the pages site-pages.js mounts (Shtender, English Workshop) */
+html.shell .sphost { min-width: 0; }
+html.shell #view[data-screen="shtender"] { padding: 0 0 var(--tabs-h); }
+html.shell .sphost.sp-shtender .mzpage { margin-left: 0 !important; width: auto !important; }
+html.shell .sphost.sp-shtender .mzpage:not(.mzmax) .mzbox { height: var(--sp-h, 72vh) !important; }
+
+/* a problem, when a page could not open */
+html.shell #view[data-site] > .err { margin: 24px; padding: 14px 16px; border: 1px solid #efc2bd; border-radius: 8px; background: #fbeceb; color: #a3271b; font-size: 15px; }
+html.shell #view[data-site] > .err button { margin-top: 10px; min-height: 40px; padding: 0 18px; border: 1px solid #d7dce3; border-radius: 8px; background: #fff; font: inherit; cursor: pointer; }
+
+/* the app's short messages */
+html.shell .toast { position: fixed; left: 16px; right: 16px; bottom: calc(16px + var(--tabs-h)); z-index: 100050; max-width: 520px; margin: 0 auto; padding: 12px 16px; box-sizing: border-box; border-radius: 8px; background: #16202e; color: #fff; font: 15px/1.4 "Source Sans 3", "Segoe UI", system-ui, sans-serif; }
+
+/* ---------- the phone's bottom bar ---------- */
+html.shell .app > .tabs-site { display: none; }
+@media (max-width: 899px) {
+  html.shell { --tabs-h: calc(60px + var(--safe-b)); }
+  html.shell .app > .tabs-site { position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 980; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); width: auto; max-width: none; height: var(--tabs-h); margin: 0; padding: 0 0 var(--safe-b); box-sizing: border-box; background: #0b1f3a; border-top: 1px solid rgba(214, 168, 70, .7); overflow: visible; }
+  html.shell .tabs-site a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; color: #c4ccd7; font: 600 12px/1.2 "Source Sans 3", "Segoe UI", system-ui, sans-serif; text-decoration: none; }
+  html.shell .tabs-site a svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  html.shell .tabs-site a[aria-current="page"] { color: #f0d38c; box-shadow: inset 0 3px 0 #d6a846; }
+  /* what the site keeps in the bottom corners stands above the bar */
+  html.shell :is(.mdyFun, .mdyCh, .mdyChm, .mdyCy, .mdyF-toasts) { bottom: calc(14px + var(--tabs-h)) !important; }
+  html.shell :is(.mdyCv, .mdyCvRun, .mdyGgComma) { bottom: var(--tabs-h) !important; }
+  html.shell :is(.mztoast, .mdyS-wn) { bottom: calc(22px + var(--tabs-h)) !important; }
+  html.shell-own #view { padding-bottom: calc(24px + var(--tabs-h)); }
+}
+@media print { html.shell .app > .tabs-site { display: none; } }

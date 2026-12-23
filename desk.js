@@ -17,7 +17,7 @@
 var MDYDesk = (function () {
   'use strict';
 
-  var SITE = '', HOST = '', APPPATH = '', tokenFn = null, appLink = null;
+  var SITE = '', HOST = '', APPPATH = '', tokenFn = null, appLink = null, wrapFn = null;
   var bundle = null;          /* { build, cls } once loaded */
   var loadingP = null;
   var blobs = {};             /* site address -> Promise of an object URL */
@@ -30,6 +30,7 @@ var MDYDesk = (function () {
     APPPATH = new URL('./', location.href).pathname;
     tokenFn = o.token;
     if (o.appLink) appLink = o.appLink;
+    if (o.wrap) wrapFn = o.wrap;      /* site-shell.js: the bundle runs with the site's address (23 Dec 2026) */
     wrapFetch();
   }
 
@@ -92,7 +93,7 @@ var MDYDesk = (function () {
       got = factory(wpb);
     };
     window.define.amd = true;
-    try { (0, eval)(text + '\n//# sourceURL=mdy-lookup-site.js'); }
+    try { (0, eval)(wrapFn ? wrapFn(text, 'mdy-lookup-site.js') : text + '\n//# sourceURL=mdy-lookup-site.js'); }
     finally { if (prev === undefined) { try { delete window.define; } catch (e) { window.define = undefined; } } else window.define = prev; }
     var cls = got && (got['default'] || got);
     if (typeof cls !== 'function') throw new Error('The site’s desk code did not load (no web part in the bundle).');
