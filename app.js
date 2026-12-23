@@ -2009,6 +2009,8 @@
       if (/^mdy-proofreader\//.test(n)) return 'Proofreading rules (the proofreader\'s pass; the Transliteration List outranks her habits)';
       if (/^mdy-graphics\//.test(n)) return 'Graphics instructions';
       if (/\/handback-(?!replies)[^\/]*\.md$/.test(n)) return 'Handback: a write-up of one editor\'s pass on one early draft. A ruling it states or marks as one is level 3; a general rule it draws from a few edits is evidence only, ranked below the delivered Temurah and Kerisos volumes, and never grounds on its own for deleting a form the volumes use regularly (rulings.md, fourth qualification; R0053)';
+      if (/^mdy-writer\/(rules|berachos-page)\.md$/.test(n)) return 'The writer\'s (RD\'s) law for the Berachos page, kept in step with the Guidelines; the Guidelines and a later ruling by name win';
+      if (/^mdy-writer\/skill\.md$/.test(n)) return 'How RD runs, step by step. Its scripts run only in RD\'s own workspace, not in this chat';
       if (/^mdy-writer\//.test(n)) return 'Writer guidance, drawn from the rulings and the delivered Finals';
       return 'Editor guidance';
     }
@@ -2237,6 +2239,248 @@
           docs.filter(function (d) { return d.name.toLowerCase().replace(/\.md$/, '').split('/').pop() === w.split('/').pop(); })[0] ||
           docs.filter(function (d) { return d.name.toLowerCase().indexOf(w) >= 0; })[0];
       }
+      /* ---------- RD's whole skill (YB, 23 Dec 2026: "give chaim levy access to the full rd skill") ----------
+         The skill's documents come through skills() above. Here: the lists RD drafts from and is checked against
+         (mdy-writer/lists/*.tsv), its reference tables (mdy-writer/reference/*.json), RD's word check, and the
+         Shtender's sources by line (Claude/Mesivta/<masechta>/rd/<amud>.json). All of it is reached through
+         read_instructions and search_instructions, so the relay needs no new tool. No editor is named: RD's lists
+         record who made each change, and Chaim Levy never reports on a person. learn-report.md is left out for that. */
+      var RDL = null, SHT = {};
+      var RD_LISTS = {
+        'words': 'RD\'s word list: pattern, level (FAIL must change, WARN look), where it applies, what to write',
+        'renderings': 'The house English for recurring formulas (hand-kept; it wins over the phrasebook)',
+        'phrasebook': 'How the edited amudim and Finals render each short Hebrew phrase, with counts; strong = one settled form',
+        'pesukim': 'The house English for pesukim: reuse only status "house"; "review" means translate afresh',
+        'corrections': 'Hebrew that RD rendered one way and the editors re-rendered the same way in two or more units',
+        'learned-flags': 'Phrases RD wrote that the editors rarely keep, with what they wrote instead (evidence, not a rule)',
+        'expansions': 'Where the editors filled out RD\'s bare English: models of how much to explain',
+        'editor-rulings': 'Notes in the handbacks that an editor made standing ("from now on", "always"); House Rulings and the Guidelines win',
+        'editor-notes': 'The editors\' comments on RD\'s drafts, by amud (evidence of what they want, not rulings)',
+        'no-gloss': 'Terms a yeshivah reader knows, never glossed',
+        'perakim': 'Each perek\'s name and first words'
+      };
+      function rdName(doc) {
+        return String(doc || '').toLowerCase().trim().replace(/^mdy-writer\//, '').replace(/^(lists|reference)\//, '').replace(/\.(tsv|json)$/, '').replace(/[\s_]+/g, '-');
+      }
+      async function rdLists() {
+        if (RDL) return RDL;
+        RDL = (async function () {
+          var L = {};
+          if (!io.rdFiles) return L;
+          var files = await io.rdFiles();
+          await Promise.all(files.map(async function (f) {
+            var n = rdName(f.name), t;
+            if (/\.tsv$/i.test(f.name) ? !RD_LISTS[n] : !/\.json$/i.test(f.name)) return;
+            try { t = String(await io.text(f.id)).replace(/^\uFEFF/, ''); } catch (e) { return; }
+            if (/\.json$/i.test(f.name)) { L[n] = { name: n, json: t }; return; }
+            var lines = t.split(/\r?\n/).filter(function (l) { return l.trim() && l.charAt(0) !== '#'; });
+            var cols = (lines.shift() || '').split('\t'), rows = lines.map(function (l) { return l.split('\t'); });
+            var drop = cols.indexOf('editor');
+            if (n === 'learned-flags') drop = cols.indexOf('source');
+            if (drop >= 0) { cols.splice(drop, 1); rows.forEach(function (r) { r.splice(drop, 1); }); }
+            L[n] = { name: n, cols: cols, rows: rows, he: cols.indexOf('hebrew') };
+          }));
+          return L;
+        })();
+        RDL.then(function (L) { if (!Object.keys(L).length) RDL = null; }, function () { RDL = null; });
+        return RDL;
+      }
+      function rdRow(l, r) {
+        return l.cols.map(function (c, i) { return r[i] ? c + ': ' + r[i] : ''; }).filter(Boolean).join(' | ');
+      }
+      /* rows of one list that hold the words: the whole phrase first, then every word */
+      function rdFind(l, q) {
+        var words = q.split(' ').filter(Boolean), hit = [];
+        l.rows.forEach(function (r) {
+          var n = hnorm(r.join(' ')), he = l.he >= 0 ? hnorm(r[l.he]) : '', sc = 0;
+          if (he && he === q) sc = 9;
+          else if ((' ' + n + ' ').indexOf(' ' + q + ' ') >= 0) sc = 6;
+          else if (he.length > 5 && /[א-ת]/.test(q) && (' ' + q + ' ').indexOf(' ' + he + ' ') >= 0) sc = 5;
+          else if (n.indexOf(q) >= 0) sc = 4;
+          else if (words.length > 1 && words.every(function (w) { return n.indexOf(w) >= 0; })) sc = 2;
+          if (sc) hit.push([sc, r]);
+        });
+        return hit.sort(function (a, b) { return b[0] - a[0]; });
+      }
+      function rdPage(text, part, out) {
+        var size = 10000, parts = Math.max(1, Math.ceil(text.length / size)), p = num(part, 1, parts, 1);
+        out.part = p; out.parts = parts; out.content = text.slice((p - 1) * size, p * size);
+        if (parts > p) out.note = 'Part ' + p + ' of ' + parts + '. Give a section (words to look for) to see only the rows you need.';
+        return out;
+      }
+      function rdRead(l, input) {
+        var out = { doc: 'mdy-writer/' + (l.json ? 'reference/' : 'lists/') + l.name };
+        if (l.json) {
+          out.standing = 'RD\'s reference table, measured on the earlier volumes: evidence of the shared repertoire, below every Berachos rule';
+          if (!input.section) return rdPage(l.json, input.part, out);
+          var q = hnorm(input.section), ls = l.json.split('\n'), keep = [];
+          ls.forEach(function (x, i) { if (hnorm(x).indexOf(q) >= 0) keep.push(ls.slice(Math.max(0, i - 2), i + 4).join('\n')); });
+          out.matches = keep.length;
+          return rdPage(keep.join('\n…\n'), input.part, out);
+        }
+        out.standing = RD_LISTS[l.name];
+        var rows = l.rows;
+        if (input.section) {
+          var am = /^\s*\d+[ab]\d?\s*$/i.test(input.section) && l.cols[0] === 'unit' ? input.section.trim().toLowerCase() : '';
+          rows = am ? rows.filter(function (r) { return r[0].toLowerCase().indexOf(am) === 0; }) : rdFind(l, hnorm(input.section)).map(function (h) { return h[1]; });
+          out.matches = rows.length;
+          if (!rows.length) { out.note = 'No row of this list holds that.'; return out; }
+        }
+        return rdPage(rows.map(function (r) { return rdRow(l, r); }).join('\n'), input.part, out);
+      }
+
+      /* RD's word check (the parts of scripts/check.py that read the lists), on English pasted as the section */
+      async function rdCheck(text) {
+        text = String(text || '').trim();
+        if (!text) return { error: 'Give the draft\'s text as the section: headers, "Hebrew — English" lines, "Side note: …" lines and "- …" Lessons, one per line.' };
+        var L = await rdLists(), out = [], skipped = 0;
+        if (!L.words) return { error: 'RD\'s lists could not be read just now.' };
+        var rules = [];
+        L.words.rows.forEach(function (r) {
+          if (r.length < 4) return;
+          try { rules.push({ rx: new RegExp(r[0].replace('(?-i)', ''), /^\(\?-i\)/.test(r[0]) ? '' : 'i'), level: r[1].toUpperCase(), where: r[2].toLowerCase(), say: r[3] }); }
+          catch (e) { skipped++; }
+        });
+        var ren = {}, pb = {};
+        function open3(s) { return s.replace(/[*_]/g, '').replace(/’/g, "'").toLowerCase().replace(/[^\w' ]+/g, ' ').trim().split(/\s+/).slice(0, 3).join(' '); }
+        (L.renderings ? L.renderings.rows : []).forEach(function (r) { if (r[0] && r[1]) ren[hnorm(r[0])] = r[1].split('|').map(function (x) { return x.trim(); }); });
+        (L.phrasebook ? L.phrasebook.rows : []).forEach(function (r) {
+          var k = hnorm(r[0]);
+          if (r[4] === 'strong' && !ren[k]) pb[k] = r[1].split(' | ').slice(0, 2).map(function (x) { return x.replace(/ \[\d+\]$/, '').trim(); });
+        });
+        function add(level, n, what, t) { out.push({ level: level, line: n, what: what, text: cut(t, 120) }); }
+        text.split(/\r?\n/).forEach(function (raw, i) {
+          var line = raw.trim(), n = i + 1, m;
+          if (!line || /^(\*{1,3}|@\S+.*|\[\[C:.*)$/.test(line)) return;
+          var where = 'eng', parts = [];
+          if ((m = line.match(/^(?:side note|note)\s*(?:\([^)]*\))?\s*:\s*(.+)$/i)) || (m = line.match(/^\[\[S[^:]*:\s*(?:.*?::\s*)?(.*?)\s*\]\]$/))) { where = 'note'; parts = [['', m[1]]]; }
+          else if ((m = line.match(/^[-•]\s+(.+)$/))) { where = 'lesson'; parts = [['', m[1]]]; }
+          else {
+            var bare = line.replace(/\{\{|\}\}/g, ''), rx = /([\u0590-\u05FF][\u0590-\u05FF\s"'״׳()\[\].,:;?!־-]*?)\s*[—–]\s*([^\u0590-\u05FF]*(?:\([^)]*\)[^\u0590-\u05FF]*)*)/g, x;
+            while ((x = rx.exec(bare))) parts.push([x[1], x[2].trim()]);
+            if (!parts.length) { if (/:\**$/.test(bare) && !/[א-ת]/.test(bare)) where = 'lead'; parts = [['', bare]]; }
+          }
+          parts.forEach(function (p) {
+            var e = p[1].replace(/[*_]/g, ''), he = hnorm(p[0]);
+            if (!e) return;
+            rules.forEach(function (r) {
+              if (r.where !== 'all' && r.where !== where) return;
+              var h = r.rx.exec(e);
+              if (h) add(r.level, n, where + ': "' + h[0].trim() + '" -> ' + r.say, e);
+            });
+            if (he && ren[he]) {
+              var low = e.toLowerCase().replace(/^[“"]+/, '');
+              if (!ren[he].some(function (a) { return a.charAt(0) === '~' ? low.indexOf(a.slice(1).toLowerCase()) >= 0 : low.indexOf(a.toLowerCase().replace(/:$/, '')) === 0; }))
+                add('WARN', n, 'formula ' + p[0].trim() + ': the house English begins "' + ren[he].join('" or "') + '"', e);
+            } else if (he && pb[he] && !pb[he].some(function (a) { return open3(a) === open3(e); }))
+              add('WARN', n, 'phrasebook ' + p[0].trim() + ': the house opens "' + pb[he].join('" or "') + '"', e);
+            if (p[0] && /—/.test(e)) add('FAIL', n, 'an em dash inside the English', e);
+            if (p[0] && /(?:^|[.!?]\s+)And\b/.test(e.replace(/“[^”]*”/g, '“”'))) add('WARN', n, 'a sentence opens with "And": keep it only if it reads naturally', e);
+            if (p[0] && /(?<![\w’'])(?:the|a|an|my|your|our|their|its|whose)[,;:]$/i.test(e)) add('FAIL', n, 'a mark at the chunk\'s end that splits a word from its noun (rules § 7.1)', e);
+            if (where === 'eng' || where === 'lead') {
+              var lw = ' ' + (e.toLowerCase().match(/[a-z’']+/g) || []).join(' ') + ' ', LF = L['learned-flags'];
+              (LF ? LF.rows : []).forEach(function (r) {
+                if ((r[r.length - 1] === 'headers') !== (where === 'lead') || lw.indexOf(' ' + r[0] + ' ') < 0) return;
+                add('WARN', n, 'the editors rarely keep "' + r[0] + '"' + (r[4] ? ' (they wrote: ' + cut(r[4], 120) + ')' : ''), e);
+              });
+            }
+          });
+        });
+        out.sort(function (a, b) { return (a.level === 'FAIL' ? 0 : 1) - (b.level === 'FAIL' ? 0 : 1) || a.line - b.line; });
+        return { doc: 'check', about: 'RD\'s word check: FAIL must change; WARN is read and fixed, or left for a reason. It does not check pshat, coverage of every word, or pasuk references: check those yourself.',
+          fails: out.filter(function (o) { return o.level === 'FAIL'; }).length, warnings: out.filter(function (o) { return o.level === 'WARN'; }).length,
+          findings: out.slice(0, 40), more: out.length > 40 ? out.length - 40 : undefined, rules_not_readable_here: skipped || undefined };
+      }
+
+      /* The Shtender's sources on a line, as RD's scripts/shtender.py gives them */
+      var FINALS = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' };
+      function shtToks(s) {
+        return String(s || '').replace(/־/g, ' ').replace(MARKS, '').replace(/[^א-ת\s]/g, ' ').replace(/[ךםןףץ]/g, function (c) { return FINALS[c]; })
+          .split(/\s+/).filter(Boolean).map(function (t) { return t.charAt(0) + t.slice(1, -1).replace(/[וי]/g, '') + (t.length > 1 ? t.slice(-1) : ''); });
+      }
+      function shtSegs(segs, words) {
+        var q = shtToks(words), best = [];
+        if (!q.length) return [];
+        segs.forEach(function (s, i) {
+          var t = shtToks(s), top = 0;
+          for (var j = 0; j < Math.max(1, t.length - q.length + 1); j++) {
+            var same = 0, any = {};
+            for (var k = 0; k < q.length; k++) { if (t[j + k] === q[k]) same++; if (q.indexOf(t[j + k]) >= 0) any[t[j + k]] = 1; }
+            top = Math.max(top, same + 0.5 * Object.keys(any).length / q.length);
+          }
+          if (top) best.push([top, i]);
+        });
+        best.sort(function (a, b) { return b[0] - a[0] || a[1] - b[1]; });
+        if (!best.length || best[0][0] < 0.5 * q.length) return [];
+        return best.filter(function (b) { return b[0] >= best[0][0] - 0.01; }).slice(0, 2).map(function (b) { return b[1]; });
+      }
+      async function rdShtender(doc, input) {
+        if (!io.rdSources) return { error: 'The Shtender\'s sources cannot be read from here.' };
+        var am = amudKey(doc), mas = /shabb|shabo|שבת/i.test(doc) ? 'shabbos' : 'berachos', key = mas + '/' + am, d;
+        if (!am) return { error: 'Name the amud: doc "shtender/7b".' };
+        try { d = await (SHT[key] || (SHT[key] = io.rdSources(mas, am))); } catch (e) { delete SHT[key]; return { error: 'No Shtender sources for ' + mas + ' ' + am + '.' }; }
+        function place(x) { if (x[3] && x[3].length) return x[3]; var f = shtSegs(d.segs, shtToks(x[4]).slice(0, 5).join(' ')); return f.length ? [f[0] + 1] : []; }
+        function piece(x, n) { return '- ' + x[1] + ' [' + x[2] + ']' + (x.length > 5 ? ' (place approximate)' : '') + ': ' + cut(x[4], n); }
+        var out = { doc: 'shtender/' + (mas === 'berachos' ? '' : mas + ' ') + am, about: 'The Shtender\'s sources on this amud (RD\'s rules.md § 15). Rashi and Tosafos: read_source. Cite a work only for what is shown here.' };
+        var sec = String(input.section || '').trim(), T = [];
+        if (!sec) {
+          var by = {}, loose = [];
+          d.items.forEach(function (x) { var p = place(x); if (p.length) (by[p[0]] = by[p[0]] || []).push(x[1]); else loose.push(x[1]); });
+          d.segs.forEach(function (s, i) {
+            var c = {}; (by[i + 1] || []).forEach(function (w) { c[w] = (c[w] || 0) + 1; });
+            T.push((i + 1) + '. ' + s.split(/\s+/).slice(0, 7).join(' ') + ' … | ' + Object.keys(c).map(function (w) { return w + (c[w] > 1 ? ' ×' + c[w] : ''); }).join(', '));
+          });
+          if (loose.length) T.push('Not placed on a line: ' + loose.filter(function (w, i) { return loose.indexOf(w) === i; }).join(', '));
+          out.how = 'Give words of the line as the section for its sources; "work: Rashba" for one work on the amud.';
+          return rdPage(T.join('\n'), input.part, out);
+        }
+        var w = sec.match(/^work\s*:\s*(.+)$/i);
+        if (w) {
+          var want = w[1].trim().toLowerCase(), its = d.items.filter(function (x) { return x[1].toLowerCase().indexOf(want) >= 0; });
+          if (!its.length) return Object.assign(out, { note: 'No such work on this amud.', works: d.items.map(function (x) { return x[1]; }).filter(function (x, i, a) { return a.indexOf(x) === i; }) });
+          return rdPage(its.map(function (x) { return piece(x, 6000); }).join('\n'), input.part, out);
+        }
+        var at = shtSegs(d.segs, sec);
+        if (!at.length) return Object.assign(out, { note: 'No line of this amud holds those words. Try fewer, rarer words, in Hebrew.' });
+        function near(ss) { return (ss || []).some(function (n) { return at.indexOf(n - 1) >= 0; }); }
+        at.forEach(function (i) { T.push('Line ' + (i + 1) + ': ' + d.segs[i]); });
+        [['m', 'Rishonim'], ['f', 'The Rif and its mefarshim'], ['a', 'Acharonim']].forEach(function (k) {
+          var xs = d.items.filter(function (x) { return x[0] === k[0] && near(place(x)); });
+          if (xs.length) T.push('\n## ' + k[1] + ' (' + xs.length + ')\n' + xs.map(function (x) { return piece(x, 900); }).join('\n'));
+        });
+        var ye = (d.yerushalmi || []).filter(function (j) { return near(j[1]); }), ha = (d.halachah || []).filter(function (h) { return near(h[1]); }), pa = (d.parallels || []).filter(function (p) { return near(p[1]); });
+        if (ye.length) T.push('\n## Yerushalmi (parallel passages)\n' + ye.map(function (j) { return '- ' + j[0] + ': ' + cut(j[2], 700); }).join('\n'));
+        if (ha.length) T.push('\n## Rambam / Shulchan Aruch / Tur (Ein Mishpat)\n' + ha.map(function (h) { return '- ' + h[0] + (h[2] ? ': ' + cut(h[2], 500) : ''); }).join('\n'));
+        if (pa.length) T.push('\n## Parallels in Shas: ' + pa.map(function (p) { return p[0]; }).join('; '));
+        var q = shtToks(sec), W = (d.words || []).map(function (x) { return shtToks(x).join(''); }), fb = d.friedberg || {}, bestAt = -1, top = 0;
+        W.forEach(function (_, j) { var c = 0; q.forEach(function (t, k) { if (W[j + k] === t) c++; }); if (c > top) { top = c; bestAt = j; } });
+        if (bestAt >= 0 && fb.v) {
+          var G = [];
+          fb.v.forEach(function (v) {
+            if (v[0] < bestAt - 2 || v[0] > bestAt + q.length + 2) return;
+            var lem = shtToks(v[2]).join(''), ks = v[3].filter(function (r) { return shtToks(r[0]).join('') !== lem && !r[1].split(' ').every(function (s) { return s.charAt(0) === 'ג'; }); });
+            if (ks.length) G.push('- ' + d.words.slice(v[0], v[0] + v[1]).join(' ') + ': ' + ks.map(function (r) { return (v[4] ? 'adds' : 'reads') + ' «' + (r[0] || 'lacks it') + '» (' + r[1].split(' ').map(function (s) { return (fb.wit || {})[s] || s; }).join(', ') + ')'; }).join('; '));
+          });
+          if (G.length) T.push('\n## Girsa on those words (Friedberg; main differences)\n' + G.join('\n'));
+        }
+        return rdPage(T.join('\n'), input.part, out);
+      }
+      async function rdDoc(input) {
+        var raw = String(input.doc || '').trim(), n = rdName(raw);
+        if (/^check(-draft|\.py)?$/.test(n)) return rdCheck(input.section);
+        if (/^shtender\b/i.test(raw)) return rdShtender(raw.replace(/^shtender/i, ''), input);
+        if (/\.md$/i.test(raw) || !(RD_LISTS[n] || /^(house-lexicon|plain-tells|formula-renderings)$/.test(n))) return null;
+        var L = await rdLists();
+        return L[n] ? rdRead(L[n], input) : { error: 'RD\'s list "' + n + '" could not be read just now.' };
+      }
+      async function rdSearch(q) {
+        var L, hits = [];
+        try { L = await rdLists(); } catch (e) { return []; }
+        ['renderings', 'pesukim', 'phrasebook', 'corrections', 'words', 'editor-rulings', 'editor-notes', 'expansions', 'no-gloss', 'learned-flags'].forEach(function (n, i) {
+          if (L[n]) rdFind(L[n], q).slice(0, 3).forEach(function (h) { if (h[0] >= 4 || n !== 'words') hits.push([h[0] - i * 0.1, { list: n, row: cut(rdRow(L[n], h[1]), 420) }]); });
+        });
+        return hits.sort(function (a, b) { return b[0] - a[0]; }).slice(0, 6).map(function (h) { return h[1]; });
+      }
       async function searchInstructions(input) {
         var docs = await skills(), q = hnorm(input.query);
         if (!q) return { error: 'empty query' };
@@ -2257,8 +2501,9 @@
           });
         });
         scored.sort(function (a, b) { return b.sc - a.sc; });
-        var lim = num(input.limit, 1, 12, 6);
+        var lim = num(input.limit, 1, 12, 6), rows = await rdSearch(q);
         return {
+          rd_lists: rows.length ? rows : undefined,
           searched: docs.length + ' documents (Claude/skills, plus the ruling ledger)', sections_matched: scored.length,
           results: scored.slice(0, lim).map(function (h) {
             var body = h.s.body, at = hnorm(body).indexOf(terms[0]);
@@ -2269,14 +2514,17 @@
         };
       }
       async function readInstructions(input) {
+        var rd = input.doc ? await rdDoc(input) : null;
+        if (rd) return rd;
         var docs = await skills();
-        if (!input.doc) return { documents: docs.map(function (d) { return { doc: d.name, standing: standing(d.name), sections: d.sections.length }; }) };
+        if (!input.doc) return { rd_lists: RD_LISTS, rd_other: { check: 'RD\'s word check: give the draft\'s text as the section', 'shtender/<amud>': 'the Rishonim, Acharonim, Yerushalmi, Ein Mishpat and girsa on a line: give its Hebrew words as the section' }, documents: docs.map(function (d) { return { doc: d.name, standing: standing(d.name), sections: d.sections.length }; }) };
         var d = docMatch(docs, input.doc);
         if (!d) return { error: 'No instruction document called "' + input.doc + '".', documents: docs.map(function (x) { return x.name; }) };
         if (input.section) {
           var w = hnorm(input.section);
           var hits = d.sections.filter(function (s) { return hnorm(s.path.join(' ')).indexOf(w) >= 0; });
           if (!hits.length) return { error: 'No section matching "' + input.section + '" in ' + d.name + '.', sections: d.sections.map(function (s) { return s.path.join(' › '); }).filter(Boolean) };
+          if (hits.length === 1) return rdPage(hits[0].body, input.part, { doc: d.name, standing: standing(d.name), section: hits[0].path.join(' › ') });
           return { doc: d.name, standing: standing(d.name), sections: hits.slice(0, 4).map(function (s) { return { section: s.path.join(' › '), text: cut(s.body, 8000) }; }) };
         }
         var size = 10000, parts = Math.max(1, Math.ceil(d.text.length / size)), p = num(input.part, 1, parts, 1);
@@ -2319,7 +2567,17 @@
         var files = await gAll('/drives/' + d + '/items/' + dirs[i].id + '/children?$top=200');
         files.forEach(function (f) { if (f.file && /\.md$/i.test(f.name)) out.push({ name: dirs[i].name + '/' + f.name, id: f }); });
       }
+      try { out.push({ name: 'mdy-writer/SKILL.md', id: await g('/drives/' + d + '/root:/Claude/Ask Claude/RD skill/SKILL.md') }); } catch (e) { /* the copy is not there: the rest still works */ }
       return out;
+    },
+    rdFiles: async function () {
+      var d = await driveId(), out = [], subs = ['lists', 'reference'];
+      for (var i = 0; i < subs.length; i++) (await gAll('/drives/' + d + '/root:/Claude/skills/mdy-writer/' + subs[i] + ':/children?$top=200')).forEach(function (f) { if (f.file) out.push({ name: f.name, id: f }); });
+      return out;
+    },
+    rdSources: async function (m, a) {
+      var it = await g('/drives/' + (await driveId()) + '/root:/Claude/Mesivta/' + m + '/rd/' + a + '.json');
+      return (await fetch(it['@microsoft.graph.downloadUrl'])).json();
     },
     text: async function (f) {
       var url = f['@microsoft.graph.downloadUrl'] || (await g('/drives/' + (await driveId()) + '/items/' + f.id))['@microsoft.graph.downloadUrl'];
