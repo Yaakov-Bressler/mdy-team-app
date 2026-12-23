@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.6.8';
+  var VERSION = '1.6.9';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -334,6 +334,10 @@
     } catch (e) { noteDiag.push('package: ' + (e && e.message || e)); }
     return R;
   }
+  /* one side note before and after an edit: always from its XML, so that the two readings can be compared letter by letter */
+  async function noteNow(ctx, p) {
+    var x = (await noteTexts(ctx, [p], true))[0]; return x.ok ? x : (await noteTexts(ctx, [p]))[0];
+  }
   /* is this paragraph in a side note? */
   async function inNote(ctx, p) {
     try { var b = p.parentBody; b.load('type'); await ctx.sync(); return /note/i.test(b.type || ''); } catch (e) { return false; }
@@ -479,7 +483,7 @@
     if (j < E.length || !X.length) return now;
     var G = await spots(ctx, p, now, X.map(function (x) { return [x, x + 1]; }), true, note); if (!G) return now;
     for (var q = G.length - 1; q >= 0; q--) { if (note) G[q].delete(); else G[q].insertText('', 'Replace'); }
-    if (note) { await ctx.sync(); return (await noteTexts(ctx, [p]))[0].t; }
+    if (note) { await ctx.sync(); return (await noteNow(ctx, p)).t; }
     var v = p.getReviewedText('Current'); await ctx.sync(); return v.value;
   }
   /* italics on parts of nr, which reads plain: ital = [[from, text]] */
@@ -1570,7 +1574,7 @@
       if (idx.length > 1) throw new Error('That text is in the paragraph twice: apply it by hand.');
       var r = rs.items[idx[0]], p = ps[idx[0]], was = canReviewed() ? p.getReviewedText('Current') : null; p.load('text'); await ctx.sync();
       var hebBefore = hebOnly(p.text); was = was && { value: was.value };
-      var nw = H.note && was ? (await noteTexts(ctx, [p]))[0] : null; if (nw) was = { value: nw.t };
+      var nw = H.note && was ? await noteNow(ctx, p) : null, fromXml = !!(nw && nw.ital); if (nw) was = { value: nw.t };
       if (HEB.test(H.span ? e.find : r.text)) throw new Error('That would touch Hebrew: not applied.');
       var wasItal = false, it = null; try { r.font.load('italic'); await ctx.sync(); it = r.font.italic; wasItal = it !== false; } catch (x) { wasItal = false; }
       var least = null; try { var h0 = H.span || { host: r, text: r.text, at: 0, r: r }; h0.note = !!H.note; h0.p = p; least = await leastReady(ctx, h0, e.find, e.replace || '', it); } catch (x) { least = null; }
@@ -1580,8 +1584,8 @@
       if (pref('clComment') && e.why) { try { nr.insertComment('Chaim Levy: ' + String(e.why).replace(/\s*\[g:[^\]]*\]/g, '')); } catch (x) { } }
       var p2 = least ? p : nr.paragraphs.getFirst(), now = was ? p2.getReviewedText('Current') : null; await ctx.sync();
       if (now) {
-        now = { value: now.value }; if (nw) { nw = (await noteTexts(ctx, [p2]))[0]; now.value = nw.t; }
-        try { if (!nw || nw.ok) now.value = await tidySpaces(ctx, p2, was.value, e.find, unmark(e.replace || '').plain, now.value, nw); } catch (x) { }
+        now = { value: now.value }; if (nw) { nw = await noteNow(ctx, p2); now.value = nw.t; }
+        try { if (!nw || (nw.ok && !!nw.ital === fromXml)) now.value = await tidySpaces(ctx, p2, was.value, e.find, unmark(e.replace || '').plain, now.value, nw); } catch (x) { }
       }
       if (off) doc.changeTrackingMode = prev || 'Off';
       p2.load('text'); await ctx.sync();
