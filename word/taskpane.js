@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.6.3';
+  var VERSION = '1.6.4';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -412,12 +412,12 @@
   }
   /* gets such an edit ready (nothing is changed yet): a function that writes it, or null when it has to go in whole.
      h: { host, text, at, r, mixed }: r is the stretch to change, letters at to at + find.length of a host that reads text */
-  async function leastReady(ctx, h, find, md) {
+  async function leastReady(ctx, h, find, md, it) {   /* it: whether the stretch is in italics now; null = partly, or not known */
     var T = h.text.slice(h.at, h.at + find.length), u = unmark(md); if (!T || !u.plain || foldQ(T) !== foldQ(find)) return null;
     /* the document's curly quotation marks stay where the suggestion only typed them straight */
     if (/[‘’“”]/.test(T) && /['"]/.test(u.plain)) { redline(foldQ(T), foldQ(u.plain)).concat([[T.length, 0, u.plain.length, 0]]).reduce(function (q, o) { for (var a = q[0], b = q[1]; a < o[0]; a++, b++) if (/['"]/.test(u.plain[b])) u.plain = u.plain.slice(0, b) + T[a] + u.plain.slice(b + 1); return [o[1], o[3]]; }, [0, 0]); u.ital = u.ital.map(function (x) { return [x[0], u.plain.slice(x[0], x[0] + x[1].length)]; }); }
-    var I = null, it = null; h.r.font.load('italic'); var ox = h.r.getOoxml(); await ctx.sync(); it = h.r.font.italic;
-    if (it !== true && it !== false) { var f = fitRuns(ooxmlRuns(ox.value), T); if (f && f.map(function (x) { return x[0]; }).join('') === T) { I = []; f.forEach(function (x) { for (var k = 0; k < x[0].length; k++) I.push(x[1]); }); } it = null; }
+    var I = null;
+    if (it !== true && it !== false) { var ox = h.r.getOoxml(); await ctx.sync(); var f = fitRuns(ooxmlRuns(ox.value), T); if (f && f.map(function (x) { return x[0]; }).join('') === T) { I = []; f.forEach(function (x) { for (var k = 0; k < x[0].length; k++) I.push(x[1]); }); } it = null; }
     if (!I) I = T.split('').map(function () { return it; });
     var P = leastPlan(T, u, I), some = u.has || I.some(function (x) { return x !== false; }); if (!P.ops.length && !P.fmt.length) return null;
     /* letters only added go in after the letter before them (or before the one after, at the very start) */
@@ -1460,9 +1460,9 @@
       if (idx.length > 1) throw new Error('That text is in the paragraph twice: apply it by hand.');
       var r = rs.items[idx[0]], p = ps[idx[0]]; p.load('text'); await ctx.sync();
       var hebBefore = hebOnly(p.text);
-      if (HEB.test(r.text)) throw new Error('That would touch Hebrew: not applied.');
-      var wasItal = false; try { r.font.load('italic'); await ctx.sync(); wasItal = r.font.italic !== false; } catch (x) { wasItal = false; }
-      var least = null; try { least = await leastReady(ctx, H.span || { host: r, text: r.text, at: 0, r: r }, e.find, e.replace || ''); } catch (x) { least = null; }
+      if (HEB.test(H.span ? e.find : r.text)) throw new Error('That would touch Hebrew: not applied.');
+      var wasItal = false, it = null; try { r.font.load('italic'); await ctx.sync(); it = r.font.italic; wasItal = it !== false; } catch (x) { wasItal = false; }
+      var least = null; try { least = await leastReady(ctx, H.span || { host: r, text: r.text, at: 0, r: r }, e.find, e.replace || '', it); } catch (x) { least = null; }
       var prev = doc.changeTrackingMode, off = !prev || /^off$/i.test(prev);
       if (off) doc.changeTrackingMode = 'TrackAll';
       var put = least ? await least() : '', nr = least ? r : await writeMarked(ctx, r, e.replace || '', wasItal);
