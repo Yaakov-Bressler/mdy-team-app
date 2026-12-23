@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.6.6';
+  var VERSION = '1.6.7';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -301,19 +301,33 @@
      letters: getReviewedText leaves out what stands one letter after each deletion ("sundown sor" for "sundown or", seen
      23 Dec), so a note with deletions is read from its own XML, checked against its text. Answers for each { t, full, del,
      ok }: full and del are every letter and whether it is struck out; ok false = not certain, so nothing may be written by it */
+  var noteDiag = [];   /* why a side note could not be read for certain: shown in Settings */
   async function noteTexts(ctx, items) {
     function bare(v) { return String(v || '').replace(/[\u0000-\u001f]/g, '').trim(); }
     var V = items.map(function (x) { x.load('text'); return x.getReviewedText('Current'); }); await ctx.sync();
     var R = items.map(function (x, i) { var t = String(V[i].value || ''); return { t: t, full: t, del: [], ok: bare(x.text) === bare(t) }; });
     var odd = R.map(function (x, i) { return i; }).filter(function (i) { return !R[i].ok; }); if (!odd.length) return R;
+    /* is this XML the note Word gave this text for? Word on the web may drop or add a letter or two at the ends of a note's text */
+    function fits(o, text) {
+      var live = o.full.split('').filter(function (c, q) { return !o.del[q]; }).join(''), t = tight(text), F = tight(o.full), L = tight(live), n = t.length; if (!t || !F) return null;
+      for (var a = 0; a < 4; a++) for (var z = 0; z < 4; z++) {
+        var c = t.slice(a, n - z); if (c.length < 3 && a + z) continue;
+        if ((F.indexOf(c) > -1 && F.length - c.length < 4) || (L.indexOf(c) > -1 && L.length - c.length < 4)) return { t: live, full: o.full, del: o.del, ok: true };
+      }
+      return null;
+    }
+    function tight(v) { return String(v || '').replace(/[\s\u0000-\u001f\u00a0\u200e\u200f]+/g, ''); }
+    noteDiag = [];
     try {
       var X = odd.map(function (i) { return items[i].getOoxml(); }); await ctx.sync();
-      odd.forEach(function (i, k) {
-        var o = ooxmlLetters(X[k].value), live = o.full.split('').filter(function (c, q) { return !o.del[q]; }).join(''), t = bare(items[i].text);
-        if (o.full && !o.del.some(Boolean)) R[i].ok = true;   /* nothing struck out: nothing to misread */
-        else if (t && (bare(o.full) === t || bare(live) === t)) R[i] = { t: live, full: o.full, del: o.del, ok: true };
-      });
-    } catch (e) { }
+      odd.forEach(function (i, k) { var o = ooxmlLetters(X[k].value); R[i] = fits(o, items[i].text) || R[i]; if (!R[i].ok) noteDiag.push('text “' + items[i].text + '” read “' + R[i].t + '” xml “' + o.full + '” struck ' + o.del.filter(Boolean).length); });
+    } catch (e) { noteDiag.push('xml: ' + (e && e.message || e)); }
+    odd = odd.filter(function (i) { return !R[i].ok; }); if (!odd.length) return R;
+    try {   /* the document's own package holds every side note */
+      var D = ctx.document.body.getOoxml(); await ctx.sync();
+      var all = (String(D.value || '').match(/<w:footnote [\s\S]*?<\/w:footnote>/g) || []).map(ooxmlLetters); noteDiag.push('notes in package: ' + all.length);
+      odd.forEach(function (i) { var h = all.map(function (o) { return fits(o, items[i].text); }).filter(Boolean); if (h.length === 1) R[i] = h[0]; });
+    } catch (e) { noteDiag.push('package: ' + (e && e.message || e)); }
     return R;
   }
   /* is this paragraph in a side note? */
@@ -4215,7 +4229,7 @@
       '<label><input type="checkbox" data-p="outOnTop"><span><b>Open site pages over Word.</b> In Word on a computer, a page outside Word (the Guide, the Workshop page, Ask Chaim Levy…) opens in a window over Word instead of a browser behind it. The first time, that window may ask you to sign in once.</span></label>' +
       '<label><input type="checkbox" data-p="nikkudWarn"><span><b>Warn me about split nikkud.</b> A quiet line under the buttons when Word split the nikkud off a Hebrew letter in the paragraph you are in (Submit repairs it).</span></label>' +
       '<label><input type="checkbox" data-p="clComment"><span><b>Mark Chaim Levy’s edits with a comment</b> (“Chaim Levy: …”, his reason). Word writes tracked changes under your own name; the comment shows they were his.</span></label></div>' +
-      '<p class="mut">Editing Workshop in Word ' + VERSION + (A.mode ? ' · sign-in: ' + (A.mode === 'naa' ? 'Office' : A.mode === 'dialog' ? 'window' : A.mode) : '') + (A.user ? ' · ' + esc(A.user) : '') + ' · ' + esc(platform()) + '</p>' +
+      '<p class="mut">Editing Workshop in Word ' + VERSION + (A.mode ? ' · sign-in: ' + (A.mode === 'naa' ? 'Office' : A.mode === 'dialog' ? 'window' : A.mode) : '') + (A.user ? ' · ' + esc(A.user) : '') + ' · ' + esc(platform()) + '</p>' + (noteDiag.length ? '<p class="mut">A side note Word did not read out for certain (for whoever looks after the add-in): ' + esc(noteDiag.join(' | ').slice(0, 1500)) + '</p>' : '') +
       (A.lastErr ? '<p class="mut">Last sign-in error: ' + esc(A.lastErr) + '</p>' : '') +
       '<div class="row"><button class="btn" type="button" data-k="win">Sign in with a window instead</button></div>' +
       (fresh('sp') || fresh('id') ? '<div class="row"><button class="btn" type="button" data-k="out">Sign out of the add-in</button></div>' : '');
