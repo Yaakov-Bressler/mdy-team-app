@@ -456,6 +456,12 @@ var MDYShell = (function () {
     var bar = document.querySelector('nav.mdyS'); if (bar) bar.classList.remove('open');
     go(u.href);
   }
+  /* Home ends with its "Need a hand?" band: the help questions belong above it, whichever of the two scripts was ready first */
+  function footLast(lay) {
+    var q = lay.querySelector(':scope > .mdyHelp-inline'), f = lay.querySelector('.mdyH-footzone');
+    while (f && f.parentElement !== lay) f = f.parentElement;
+    if (q && f && (q.compareDocumentPosition(f) & 2)) lay.insertBefore(q, f);
+  }
   /* true = shown here; false = a screen of the app's own (Submit), under the site's menu */
   async function show(route, view, title) {
     var u = urlOf(route), id = ++seq, page = u && pageOf(u).toLowerCase(), again = real.hash === lastRoute;
@@ -491,6 +497,7 @@ var MDYShell = (function () {
       MDYDesk.fixTree(made.lay);
       tell();                                 /* the page is up: the site's scripts for it start now */
       if (V.hash) toFragment();
+      if (page === 'home') [1500, 4000, 9000].forEach(function (ms) { setTimeout(function () { footLast(made.lay); }, ms); });
     };
     if (k) await draw(k); else view.innerHTML = '<div class="loading">Opening…</div>';
     var p;
