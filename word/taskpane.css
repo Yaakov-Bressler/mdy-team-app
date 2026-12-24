@@ -288,3 +288,16 @@ ol.home li { margin-bottom: 4px; }
 .edask { margin-top: 5px; font-size: 12.5px; }
 .clre { border-top: 1px solid var(--b); margin-top: 8px; padding-top: 8px; }
 .clre textarea { width: 100%; box-sizing: border-box; }
+/* Jastrow (1.7.0) */
+.wsec h4 .lnk { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.jas .def { font-size: 13px; line-height: 1.45; }
+.jas .def.cut { max-height: 15.5em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 80%, transparent); mask-image: linear-gradient(#000 80%, transparent); }
+.jas .js { margin: 0 0 4px; }
+.jas .js.in { margin-left: 12px; }
+.jas .jn { font-weight: 700; }
+.jas .def a { color: inherit; text-decoration: underline; text-decoration-color: #b9b2a6; text-underline-offset: 2px; }
+.jr { margin: 6px 0 2px; }
+.jr .chip, .jw .chip { font-size: 14px; }
+.jnear { margin: 0 0 4px; }
+/* Sefaria's English switched off (Settings: sefEn), in the Shtender in the pane too */
+.no-sfen .sfen, .no-sfen .wa-sht .mzen, .no-sfen .wa-sht .mzencr, .no-sfen .wa-sht .mzens, .no-sfen .wa-sht .mzenb, .no-sfen .wa-sht .mzx .e { display: none !important; }

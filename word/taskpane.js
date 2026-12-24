@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.6.9';
+  var VERSION = '1.7.0';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -36,9 +36,20 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function store() { try { return JSON.parse(localStorage.getItem(LS) || '{}'); } catch (e) { return {}; } }
   function save(k, v) { try { var s = store(); s[k] = v; localStorage.setItem(LS, JSON.stringify(s)); } catch (e) { } }
-  var PREF_DEF = { wordAuto: true, follow: true, clComment: false, copyOpen: true, copyOffer: true, nikkudWarn: true, pins: [], tab: 'sel', recent: [], outOnTop: true };
+  var PREF_DEF = { wordAuto: true, follow: true, clComment: false, copyOpen: true, copyOffer: true, nikkudWarn: true, pins: [], tab: 'sel', recent: [], outOnTop: true, sefEn: true };
   function pref(k) { var p = store().prefs || {}; return k in p ? p[k] : PREF_DEF[k]; }
-  function setPref(k, v) { var p = store().prefs || {}; p[k] = v; save('prefs', p); }
+  function setPref(k, v) { var p = store().prefs || {}; p[k] = v; save('prefs', p); if (k === 'sefEn') sefEnDraw(); }
+  /* Sefaria's English on or off (YB 24 Dec: "add an option to not see sefaria's english"): everything that shows it has the
+     class sfen, and the pane's own class hides them all, the Shtender's too (taskpane.css), so a tool that is open follows
+     at once. The switch is in Settings and on the cards that show it. */
+  function sefEnLabel() { return (pref('sefEn') ? 'Hide' : 'Show') + ' Sefaria’s English'; }
+  function sefEnDraw() {
+    var on = !!pref('sefEn'), wa = document.getElementById('wa'); if (!wa) return;
+    wa.classList.toggle('no-sfen', !on);
+    $$('.sfen-b', wa).forEach(function (b) { b.textContent = sefEnLabel(); b.setAttribute('aria-pressed', String(on)); });
+    $$('[data-p=sefEn]', wa).forEach(function (c) { c.checked = on; });
+  }
+  function sefEnBtn() { return '<button type="button" class="lnk sfen-b" aria-pressed="' + !!pref('sefEn') + '">' + sefEnLabel() + '</button>'; }
   function shortT(t, n) { t = String(t || ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
   function copy(text, btn) {
     function done() { if (btn) { var o = btn.textContent; btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = o; }, 1200); } }
@@ -1992,9 +2003,9 @@
             var he = T.map(function (t) { return t.he; }).filter(Boolean), en = T.map(function (t) { return t.en; }).filter(Boolean);
             var first = m.refs[0].replace(/:\d+$/, '');
             $('.srcb', d).innerHTML = (he.length ? he.map(function (x) { return '<div class="txt he" dir="rtl" lang="he">' + boldText(x) + '</div>'; }).join('') : '<p class="mut">No Hebrew text on Sefaria.</p>') +
-              (en.length ? '<details class="trd"><summary>English (Sefaria)</summary>' + en.map(function (x) { return '<div class="txt en">' + boldText(x) + '</div>'; }).join('') + '</details>' : '') +
+              (en.length ? '<details class="trd sfen"><summary>English (Sefaria)</summary>' + en.map(function (x) { return '<div class="txt en">' + boldText(x) + '</div>'; }).join('') + '</details>' : '') +
               '<div class="acts"><a class="btn" target="_blank" rel="noopener" href="' + esc(SFX + '/' + first.replace(/ /g, '_').replace(/:/g, '.') + '?lang=bi') + '">Sefaria ↗</a><button class="btn" type="button" data-k="cp">Copy</button></div>';
-            $('[data-k=cp]', d).addEventListener('click', function () { copy(he.map(stripHtml).join('\n') + (en.length ? '\n\n' + en.map(stripHtml).join('\n') : ''), this); });
+            $('[data-k=cp]', d).addEventListener('click', function () { copy(he.map(stripHtml).join('\n') + (en.length && pref('sefEn') ? '\n\n' + en.map(stripHtml).join('\n') : ''), this); });
           });
         });
       });
@@ -2056,16 +2067,16 @@
       }).join('') + '</section>';
     }).join('');
     h += '<section class="gsec" data-g="girsa"><h4>Girsa: how the manuscripts read these words <span class="tag"><span class="spin"></span></span></h4><div class="gb"></div></section>';
-    h = h.replace('</div>' + lineHtml + '</div>', '</div>' + lineHtml + '<details class="trd" open><summary>Sefaria’s English of this line</summary><div class="trb"><p class="mut"><span class="spin"></span></p></div></details></div>');
+    h = h.replace('</div>' + lineHtml + '</div>', '</div>' + lineHtml + '<details class="trd sfen" open><summary>Sefaria’s English of this line</summary><div class="trb"><p class="mut"><span class="spin"></span></p></div></details>' + sefEnBtn() + '</div>');
     b.innerHTML = h;
     sefLine(lineRef).then(function (t) { var x = $('.trb', b); if (x) x.innerHTML = trHtml(t); }, function () { var x = $('.trb', b); if (x) x.innerHTML = '<p class="mut">Sefaria did not answer for the English.</p>'; });
     $$('.srck .chip', b).forEach(function (c) { c.addEventListener('click', function () { var s = $('.gsec[data-g="' + c.dataset.g + '"]', b); if (s) s.scrollIntoView({ block: 'start', behavior: 'smooth' }); }); });
     function fillText(d) {
       if (d.__f) return d.__f; var ref = d.getAttribute('data-ref');
       d.__f = sefText(ref).then(function (t) {
-        $('.srcb', d).innerHTML = (t.he ? '<div class="txt he" dir="rtl" lang="he">' + boldText(t.he) + '</div>' : '') + (t.en ? '<div class="txt en">' + boldText(t.en) + '</div>' : '') +
+        $('.srcb', d).innerHTML = (t.he ? '<div class="txt he" dir="rtl" lang="he">' + boldText(t.he) + '</div>' : '') + (t.en ? '<div class="txt en sfen">' + boldText(t.en) + '</div>' : '') +
           '<div class="acts"><a class="btn" target="_blank" rel="noopener" href="' + esc(SFX + '/' + ref.replace(/ /g, '_').replace(/:/g, '.') + '?lang=bi') + '">Sefaria ↗</a><button class="btn" type="button" data-k="cp">Copy</button></div>';
-        $('[data-k=cp]', d).addEventListener('click', function () { copy(stripHtml(t.he) + (t.en ? '\n\n' + stripHtml(t.en) : ''), this); });
+        $('[data-k=cp]', d).addEventListener('click', function () { copy(stripHtml(t.he) + (t.en && pref('sefEn') ? '\n\n' + stripHtml(t.en) : ''), this); });
         if (d.getAttribute('data-pasuk')) pasukMefFill($('.srcb', d), ref);
         return t;
       }, function (e) { d.__f = null; $('.srcb', d).innerHTML = '<p class="mut">Sefaria did not answer (' + esc(e.message || e) + ').</p>'; });
@@ -2107,7 +2118,7 @@
      Sefaria's English, the dictionaries (Sefaria's lookup: Jastrow, Klein, BDB; Sefer HeAruch), how the manuscripts read
      the words, what Sefaria has on the line, and searches. Same sources and order as the Shtender (mdy-mesivta.js
      wordCard v33). ---------- */
-  function lexName(l) { return /Jastrow/.test(l) ? 'Jastrow' : /BDB/.test(l) ? (/Aramaic/.test(l) ? 'BDB Aramaic' : 'BDB') : /Klein/.test(l) ? 'Klein' : /Talmud/.test(l) ? 'Dict. of the Talmud' : l; }
+  function lexName(l) { return /Jastrow/.test(l) ? 'Jastrow' : /BDB/.test(l) ? (/Aramaic/.test(l) ? 'BDB Aramaic' : 'BDB') : /Klein/.test(l) ? 'Klein' : /Ben Yehuda/.test(l) ? 'Ben Yehuda' : /Talmud/.test(l) ? 'Dict. of the Talmud' : l; }
   function lexDef(c) {
     var out = [];
     (function walk(x) { if (!x || out.join(' ').length > 220) return; if (x.definition) out.push(stripHtml(x.definition)); (x.senses || []).forEach(walk); })(c || {});
@@ -2168,6 +2179,195 @@
     return trC[ref];
   }
   function trHtml(t) { return t && t.en ? '<div class="txt en tr">' + boldText(t.en) + '</div><div class="mut sm">Sefaria’s English' + (t.title ? ' (' + esc(t.title) + ')' : '') + '. Not our rendering: for ours, see How we rendered it.</div>' : '<p class="mut">Sefaria has no English for this line.</p>'; }
+  /* ---------- JASTROW, under its own name (YB 24 Dec: "i don't see jastrow in the add-on, please make sure its there").
+     It was one line of the Hebrew word card's Dictionary, cut to 230 letters, and often missing: Sefaria's lookup answers
+     only for the form as written (מֵאֵימָתַי, בִּתְרוּמָתָן, אָמְרוּ have no Jastrow there, though Jastrow has אימתי, תרומה, אמר),
+     and only the first five answers were shown, BDB's first. Now the word is also matched against Jastrow's own list of
+     headwords (Sefaria's, one letter at a time, read once): as written, without prefixes, without endings, by its letters
+     without ו and י, and by the headword the other dictionaries give for it. The whole entry is shown. ---------- */
+  var JX = 'Jastrow Dictionary', jxP = {}, lexC = {};
+  function lexFetch(w, ref) {
+    var k = w + '|' + (ref || '');
+    if (!lexC[k]) lexC[k] = sfFetch(SFX + '/api/words/' + encodeURIComponent(w) + '?never_split=1' + (ref ? '&lookup_ref=' + encodeURIComponent(ref) : '')).then(function (E) { return (Array.isArray(E) ? E : []).filter(function (e) { return e && e.headword; }); });
+    lexC[k]['catch'](function () { delete lexC[k]; });
+    return lexC[k];
+  }
+  function isJas(e) { return /Jastrow/.test(e.parent_lexicon || ''); }
+  function jxLetter(ch) {
+    if (!/^[א-ת]$/.test(ch || '')) return Promise.resolve(null);
+    if (!jxP[ch]) jxP[ch] = sfFetch(SFX + '/api/words/completion/' + encodeURIComponent(ch) + '/' + encodeURIComponent(JX) + '?limit=20000').then(function (L) {
+      var by = {}, sk = {};
+      function put(m, k, h) { if (!k) return; var a = m[k] || (m[k] = []); if (a.indexOf(h) < 0) a.push(h); }
+      (L || []).forEach(function (p) {
+        var f = bare(p[0]), h = String(p[1] || ''), hb = bare(h); if (!f || !h) return;
+        /* the list also gives other spellings of a headword; a pair whose two sides share nothing is a slip in it */
+        if (f !== hb && loose(f) !== loose(hb) && f.slice(0, 2) !== hb.slice(0, 2)) return;
+        put(by, f, h); put(sk, loose(f), h);
+      });
+      return { by: by, sk: sk };
+    });
+    jxP[ch]['catch'](function () { delete jxP[ch]; });
+    return jxP[ch];
+  }
+  /* the forms to try, each with how far it is from the word (letters taken off): [form, distance] */
+  var JSUF = ['ייהו', 'יהו', 'יהון', 'הון', 'יהם', 'יהן', 'יכם', 'ינו', 'הם', 'הן', 'כם', 'תם', 'תי', 'נו', 'הו', 'הא', 'ים', 'ין', 'ות', 'יה', 'יו', 'יך', 'ם', 'ן', 'ו', 'י', 'ה', 'א', 'ת', 'ך'].map(bare);
+  function jasForms(w) {
+    var b = bare(w), out = [], at = {};
+    function add(f, d) { if (f.length < 2) { if (f !== b) return; } else if (f.length === 2 && f !== b) d += 2; if (at[f] == null) { at[f] = out.length; out.push([f, d]); } else if (d < out[at[f]][1]) out[at[f]][1] = d; }
+    var P = [[b, 0]];
+    for (var p = b, n = 0; p.length > 2 && n < 4 && 'ובדהלשמכ'.indexOf(p[0]) >= 0;) { p = p.slice(1); n++; P.push([p, n * 0.7]); }
+    P.forEach(function (x) {
+      var f = x[0], d = x[1]; add(f, d);
+      JSUF.forEach(function (s) {
+        if (f.length - s.length < 2 || f.slice(-s.length) !== s) return;
+        var st = f.slice(0, -s.length), e = d + (s.length > 2 ? 1.5 : 1);
+        add(st, e);
+        if (st.slice(-1) === 'ת') { add(st.slice(0, -1) + 'ה', e + 0.3); add(st.slice(0, -1) + 'א', e + 0.4); }
+        else if (s !== 'ה' && s !== 'א') { add(st + 'ה', e + 0.5); add(st + 'א', e + 0.6); }
+        /* a verb: נכנסים, יאמרו, מתפלל */
+        if (st.length > 3 && 'ניתאמ'.indexOf(st[0]) >= 0) add(st.slice(1), e + 1);
+      });
+      if (f.length > 3 && 'ניתאמ'.indexOf(f[0]) >= 0) {
+        add(f.slice(1), d + 1);
+        /* a root that lost its נ or י: תיפוק is under נפק */
+        var two = f.slice(1).replace(/[וי]/g, ''); if (two.length === 2) { add('נ' + two, d + 1.4); add('י' + two, d + 1.6); }
+      }
+    });
+    return out.sort(function (a, c) { return a[1] - c[1]; });
+  }
+  /* another dictionary's headword is of use only if its root letters are in the word (BDB also answers בָּהּ with נָכָה) */
+  function lemOk(x, b) { return x.length > 1 && x.replace(/[אהוינ]/g, '').split('').every(function (c) { return b.indexOf(c) > -1; }); }
+  /* Jastrow's headwords for a word, the nearest first: [{ h: headword, d: distance, e: the entry if it came already }] */
+  async function jasFind(w, ref) {
+    var E = [], bad = null;
+    try { E = await lexFetch(w, ref); } catch (e) { bad = e; }
+    var F = jasForms(w), hits = [], at = {}, b = bare(w), O = E;
+    /* the Mishnah's אוֹמְרִין: the dictionaries know it as אוֹמְרִים */
+    if (/ין$/.test(w.replace(/[\u0591-\u05C7]/g, '')) && !E.some(function (e) { return !isJas(e); })) { try { O = E.concat((await lexFetch(w.replace(/ן([\u0591-\u05C7]*)$/, 'ם$1'))).filter(function (e) { return !isJas(e); })); } catch (e) { } }
+    function add(h, d, e) { if (at[h] == null) { at[h] = hits.length; hits.push({ h: h, d: d, e: e || null }); } else { var x = hits[at[h]]; if (d < x.d) x.d = d; if (e) x.e = e; } }
+    /* Sefaria's own answer for the form as written */
+    E.filter(isJas).forEach(function (e) { var hb = bare(e.headword), f = F.filter(function (x) { return x[0] === hb; })[0]; add(e.headword, f ? Math.min(f[1], 0.1) : 0.7, e); });
+    /* the headword the other dictionaries have for this form (BDB: אָמְרוּ is under אָמַר) */
+    var lem = {}; O.forEach(function (e) { if (!isJas(e)) { var x = bare(e.headword); if (lemOk(x, b)) lem[x] = 1; } });
+    var chs = F.map(function (x) { return x[0][0]; }).concat(Object.keys(lem).map(function (x) { return x[0]; })).filter(function (c, i, a) { return a.indexOf(c) === i; });
+    var LT = {}, ok = 0;
+    await Promise.all(chs.map(function (c) { return jxLetter(c).then(function (L) { LT[c] = L; if (L) ok++; }, function (e) { bad = bad || e; }); }));
+    if (!ok && !hits.length && bad) throw bad;
+    F.forEach(function (x) {
+      var L = LT[x[0][0]]; if (!L) return;
+      (L.by[x[0]] || []).forEach(function (h) { add(h, x[1] + (bare(h) === x[0] ? 0 : 0.3)); });
+      if (x[0].length > 2) (L.sk[loose(x[0])] || []).forEach(function (h) { add(h, x[1] + 0.5 + 0.6 * Math.max(1, Math.abs(x[0].length - bare(h).length))); });
+    });
+    Object.keys(lem).forEach(function (x) { var L = LT[x[0]]; if (L) (L.by[x] || []).forEach(function (h) { add(h, 0.3); }); });
+    /* the same letters with the same nikkud before the same letters with another */
+    var pt = String(w).replace(/[^\u05B0-\u05BC\u05C1\u05C2\u05C7\u05D0-\u05EA]/g, '');
+    hits.forEach(function (x) { if (x.h.replace(/[^\u05B0-\u05BC\u05C1\u05C2\u05C7\u05D0-\u05EA]/g, '') === pt) x.d -= 0.05; });
+    hits = hits.map(function (x, i) { x.i = i; return x; }).sort(function (a, c) { return a.d - c.d || a.i - c.i; });
+    var top = hits.length ? hits[0].d : 0;
+    return hits.filter(function (x) { return x.d <= top + 1.8; }).slice(0, 14);
+  }
+  async function jasEntry(x) {
+    if (x.e) return x.e;
+    var plain = x.h.replace(/\s+[IVX²³⁴⁵⁶⁷ᴵ]+$/, ''), tries = [x.h, plain, plain.replace(/[\u0591-\u05C7]/g, '')];
+    for (var i = 0; i < tries.length; i++) {
+      if (i && tries.indexOf(tries[i]) < i) continue;
+      var e = (await lexFetch(tries[i])).filter(function (y) { return isJas(y) && y.headword === x.h; })[0];
+      if (e) return (x.e = e);
+    }
+    return null;
+  }
+  /* Jastrow's own text: his italics and bold kept, the links to other entries open here, the rest to Sefaria */
+  function jasText(s) {
+    var t = document.createElement('template'); t.innerHTML = String(s || '');
+    return (function walk(n) {
+      return [].map.call(n.childNodes, function (c) {
+        if (c.nodeType === 3) return hebSpan(c.nodeValue);
+        if (c.nodeType !== 1) return '';
+        var g = c.tagName.toLowerCase(), h = walk(c);
+        if (g === 'script' || g === 'style') return '';
+        if (g === 'i' || g === 'em') return '<i>' + h + '</i>';
+        if (g === 'b' || g === 'strong') return '<b>' + h + '</b>';
+        if (g === 'a') {
+          var r = c.getAttribute('data-ref') || '', m = /^Jastrow, (.+?)(?: \d+)?$/.exec(r);
+          if (m) return '<a href="#" class="jx" data-h="' + esc(m[1]) + '">' + h + '</a>';
+          return r ? '<a target="_blank" rel="noopener" href="' + esc(SFX + '/' + encodeURI(r.replace(/ /g, '_').replace(/:/g, '.')) + '?lang=bi') + '">' + h + '</a>' : h;
+        }
+        return h;
+      }).join('');
+    })(t.content);
+  }
+  function jasBody(c) {
+    return (function walk(x, deep) {
+      if (!x) return '';
+      var g = x.grammar || {}, st = [g.verbal_stem].concat(g.binyan_form || []).filter(Boolean).join(' ');
+      var h = (st ? '<b class="jst">' + hebSpan(st) + '</b> ' : '') + (x.number ? '<span class="jn">' + esc(String(x.number).replace(/^[—\s]+/, '')) + '</span> ' : '') + (x.definition ? jasText(x.definition) : '');
+      return (h ? '<div class="js' + (deep > 1 ? ' in' : '') + '">' + h + '</div>' : '') + (x.senses || []).map(function (y) { return walk(y, deep + 1); }).join('');
+    })({ senses: (c || {}).senses }, 0);
+  }
+  function jasLinks(e) {
+    var u = SFX + '/' + encodeURI('Jastrow,_' + e.headword.replace(/ /g, '_')) + '.1', it = /^[A-Z]\d{5}$/.test(e.rid || '') ? 'https://dl.ibntibbon.org/jastrow/0.0.1/jastrow-0.0.1.html#' + e.rid : null;
+    return (it ? ' <a target="_blank" rel="noopener" href="' + esc(it) + '" title="The Ibn Tibbon Jastrow reader, English original beside it">Ibn Tibbon ↗</a>' : '') + ' <a target="_blank" rel="noopener" href="' + esc(u) + '">Sefaria ↗</a>';
+  }
+  function jasHead(h) { return '<b class="he" dir="rtl" lang="he">' + esc(h) + '</b>'; }
+  /* a word's Jastrow in el: the nearest headwords' entries (up to `n`), the others as buttons that open theirs */
+  async function jasFill(el, w, ref, n, live) {
+    live = live || function () { return el.isConnected; };
+    var H;
+    el.innerHTML = '<p class="mut"><span class="spin"></span> Looking in Jastrow…</p>';
+    try { H = await jasFind(w, ref); } catch (e) {
+      if (live()) el.innerHTML = '<p class="mut">Sefaria, where the text of Jastrow comes from, did not answer (' + esc(e.message || e) + '). <a target="_blank" rel="noopener" href="https://ibntibbon.org/books/jastrow/reader/">Jastrow at Ibn Tibbon ↗</a></p>';
+      return;
+    }
+    if (!live()) return;
+    if (!H.length) { el.innerHTML = '<p class="mut">Jastrow has no headword near <span class="he" dir="rtl" lang="he">' + esc(w) + '</span>. Try the root, or <a target="_blank" rel="noopener" href="https://ibntibbon.org/books/jastrow/reader/">search Jastrow at Ibn Tibbon ↗</a></p>'; return; }
+    var lead = H.filter(function (x) { return x.d <= H[0].d + 0.25; }).slice(0, n || 3), rest = H.filter(function (x) { return lead.indexOf(x) < 0; });
+    var same = jasForms(w).filter(function (f) { return f[1] <= 0; }).some(function (f) { return lead.some(function (x) { return bare(x.h) === f[0]; }); });
+    el.innerHTML = (same ? '' : '<p class="mut jnear">Not a headword as written. The nearest in Jastrow:</p>') + '<div class="jl"></div>' +
+      (rest.length ? '<div class="jr"><span class="lk">Also near</span>' + rest.slice(0, 9).map(function (x, i) { return '<button type="button" class="chip he" dir="rtl" lang="he" data-i="' + i + '">' + esc(x.h) + '</button>'; }).join('') + '</div>' : '');
+    var list = $('.jl', el);
+    function put(x, first) {
+      var had = $$('.lex', list).filter(function (d) { return d.__h === x.h; })[0];
+      if (had) { had.scrollIntoView({ block: 'nearest' }); return; }
+      var d = document.createElement('div'); d.className = 'lex jas'; d.__h = x.h; d.innerHTML = jasHead(x.h) + ' <span class="spin"></span>';
+      if (first && list.firstChild) list.insertBefore(d, list.firstChild); else list.appendChild(d);
+      return jasEntry(x).then(function (e) {
+        if (!e) { d.innerHTML = jasHead(x.h) + ' <a target="_blank" rel="noopener" href="' + esc(SFX + '/' + encodeURI('Jastrow,_' + x.h.replace(/ /g, '_')) + '.1') + '">Sefaria ↗</a>'; return; }
+        d.innerHTML = jasHead(e.headword) + jasLinks(e) + '<div class="def">' + (jasBody(e.content) || '<span class="mut">No text in Sefaria’s copy.</span>') + '</div>';
+        var df = $('.def', d);
+        if (df.textContent.length > 620) {
+          df.classList.add('cut');
+          var m = document.createElement('button'); m.type = 'button'; m.className = 'lnk'; m.textContent = 'The whole entry'; d.appendChild(m);
+          m.addEventListener('click', function () { m.textContent = df.classList.toggle('cut') ? 'The whole entry' : 'Shorter'; });
+        }
+        $$('a.jx', d).forEach(function (a) { a.addEventListener('click', function (ev) { ev.preventDefault(); put({ h: a.dataset.h }, true); list.firstChild.scrollIntoView({ block: 'nearest' }); }); });
+      }, function () { d.innerHTML = jasHead(x.h) + ' <span class="mut">Sefaria did not answer.</span>'; });
+    }
+    $$('.jr .chip', el).forEach(function (c) { c.addEventListener('click', function () { c.classList.add('on'); put(rest[+c.dataset.i], true); }); });
+    await Promise.all(lead.map(function (x) { return put(x); }));
+  }
+  TOOLS.jas = function () {
+    var b = card('Jastrow', '<button class="x lnk" type="button" data-k="word">All about this word</button>');
+    $('[data-k=word]', b.parentNode).addEventListener('click', function () { open('word'); });
+    b.innerHTML = '<div class="row"><input type="search" dir="rtl" lang="he" class="he" placeholder="A Hebrew or Aramaic word" aria-label="Word to look up in Jastrow"><button class="btn pri" type="button" data-k="go">Look up</button></div><div class="enq jw"></div><div class="res"></div>';
+    var inp = $('input', b), res = $('.res', b), jw = $('.jw', b), seq = 0;
+    function look(w) {
+      w = hebOnly(w || '').split(/\s+/)[0] || ''; inp.value = w; var me = ++seq;
+      $$('.chip', jw).forEach(function (c) { c.classList.toggle('on', c.textContent === w); });
+      if (!w) { res.innerHTML = '<p class="mut">Pick a Hebrew word in the document (double-click it), or type one here.</p>'; return; }
+      var r = document.createElement('div'); res.innerHTML = ''; res.appendChild(r);
+      jasFill(r, w, '', 4, function () { return seq === me && r.isConnected; });
+    }
+    function fromPick() {
+      var W = isHeb(S.pick || '') ? hebOnly(S.pick).split(/\s+/).filter(function (x) { return bare(x); }).filter(function (x, i, a) { return a.indexOf(x) === i; }).slice(0, 12) : [];
+      jw.innerHTML = W.length > 1 ? W.map(function (x) { return '<button type="button" class="chip he" dir="rtl" lang="he">' + esc(x) + '</button>'; }).join('') : '';
+      $$('.chip', jw).forEach(function (c) { c.addEventListener('click', function () { look(c.textContent); }); });
+      look(W[0]);
+    }
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { jw.innerHTML = ''; look(inp.value); } });
+    $('[data-k=go]', b).addEventListener('click', function () { jw.innerHTML = ''; look(inp.value); });
+    FOLLOW.jas = function () { if (isHeb(S.pick || '')) fromPick(); };
+    fromPick();
+  };
   var WKINDS = [['p', 'Pasuk'], ['e', 'Ein Mishpat'], ['h', 'Poskim'], ['r', 'Rashi'], ['t', 'Tosafos'], ['m', 'Rishonim'], ['a', 'Acharonim']];
   /* one chip per work for the mefarshim (Rashi has several comments on a line), with how many */
   function wDedupe(L, k) {
@@ -2184,17 +2384,19 @@
   };
   async function wordRun(b) {
     var D = S.doc || {}, q = bareToks(hebOnly(S.pick || ''));
-    if (!q.length) { b.innerHTML = '<p>Pick a Hebrew word in the document (double-click it). Its card shows the dictionaries, how the manuscripts read it, Sefaria’s English of its line, and what is on that line.</p>'; return; }
+    if (!q.length) { b.innerHTML = '<p>Pick a Hebrew word in the document (double-click it). Its card shows Jastrow, the other dictionaries, how the manuscripts read it, its line of the daf, and what is on that line.</p>'; return; }
     var seq = (b.__seq = (b.__seq || 0) + 1), w = hebOnly(S.pick).split(/\s+/)[0], phrase = hebOnly(S.pick).split(/\s+/).slice(0, 3).join(' ');
     var ok = D.mas && D.p && SEFNAME[D.mas], am = ok ? amudBase(D.p) : '';
     b.innerHTML = '<div class="wc-h"><div class="wc-w he" dir="rtl" lang="he">' + esc(hebOnly(S.pick).split(/\s+/).slice(0, 4).join(' ')) + '</div><div class="wc-ctx he" dir="rtl" lang="he"></div></div>' +
-      '<section class="wsec" data-s="tr"><h4>On the daf, with Sefaria’s English</h4><div class="wb"><p class="mut"><span class="spin"></span></p></div></section>' +
-      '<section class="wsec" data-s="dict"><h4>Dictionary</h4><div class="wb"><p class="mut"><span class="spin"></span> Looking it up in Jastrow and the Aruch…</p></div></section>' +
+      '<section class="wsec" data-s="jas"><h4>Jastrow <button type="button" class="lnk" data-k="jas">Look up another word</button></h4><div class="wb"></div></section>' +
+      '<section class="wsec" data-s="tr"><h4>On the daf<span class="sfen">, with Sefaria’s English</span></h4><div class="wb"><p class="mut"><span class="spin"></span></p></div></section>' +
+      '<section class="wsec" data-s="dict"><h4>Other dictionaries</h4><div class="wb"><p class="mut"><span class="spin"></span> Looking in the Aruch, Klein and BDB…</p></div></section>' +
       '<section class="wsec" data-s="gir"><h4>Girsa: how other texts read it</h4><div class="wb"><p class="mut"><span class="spin"></span></p></div></section>' +
       '<section class="wsec" data-s="line"><h4>On this line</h4><div class="wb"><p class="mut"><span class="spin"></span></p></div></section>' +
       '<section class="wsec"><h4>Search</h4><div class="row wrap"><button class="btn" type="button" data-k="rend">How we rendered it</button><button class="btn" type="button" data-k="all">Find in all amudim</button>' +
       '<a class="btn" target="_blank" rel="noopener" href="' + esc(SFX + '/search?q=' + encodeURIComponent(phrase.replace(/[\u0591-\u05C7]/g, '')) + '&tab=text') + '">Sefaria ↗</a></div></section>';
     $('[data-k=rend]', b).addEventListener('click', function () { open('rend'); });
+    $('[data-k=jas]', b).addEventListener('click', function () { open('jas'); });
     $('[data-k=all]', b).addEventListener('click', function () { open('all'); });
     function sec(k, h) { if (b.__seq !== seq) return; var s = $('.wsec[data-s=' + k + '] .wb', b); if (s) s.innerHTML = h; }
     var lineRef = '', A = null, loc = null;
@@ -2210,32 +2412,32 @@
       var ctx = words.slice(Math.max(0, at - 5), at + 6).map(function (x) { return qs[loose(bare(x))] ? '<b>' + esc(x) + '</b>' : esc(x); }).join(' ');
       /* the whole line is shown just below, so the word's own few words of context are left out */
       void ctx;
-      sec('tr', '<div class="mut sm">' + esc(D.mas + ' ' + am) + ', line ' + n + ' · <a target="_blank" rel="noopener" href="' + esc(SFX + '/' + lineRef.replace(/ /g, '_').replace(/:/g, '.') + '?lang=bi&with=all') + '">Sefaria ↗</a></div><div class="txt he" dir="rtl" lang="he">' + words.map(function (x) { return qs[loose(bare(x))] ? '<mark>' + esc(x) + '</mark>' : esc(x); }).join(' ') + '</div><div class="trb"><p class="mut"><span class="spin"></span></p></div>');
+      sec('tr', '<div class="mut sm">' + esc(D.mas + ' ' + am) + ', line ' + n + ' · <a target="_blank" rel="noopener" href="' + esc(SFX + '/' + lineRef.replace(/ /g, '_').replace(/:/g, '.') + '?lang=bi&with=all') + '">Sefaria ↗</a></div><div class="txt he" dir="rtl" lang="he">' + words.map(function (x) { return qs[loose(bare(x))] ? '<mark>' + esc(x) + '</mark>' : esc(x); }).join(' ') + '</div><div class="trb sfen"><p class="mut"><span class="spin"></span></p></div>' + sefEnBtn());
       sefLine(lineRef).then(function (t) { var x = $('.wsec[data-s=tr] .trb', b); if (x && b.__seq === seq) x.innerHTML = trHtml(t); }, function () { var x = $('.wsec[data-s=tr] .trb', b); if (x) x.innerHTML = '<p class="mut">Sefaria did not answer for the English.</p>'; });
       var by = {}, seen = {};
       (A.bySeg[n] || []).forEach(function (l) { if (seen[l.ref]) return; seen[l.ref] = 1; var k = srcKind(l); if (k) (by[k] = by[k] || []).push(l); });
       var lh = WKINDS.filter(function (k) { return by[k[0]]; }).map(function (k) {
         return '<div class="wrow"><span class="lk">' + esc(k[1]) + '</span>' + wDedupe(by[k[0]], k[0]).slice(0, 12).map(function (l) { return '<a class="chip he" target="_blank" rel="noopener" dir="rtl" lang="he" title="' + esc(l.ref) + '" href="' + esc(SFX + '/' + String(l.ref).replace(/ /g, '_').replace(/:/g, '.') + '?lang=bi') + '">' + esc(srcTitle(l)) + (l.__n > 1 ? ' ×' + l.__n : '') + '</a>'; }).join('') + '</div>';
       }).join('');
-      sec('line', lh ? lh + '<p class="mut sm"><b>All sources</b> (top right) reads each one here, with Sefaria’s English.</p>' : '<p class="mut">Sefaria has no pasuk, Ein Mishpat or mefarshim on this line.</p>');
+      sec('line', lh ? lh + '<p class="mut sm"><b>All sources</b> (top right) reads each one here<span class="sfen">, with Sefaria’s English</span>.</p>' : '<p class="mut">Sefaria has no pasuk, Ein Mishpat or mefarshim on this line.</p>');
     } else {
       $('.wc-ctx', b).textContent = '';
       var why = !ok ? 'This document’s name does not say which amud it is, so the daf cannot be read.' : 'These words are not on ' + esc(D.mas + ' ' + am) + ' as Sefaria has the daf (in the English, or a quote from elsewhere?).';
       sec('tr', '<p class="mut">' + why + '</p>'); sec('line', '<p class="mut">' + why + '</p>');
     }
-    /* the dictionaries: Sefaria's lookup for the form on this line, then the Aruch */
-    sfFetch(SFX + '/api/words/' + encodeURIComponent(w) + (lineRef ? '?lookup_ref=' + encodeURIComponent(lineRef) + '&never_split=1' : '?never_split=1')).then(function (E) {
-      E = (E || []).filter(function (e) { return e && e.headword; }).slice(0, 5);
-      var h = E.length ? E.map(function (e) {
-        var nm = lexName(e.parent_lexicon || ''), u = null;
-        if (/Jastrow/.test(e.parent_lexicon)) u = SFX + '/' + encodeURI('Jastrow,_' + e.headword.replace(/ /g, '_')) + '.1';
-        else if (/Klein/.test(e.parent_lexicon)) u = SFX + '/' + encodeURI('Klein_Dictionary,_' + e.headword.replace(/ /g, '_')) + '.1';
-        var it = /Jastrow/.test(e.parent_lexicon) && /^[A-Z]\d{5}$/.test(e.rid || '') ? 'https://dl.ibntibbon.org/jastrow/0.0.1/jastrow-0.0.1.html#' + e.rid : null;
-        return '<div class="lex"><span class="lk">' + esc(nm) + '</span> <b class="he" dir="rtl" lang="he">' + esc(e.headword) + '</b>' + (u ? ' <a target="_blank" rel="noopener" href="' + esc(u) + '">Sefaria ↗</a>' : '') + (it ? ' <a target="_blank" rel="noopener" href="' + esc(it) + '" title="The Ibn Tibbon Jastrow reader, English original beside it">Ibn Tibbon ↗</a>' : '') + '<div class="def">' + esc(lexDef(e.content)) + '</div></div>';
-      }).join('') : '<p class="mut">Sefaria has no dictionary entry for this form.</p>';
-      sec('dict', '<div class="aru"><p class="mut"><span class="spin"></span> Looking in the Aruch…</p></div>' + h);
+    /* Jastrow first, then the Aruch and Sefaria's other dictionaries (two entries of each) */
+    var jb = $('.wsec[data-s=jas] .wb', b); if (jb) jasFill(jb, w, lineRef, 2, function () { return b.__seq === seq && jb.isConnected; });
+    lexFetch(w, lineRef).then(function (E) {
+      var nOf = {}, O = E.filter(function (e) {
+        var lx = e.parent_lexicon || '', nm = lexName(lx); if (isJas(e) || /Augmented Strong/.test(lx) || !lexDef(e.content)) return false;
+        nOf[nm] = (nOf[nm] || 0) + 1; return nOf[nm] <= 2;
+      });
+      sec('dict', '<div class="aru"><p class="mut"><span class="spin"></span> Looking in the Aruch…</p></div>' + O.map(function (e) {
+        var u = /Klein/.test(e.parent_lexicon) ? SFX + '/' + encodeURI('Klein_Dictionary,_' + e.headword.replace(/ /g, '_')) + '.1' : null;
+        return '<div class="lex"><span class="lk">' + esc(lexName(e.parent_lexicon || '')) + '</span> ' + jasHead(e.headword) + (u ? ' <a target="_blank" rel="noopener" href="' + esc(u) + '">Sefaria ↗</a>' : '') + '<div class="def">' + esc(lexDef(e.content)) + '</div></div>';
+      }).join(''));
       aruchFill($('.wsec[data-s=dict] .aru', b), w, E);
-    }, function () { sec('dict', '<p class="mut">Sefaria did not answer the lookup. <a target="_blank" rel="noopener" href="https://ibntibbon.org/books/jastrow/reader/">Jastrow (Ibn Tibbon) ↗</a></p><div class="aru"></div>'); aruchFill($('.wsec[data-s=dict] .aru', b), w, []); });
+    }, function () { sec('dict', '<p class="mut">Sefaria did not answer the lookup.</p><div class="aru"></div>'); aruchFill($('.wsec[data-s=dict] .aru', b), w, []); });
     /* girsa: the Friedberg manuscripts word by word (the Shtender's apparatus) */
     if (!ok) { sec('gir', '<p class="mut">No amud, so no girsa.</p>'); return; }
     girsaFor(D.mas, am, q).then(function (G) {
@@ -3987,7 +4189,7 @@
   function suggestFor() {
     var D = S.doc || {};
     if (!S.pick) return D.amud ? ['aic', 'house', 'ready'] : ['desk', 'dl', 'tools'];
-    if (isHeb(S.pick)) return ['word', 'src', 'rend'];
+    if (isHeb(S.pick)) return ['jas', 'word', 'src', 'rend'];
     if (words(S.pick) <= 3) return ['look', 'guide', 'fix'];
     return ['cl', 'check', 'chk'];
   }
@@ -4015,7 +4217,7 @@
     var lk = lookKind(), pk = !!S.pick, he = pk && isHeb(S.pick), am = !!(S.doc && S.doc.p);
     function w(ok, why) { return ok ? '' : why; }
     return [
-      ['Understand', [['word', 'This Hebrew word', w(he, 'Pick a Hebrew word in the document (double-click it).')],
+      ['Understand', [['word', 'This Hebrew word', w(he, 'Pick a Hebrew word in the document (double-click it).')], ['jas', 'Jastrow', ''],
         ['src', 'Sources on this line', w(am, 'This document’s name does not say which amud it is.')],
         [lk[0], lk[1], w(pk, 'Pick words in the document first.')], ['guide', 'Search the Guide', '']]],
       ['Find', [['find', 'Find in this amud', w(pk, 'Pick the words to find first.')], ['all', 'Find in all amudim', w(pk, 'Pick the words to find first.')],
@@ -4093,7 +4295,7 @@
   function REG() {
     var lk = lookKind();
     return [
-      ['word', 'This Hebrew word', 'sel', 'The picked Hebrew word: dictionaries, how the manuscripts read it, its line with Sefaria’s English, what is on the line'], ['find', 'Find in this amud', 'sel', 'Find the picked words in this document'], ['all', 'Find in all amudim', 'sel', 'Find the picked words in every amud of the masechta, or only its Finals'],
+      ['word', 'This Hebrew word', 'sel', 'The picked Hebrew word: Jastrow and the other dictionaries, how the manuscripts read it, its line on the daf, what is on the line'], ['jas', 'Jastrow', 'sel', 'Jastrow’s dictionary: the whole entry for the picked Hebrew or Aramaic word, or for one you type'], ['find', 'Find in this amud', 'sel', 'Find the picked words in this document'], ['all', 'Find in all amudim', 'sel', 'Find the picked words in every amud of the masechta, or only its Finals'],
       [lk[0], lk[1], 'sel', lk[2]], ['chk', 'Grammar of this paragraph', 'sel', 'Grammar and spelling of this paragraph; each fix you Apply goes in as a tracked change'],
       ['fix', 'Replace in this amud', 'sel', 'Change one word or spelling everywhere in this document, as tracked changes'], ['cmt', 'Add a Word comment', 'sel', 'A Word comment on the picked words, under your name'], ['note', 'Add to my notes', 'sel', 'Add the picked words to my private notes on this amud'],
       ['src', 'Sources on this line', 'amud', 'The Shtender’s sources on this line of the daf: Rashi, Tosafos, mefarshim, girsa'], ['sht', 'Daf & Mesivta (Shtender)', 'amud', 'The Shtender at this amud: the daf, the Mesivta and every source, here in the pane'],
@@ -4235,7 +4437,8 @@
   TOOLS.set = function () {
     var b = card('Settings');
     b.innerHTML = '<div class="set"><label><input type="checkbox" data-p="follow"><span><b>Follow my selection.</b> While Find, Everywhere, Look up or Rendered is open, picking new words runs it again.</span></label>' +
-      '<label><input type="checkbox" data-p="wordAuto"><span><b>Open a Hebrew word’s card when I pick it.</b> One to three Hebrew words picked in the document open This Hebrew word: dictionaries, girsa, the line with Sefaria’s English.</span></label>' +
+      '<label><input type="checkbox" data-p="wordAuto"><span><b>Open a Hebrew word’s card when I pick it.</b> One to three Hebrew words picked in the document open This Hebrew word: Jastrow and the other dictionaries, girsa, its line on the daf.</span></label>' +
+      '<label><input type="checkbox" data-p="sefEn"><span><b>Show Sefaria’s English.</b> Under the line of the daf, under Rashi, Tosafos and the other sources, and in the Shtender here. Untick it to see only the Hebrew.</span></label>' +
       '<label><input type="checkbox" data-p="copyOpen"><span><b>Open my own copy.</b> Opening an amud from the desk here, or Next ›, makes your copy (or reuses it), puts it on your shelf and opens it, as the site’s Editing Workshop does.</span></label>' +
       '<label><input type="checkbox" data-p="copyOffer"><span><b>Offer to make my copy</b> when the document open is an amud’s original file.</span></label>' +
       '<label><input type="checkbox" data-p="outOnTop"><span><b>Open site pages over Word.</b> In Word on a computer, a page outside Word (the Guide, the Workshop page, Ask Chaim Levy…) opens in a window over Word instead of a browser behind it. The first time, that window may ask you to sign in once.</span></label>' +
@@ -4253,10 +4456,11 @@
     var b = card('Help · how to use the Workshop in Word');
     /* the tools by tab, under the names on their buttons (the help used other names: Find, Everywhere, History, AI notes…) */
     var MORE = {
+      jas: 'If the word is not a headword as written, the nearest ones show: without its prefixes and endings, or under its root. A headword inside an entry opens here too.',
       find: 'Body and side notes. Nikkud and capitals are ignored unless you tick the box. Click a hit to go to it.',
       all: 'Through the site’s search, a few minutes behind the saves. Open at this place opens that amud at the words.',
       guide: 'How the phrase was rendered, headers, the Transliteration list, Definitions, House Rulings, the Style Guide and how editors usually change it. Hebrew is searched without nikkud.',
-      src: 'Pasuk, Rashi and Tosafos (the ones on your words first), Rishonim, Acharonim, Ein Mishpat, Masores HaShas, and how the manuscripts read those words. Open a pasuk for the mefarshim on it (Targum, Rashi, Ibn Ezra, Ramban and more), each with Sefaria’s English. English words work too: the pane takes the Hebrew of their paragraph.',
+      src: 'Pasuk, Rashi and Tosafos (the ones on your words first), Rishonim, Acharonim, Ein Mishpat, Masores HaShas, and how the manuscripts read those words. Open a pasuk for the mefarshim on it (Targum, Rashi, Ibn Ezra, Ramban and more), each with Sefaria’s English (Settings, or the link under the line, hides it). English words work too: the pane takes the Hebrew of their paragraph.',
       hist: 'From the writer’s draft through each editor, the mevaker and the final: what changed at each step, or the first draft against now.',
       ai: 'The way you would ask a chat: Check for style, Make it clearer, Punctuation only, Simpler words, Right word?, Shorter, Other options. When he suggests changes they are listed under his answer, numbered: Apply, Apply all, or just answer him (“apply 1 and 3”, “yes, but keep…”) and they go in as tracked changes. He works on the paragraph you picked words in. For what the Gemara means, use Sources, the Shtender or Ask Chaim Levy.',
       whole: 'Every change is listed with its number and a Show button, and so are the places he left as they are, with why. Told to change, he puts them in at once; asked to find or suggest, he only lists. You can also just say it in Ask Claude or Ask Chaim Levy.',
@@ -4286,6 +4490,8 @@
     picked = $('#waPicked'); acts = $('#waActs'); panel = $('#waPanel'); statusEl = $('#waStatus'); hold = $('#waHold');
     document.addEventListener('keydown', keyDown, true);
     wireOut();
+    sefEnDraw();
+    document.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('.sfen-b')) setPref('sefEn', !pref('sefEn')); });
     $('#waSet').addEventListener('click', function () { open('set'); });
     S.doc = docInfo();
     $('#waAmud').textContent = S.doc.amud || S.doc.name || '';
