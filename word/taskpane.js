@@ -19,7 +19,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.8.1';
+  var VERSION = '1.8.2';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -707,9 +707,11 @@
   }
   /* bring the open tool into view (YB 21 Dec: "why cant i open my shelf in the addon": it had opened below the bottom). Since
      1.8.0 the menu makes way for the open tool, so this scrolls only when the card's top is still out of sight. */
+  /* the pane's title and, while a tool is open, the ‹ Menu line stay in sight; a tool begins below them */
+  function headBottom() { var t = $('.wa-top'), h = t ? t.offsetHeight : 0; return h + (S.tool && acts ? acts.offsetHeight : 0); }
   function revealTool() {
     try {
-      var hdr = $('.wa-top'), h = hdr && getComputedStyle(hdr).position === 'sticky' ? hdr.getBoundingClientRect().bottom : 0, top = panel.getBoundingClientRect().top;
+      var h = headBottom(), top = panel.getBoundingClientRect().top;
       if (top > window.innerHeight - 140 || top < h) {
         /* room below the card, so it can come up to the top while it is still loading */
         panel.style.minHeight = Math.max(0, window.innerHeight - h - 12) + 'px';
@@ -2601,7 +2603,7 @@
      height left below it, again whenever the pane is resized. */
   function shtFit(box) {
     try {
-      var hdr = $('.wa-top'), hb = hdr ? hdr.getBoundingClientRect().bottom : 0, cardEl = box.closest('.wa-card') || box;
+      var hb = headBottom(), cardEl = box.closest('.wa-card') || box;
       var top = cardEl.getBoundingClientRect().top;
       if (Math.abs(top - hb - 4) > 2) { panel.style.minHeight = Math.max(0, window.innerHeight - hb) + 'px'; window.scrollBy(0, top - hb - 4); }
       var h = Math.max(380, Math.floor(window.innerHeight - box.getBoundingClientRect().top - 6));
@@ -2722,7 +2724,7 @@
   function aclFit(box) {
     try {
       var log = $('.mdyAsk .log', box); if (!log) return;
-      var hdr = $('.wa-top'), hb = hdr ? hdr.getBoundingClientRect().bottom : 0, cardEl = box.closest('.wa-card') || box;
+      var hb = headBottom(), cardEl = box.closest('.wa-card') || box;
       var top = cardEl.getBoundingClientRect().top;
       if (Math.abs(top - hb - 4) > 2) { panel.style.minHeight = Math.max(0, window.innerHeight - hb) + 'px'; window.scrollBy(0, top - hb - 4); }
       var below = cardEl.getBoundingClientRect().bottom - log.getBoundingClientRect().bottom;
@@ -4462,7 +4464,7 @@
   function drawActs() {
     $('#wa').classList.toggle('tool', !!S.tool);
     if (S.tool) {
-      acts.className = 'wa-acts bar';
+      acts.className = 'wa-acts bar'; acts.style.top = ($('.wa-top').offsetHeight - 1) + 'px';
       acts.innerHTML = '<button type="button" class="back" data-x="menu" title="Back to the menu">‹ Menu</button><div class="qk">' + quick().map(quickBtn).join('') + '</div>';
       wireMenu(acts); return;
     }
