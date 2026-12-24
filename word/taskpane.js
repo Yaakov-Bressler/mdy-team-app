@@ -6,7 +6,8 @@
    selects there. Inside Word, an add-in can: select words in the document and the pane offers the workshop's bar:
      Find          this document (nikkud and capitals ignored unless asked), click a hit to go to it
      Everywhere    every amud of the masechta, or its Finals (the site's search)
-     Look up       English: the site's own English Workshop (house lists, dictionaries), mounted in the pane
+     Definition    what the word means: the team's Definitions list and a dictionary (English), Jastrow and the others (Hebrew)
+     Workshop      the site's own English Workshop (house lists, every dictionary, synonyms), mounted in the pane
      Check         a longer English passage: the English Workshop's Check (house rules, LanguageTool)
      Rendered      Hebrew: how the delivered amudim rendered the phrase (the Guide's phrase index)
      Ask Claude    the team's Claude relay, as in the workshop
@@ -18,7 +19,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.7.1';
+  var VERSION = '1.8.0';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -36,7 +37,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function store() { try { return JSON.parse(localStorage.getItem(LS) || '{}'); } catch (e) { return {}; } }
   function save(k, v) { try { var s = store(); s[k] = v; localStorage.setItem(LS, JSON.stringify(s)); } catch (e) { } }
-  var PREF_DEF = { wordAuto: true, follow: true, clComment: false, copyOpen: true, copyOffer: true, nikkudWarn: true, pins: [], tab: 'sel', recent: [], outOnTop: true, sefEn: true };
+  var PREF_DEF = { wordAuto: true, follow: true, clComment: false, copyOpen: true, copyOffer: true, nikkudWarn: true, pins: [], sec: '', menuNews: true, defDict: 'wk', outOnTop: true, sefEn: true };
   function pref(k) { var p = store().prefs || {}; return k in p ? p[k] : PREF_DEF[k]; }
   function setPref(k, v) { var p = store().prefs || {}; p[k] = v; save('prefs', p); if (k === 'sefEn') sefEnDraw(); }
   /* Sefaria's English on or off (YB 24 Dec: "add an option to not see sefaria's english"): everything that shows it has the
@@ -676,35 +677,36 @@
     S.pick = t; S.para = s.para; S.at = Date.now(); S.rich = s.rich || null; S.pickMd = S.rich ? marked(S.rich, t) : t;
     drawPicked(); drawActs();
     if (force !== true && pref('follow') && S.tool && FOLLOW[S.tool]) FOLLOW[S.tool]();
-    /* one to three Hebrew words: their card opens by itself, unless a tool that follows the selection is open */
-    else if (force !== true && pref('wordAuto') && isHeb(t) && words(t) <= 3 && !(S.tool && FOLLOW[S.tool])) open('word');
+    /* one to three words: their Definition opens by itself, unless a tool that follows the selection is open. English words
+       only from the menu: clicking a line of a list (House spellings, All comments) picks words too, and must not close it */
+    else if (force !== true && pref('wordAuto') && words(t) <= 3 && !(S.tool && FOLLOW[S.tool]) && (isHeb(t) || (!S.tool && /[A-Za-z]{2}/.test(t)))) open(defKind());
   }
   function drawPicked() {
     if (!S.pick) {
-      picked.innerHTML = '<div class="k"><span>Picked</span></div><div class="hint">Double-click a word or drag over a phrase in the document; the tools work on it.</div>';
+      picked.innerHTML = '<div class="hint">Double-click a word, or drag over a phrase, in the document.</div>';
       return;
     }
     var he = isHeb(S.pick);
-    picked.innerHTML = '<div class="k"><span>Picked · ' + words(S.pick) + ' word' + (words(S.pick) === 1 ? '' : 's') + '</span><span class="pk-b"><button class="lnk" type="button" data-k="copy">Copy</button><button class="pk-x" type="button" data-k="clr" title="Clear the picked words and close the tool" aria-label="Clear">×</button></span></div><div class="t' + (he ? ' he' : '') + '" dir="auto"></div>';
+    picked.innerHTML = '<div class="t' + (he ? ' he' : '') + '" dir="auto"></div><span class="pk-b"><button class="lnk" type="button" data-k="copy">Copy</button><button class="pk-x" type="button" data-k="clr" title="Clear the picked words and go back to the menu" aria-label="Clear the picked words">×</button></span>';
     if (S.rich) { $('.t', picked).innerHTML = richHtml(S.rich); $('.t', picked).title = 'Italics shown as in the document'; } else $('.t', picked).textContent = S.pick;
     $('[data-k=copy]', picked).addEventListener('click', function () { copy(S.pick, this); });
     $('[data-k=clr]', picked).addEventListener('click', clearPick);
   }
-  /* the third button on the Selection tab changes with what is picked: English words -> Look up, an English passage ->
-     Check passage, Hebrew -> How we rendered it */
-  function lookKind() { if (!S.pick) return ['look', 'Look up', 'Dictionaries and the house lists for an English word (English Workshop)']; if (isHeb(S.pick)) return ['rend', 'How we rendered it', 'How the delivered amudim translated these Hebrew words (Guide)']; return words(S.pick) <= 3 ? ['look', 'Look up', 'Dictionaries and the house lists for an English word (English Workshop)'] : ['check', 'Check passage', 'The English Workshop’s check of this passage: house style, word choice, grammar']; }
+  /* Definition: a Hebrew word opens the word card (Jastrow first), anything else the English one */
+  function defKind() { return S.pick && isHeb(S.pick) ? 'word' : 'def'; }
+  /* the Look up key and right-click item: English words -> Definition, an English passage -> Check this passage, Hebrew ->
+     How we rendered it */
+  function lookKind() { return !S.pick || (!isHeb(S.pick) && words(S.pick) <= 3) ? 'def' : isHeb(S.pick) ? 'rend' : 'check'; }
   var TOOLS = {}, FOLLOW = {};
   function open(k, arg) {
-    noteRecent(k); S.tool = k; S.grid = false; var tb = tabOf(k); if (tb && !(S.tab === 'pin' && (pref('pins') || []).indexOf(k) > -1) && !(S.tab === 'sel' && selIds().indexOf(k) > -1)) S.tab = tb; drawActs();
+    S.tool = k; drawActs(); window.scrollTo(0, 0);
     parkAll(k === 'look' || k === 'check' || k === 'ws' ? 'ws' : k);
     panel.innerHTML = '';
     TOOLS[k](arg);
     revealTool();
   }
-  /* bring the open tool into view. The tool buttons above it were taller than the pane, so a tool opened from the My work tab
-     (My shelf, Before you submit) appeared below the bottom and looked as if nothing happened (YB 21 Dec: "why cant i open my
-     shelf in the addon"). Since 1.4.4 the buttons fold away while a tool is open (drawActs), so the card sits under the tabs;
-     this scrolls only when the card's top is still out of sight. */
+  /* bring the open tool into view (YB 21 Dec: "why cant i open my shelf in the addon": it had opened below the bottom). Since
+     1.8.0 the menu makes way for the open tool, so this scrolls only when the card's top is still out of sight. */
   function revealTool() {
     try {
       var hdr = $('.wa-top'), h = hdr && getComputedStyle(hdr).position === 'sticky' ? hdr.getBoundingClientRect().bottom : 0, top = panel.getBoundingClientRect().top;
@@ -717,13 +719,13 @@
   }
   function card(title, extra) {
     var c = el('div', 'wa-card');
-    c.innerHTML = '<h3>' + esc(title) + (extra || '') + '<button class="cx" type="button" title="Close" aria-label="Close">×</button></h3><div class="b"></div>';
+    c.innerHTML = '<h3>' + esc(title) + (extra || '') + '<button class="cx" type="button" title="Close, back to the menu" aria-label="Close">×</button></h3><div class="b"></div>';
     panel.innerHTML = ''; panel.appendChild(c);
     $('.cx', c).addEventListener('click', closeTool);
     return $('.b', c);
   }
-  /* back to the plain pane: no tool open (the × on a card), and with clearPick no picked words either (the × under Picked) */
-  function closeTool() { S.tool = null; S.grid = false; parkAll(null); panel.innerHTML = ''; panel.style.minHeight = ''; drawActs(); }
+  /* back to the menu: no tool open (‹ Menu, or the × on a card), and with clearPick no picked words either */
+  function closeTool() { S.tool = null; parkAll(null); panel.innerHTML = ''; panel.style.minHeight = ''; drawActs(); window.scrollTo(0, 0); }
   function clearPick() { S.pick = ''; S.rich = null; S.pickMd = ''; closeTool(); drawPicked(); }
 
   /* ---------- FIND (this document) ---------- */
@@ -913,6 +915,125 @@
     FOLLOW.check = function () { if (isHeb(S.pick)) return; if (words(S.pick) <= 3) open('look'); else TOOLS.check(); };
   };
   TOOLS.ws = function (hash) { wsShow(hash || '#/workshop/look'); };
+
+  /* ---------- DEFINITION (YB 24 Dec 2026: "why cant i see definitions in the addon?") ----------
+     The team's Definitions list was one of seven headings under Search the Guide, and an English word's dictionary meaning was
+     a screen and a half down in Look up, under names that did not say "definition". Now one tool: our list first, how we spell
+     the word and its Hebrew, then the dictionary. It opens by itself when one to three words are picked, as a Hebrew word's
+     card did already (TOOLS.word, which this opens for Hebrew). */
+  function defWord(t) { return String(t || '').replace(/\s+/g, ' ').replace(/^[^\wÀ-ɏ’'\u0590-\u05FF]+|[^\wÀ-ɏ’'\u0590-\u05FF]+$/g, '').replace(/^['’]+|['’]+$/g, '').replace(/^(?:the|an?)\s+(?=\S)/i, '').replace(/[’']s$/i, ''); }
+  function defKey(t) { return fold(t).replace(/['\-\u2010-\u2015]/g, ' ').replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim(); }
+  /* the Definitions list, live: "term (what it means)" a line, or "term — see other term" */
+  var DEFL = null;
+  function defList() {
+    if (!DEFL) {
+      DEFL = guideDoc(GDOCS.filter(function (d) { return d.key === 'def'; })[0]).then(function (doc) {
+        if (!doc) throw new Error('the list is not in Resources');
+        return doc.entries.filter(function (e) { return e.kind !== 'h'; }).map(function (e) {
+          var t = e.text.trim(), m = /^(.+?)\s*\((.*)\)\s*\.?$/.exec(t) || /^(.+?)\s+[—–-]\s+(.*)$/.exec(t);
+          return m ? { en: m[1].trim(), d: m[2].replace(/\),\s*\(/g, '; ').trim(), k: defKey(m[1]) } : null;
+        }).filter(Boolean);
+      });
+      DEFL['catch'](function () { DEFL = null; });
+    }
+    return DEFL;
+  }
+  /* the word in the list: as written; the same word spelt another way or in another form (korbanos, korban); terms it is part of */
+  function defFind(L, q) {
+    var k = defKey(q), sk = hsSkel(q), out = { is: [], near: [] }; if (!k) return out;
+    function base(x) { return x.replace(/(?:os|im|in|ah|as|s)$/, ''); }
+    L.forEach(function (e) {
+      if (e.k === k) { out.is.push(e); return; }
+      var one = k.indexOf(' ') < 0 && e.k.indexOf(' ') < 0;
+      if ((sk.length >= 3 && hsSkel(e.en) === sk && e.k[0] === k[0]) || (one && k.length > 4 && base(e.k).length > 3 && base(e.k) === base(k))) { out.near.push([1, e]); return; }
+      var at = (' ' + e.k + ' ').indexOf(' ' + k + ' '); if (at > -1) out.near.push([at ? 3 : 2, e]);
+    });
+    out.near = out.near.sort(function (a, b) { return a[0] - b[0]; }).map(function (x) { return x[1]; });
+    return out;
+  }
+  function defRow(e) { return '<div class="dfr"><b>' + esc(e.en) + '</b>: ' + hebSpan(e.d) + '</div>'; }
+  /* a Hebrew word in our lists: how we write it, and its line in the Definitions list ('' = in neither) */
+  async function ourHeb(phrase) {
+    var T = (await hsList()).all, want = bare(phrase), tries = [want];
+    if (words(phrase) === 1 && want.length > 3 && /^[ובהלכמש]/.test(want)) tries.push(want.slice(1));
+    var hit = null; tries.some(function (w) { hit = T.filter(function (r) { return bare(r.he || '') === w; })[0]; return hit; });
+    if (!hit) return '';
+    var D = []; try { D = defFind(await defList(), hit.en).is; } catch (e) { }
+    return '<div class="dfr">We write it <b>' + mdItal(hit.md || hit.en) + '</b>' + (D.length ? ': ' + D.map(function (e) { return hebSpan(e.d); }).join('; ') : '') + '</div>';
+  }
+  var DICT = [['wk', 'Wiktionary'], ['mw', 'Merriam-Webster']], dictC = {};
+  function plainHtml(h) { var d = new DOMParser().parseFromString('<body>' + String(h || '') + '</body>', 'text/html'); $$('style,script,sup', d).forEach(function (x) { x.remove(); }); return (d.body.textContent || '').replace(/\s+/g, ' ').trim(); }
+  /* "plural of answer", "simple past and past participle of clear": the word it is a form of */
+  function wikForm(t) { var m = /^(?:\([^)]*\)\s*)?(?:[\w-]+,?\s+){0,9}?(?:plural|participle|past|present|gerund|comparative|superlative|singular|form|spelling)\b[^.;:]*?\bof\s+([A-Za-z][\w’'-]*)\W*$/i.exec(t); return m ? m[1] : ''; }
+  async function dictGet(url) { var r = await fetch(url); if (r.status === 404) return null; if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
+  /* [{pos, defs: [text]}] */
+  function dictLook(k, w) {
+    var id = k + '|' + w; if (dictC[id]) return dictC[id];
+    dictC[id] = (k === 'wk' ? async function () {
+      async function page(x) { var j = await dictGet('https://en.wiktionary.org/api/rest_v1/page/definition/' + encodeURIComponent(x.replace(/ /g, '_'))); return ((j || {}).en || []).map(function (p) { return { pos: p.partOfSpeech, defs: (p.definitions || []).map(function (d) { return plainHtml(d.definition); }).filter(Boolean) }; }).filter(function (p) { return p.defs.length; }); }
+      var lw = w.toLowerCase().replace(/’/g, "'"), G = await page(lw); if (!G.length && lw !== w) G = await page(w.replace(/’/g, "'"));
+      /* only "plural of …": the word itself too */
+      var F = G.length && G.every(function (p) { return p.defs.every(wikForm); }) ? wikForm(G[0].defs[0]) : '';
+      if (F && F.toLowerCase() !== lw) { var B = await page(F); B.forEach(function (p) { p.of = F; }); G = G.concat(B); }
+      return G;
+    } : async function () {
+      var key = (await hsList()).mwKey; if (!key) throw new Error('no key');
+      var j = await dictGet('https://www.dictionaryapi.com/api/v3/references/collegiate/json/' + encodeURIComponent(w) + '?key=' + encodeURIComponent(key));
+      return (Array.isArray(j) ? j : []).filter(function (e) { return e && e.meta && e.shortdef && e.shortdef.length; }).slice(0, 6).map(function (e) { return { pos: ((e.hwi && e.hwi.hw) || '').replace(/\*/g, '·') + (e.fl ? ' · ' + e.fl : ''), defs: e.shortdef }; });
+    })();
+    dictC[id]['catch'](function () { delete dictC[id]; });
+    return dictC[id];
+  }
+  TOOLS.def = function () {
+    var b = card('Definition', '<button class="x lnk" type="button" data-k="ws" title="Every dictionary, synonyms and how the word is used">Synonyms & more</button>'), seq = 0, cur = '';
+    b.innerHTML = '<div class="row"><input type="search" dir="auto" placeholder="Type a word, English or Hebrew" aria-label="Word to define"><button class="btn pri" type="button" data-k="go">Define</button></div><div class="res"></div>';
+    var inp = $('input', b), res = $('.res', b);
+    $('[data-k=ws]', b.parentNode).addEventListener('click', function () { open('ws', '#/workshop/look' + (cur ? '/' + encodeURIComponent(cur) : '')); });
+    function look(t) {
+      var w = cur = defWord(t), me = ++seq; inp.value = w;
+      function live() { return me === seq && res.isConnected; }
+      if (!w) { res.innerHTML = '<p class="mut">Double-click a word in the document, or type one here.</p>'; return; }
+      if (HEB.test(w)) return open('jas', hebOnly(w));
+      if (words(w) > 3) { res.innerHTML = '<p class="mut">Pick one to three words for a definition.</p>'; return; }
+      res.innerHTML = '<section class="wsec" data-s="ours"><h4>Our Definitions list</h4><div class="wb"><p class="mut"><span class="spin"></span></p></div></section>' +
+        '<section class="wsec" data-s="dict"><h4>Dictionary <span class="dcs">' + DICT.map(function (d) { return '<button type="button" class="chip" data-d="' + d[0] + '">' + d[1] + '</button>'; }).join('') + '</span></h4><div class="wb"></div></section>' +
+        '<div class="row wrap"><button class="btn" type="button" data-g="guide">Search the Guide</button><button class="btn" type="button" data-g="ai">Ask Claude</button></div>';
+      $$('[data-g]', res).forEach(function (x) { x.addEventListener('click', function () { if (!S.pick || defWord(S.pick) !== w) { S.pick = w; S.rich = null; S.pickMd = w; drawPicked(); } open(x.dataset.g); }); });
+      ours(w, live); dict(pref('defDict'), w, live);
+      $$('[data-d]', res).forEach(function (x) { x.addEventListener('click', function () { setPref('defDict', x.dataset.d); dict(x.dataset.d, w, live); }); });
+    }
+    async function ours(w, live) {
+      var box = $('[data-s=ours] .wb', res);
+      if (!(await need(['sp'], box, function () { if (live()) ours(w, live); }))) return;
+      var sp = '', heb = '';
+      try { var E = (await hsList()).ex[fold(w)] || []; if (E.length) { heb = E[0].he; sp = '<div class="dfs mut">We write it ' + E.slice(0, 2).map(function (e) { return '<b>' + mdItal(e.md) + '</b>' + (e.he ? ' ' + hebSpan(e.he) : ''); }).join(' or ') + (heb ? ' · <button type="button" class="lnk" data-j>Jastrow</button>' : '') + '</div>'; } } catch (e) { }
+      var h, top = false;
+      try {
+        var F = defFind(await defList(), w), n = F.near.length; top = !F.is.length;
+        h = F.is.map(defRow).join('') + (n ? (F.is.length ? '<details class="dfn"><summary>' + n + ' related term' + (n === 1 ? '' : 's') + '</summary>' : '<p class="mut sm">Not there as written. Close to it:</p>') + F.near.slice(0, 20).map(defRow).join('') + (F.is.length ? '</details>' : '') : '') || '<p class="mut">Not in our list.</p>';
+      } catch (e) { h = '<p class="mut">Our Definitions list did not load (' + esc(e.message || e) + ').</p>'; }
+      if (!live()) return;
+      box.innerHTML = top ? sp + h : h + sp;
+      var j = $('[data-j]', box); if (j) j.addEventListener('click', function () { open('jas', heb); });
+    }
+    async function dict(k, w, live) {
+      var box = $('[data-s=dict] .wb', res), h, me = (box.__n = (box.__n || 0) + 1);
+      $$('[data-d]', res).forEach(function (x) { x.classList.toggle('on', x.dataset.d === k); });
+      box.innerHTML = '<p class="mut"><span class="spin"></span></p>';
+      try {
+        var G;
+        /* one dictionary not answering (Wiktionary limits a busy address): the other */
+        try { G = await dictLook(k, w); } catch (e) { k = k === 'wk' ? 'mw' : 'wk'; try { G = await dictLook(k, w); } catch (x) { throw e; } if (live() && box.__n === me) $$('[data-d]', res).forEach(function (x) { x.classList.toggle('on', x.dataset.d === k); }); }
+        h = G.length ? G.map(function (p) { return '<div class="dfp">' + (p.of ? '<b>' + esc(p.of) + '</b> · ' : '') + esc(p.pos || '') + '</div><ol class="dfo">' + p.defs.slice(0, 4).map(function (d) { return '<li>' + hebSpan(shortT(d, 300)) + '</li>'; }).join('') + '</ol>'; }).join('') : '<p class="mut">' + esc(DICT.filter(function (d) { return d[0] === k; })[0][1]) + ' does not have “' + esc(w) + '”.</p>';
+      } catch (e) { h = '<p class="mut">The dictionary did not answer (' + esc(e.signIn ? 'sign in first' : e.message || e) + ').</p>'; }
+      if (live() && box.__n === me) box.innerHTML = h;
+    }
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') look(inp.value); });
+    $('[data-k=go]', b).addEventListener('click', function () { look(inp.value); });
+    FOLLOW.def = function () { if (isHeb(S.pick)) { if (words(S.pick) <= 3) open('word'); } else if (words(S.pick) <= 3) look(S.pick); };
+    look(S.pick && !isHeb(S.pick) && words(S.pick) <= 3 ? S.pick : '');
+    if (!cur) inp.focus();
+  };
 
   /* ---------- RENDERED: how the delivered amudim rendered a Hebrew phrase (the Guide's index) ---------- */
   var CORP = { idx: null, sets: {} };
@@ -2354,7 +2475,7 @@
       await Promise.all(rest.filter(function (x) { return x.d <= rest[0].d + 0.25; }).slice(0, 3).map(function (x) { return put(x); }));
     }
   }
-  TOOLS.jas = function () {
+  TOOLS.jas = function (arg) {
     var b = card('Jastrow', '<button class="x lnk" type="button" data-k="word">All about this word</button>');
     $('[data-k=word]', b.parentNode).addEventListener('click', function () { open('word'); });
     b.innerHTML = '<div class="row"><input type="search" dir="rtl" lang="he" class="he" placeholder="A Hebrew or Aramaic word" aria-label="Word to look up in Jastrow"><button class="btn pri" type="button" data-k="go">Look up</button></div><div class="enq jw"></div><div class="res"></div>';
@@ -2375,7 +2496,7 @@
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { jw.innerHTML = ''; look(inp.value); } });
     $('[data-k=go]', b).addEventListener('click', function () { jw.innerHTML = ''; look(inp.value); });
     FOLLOW.jas = function () { if (isHeb(S.pick || '')) fromPick(); };
-    fromPick();
+    if (arg) look(arg); else fromPick();
   };
   var WKINDS = [['p', 'Pasuk'], ['e', 'Ein Mishpat'], ['h', 'Poskim'], ['r', 'Rashi'], ['t', 'Tosafos'], ['m', 'Rishonim'], ['a', 'Acharonim']];
   /* one chip per work for the mefarshim (Rashi has several comments on a line), with how many */
@@ -2388,7 +2509,7 @@
   TOOLS.word = function () {
     var b = card(toolName('word'), '<button class="x lnk" type="button" data-k="src">All sources</button>');
     $('[data-k=src]', b.parentNode).addEventListener('click', function () { open('src'); });
-    FOLLOW.word = function () { if (isHeb(S.pick || '')) wordRun(b); };
+    FOLLOW.word = function () { if (isHeb(S.pick || '')) wordRun(b); else if (S.pick && words(S.pick) <= 3) open('def'); };
     wordRun(b);
   };
   async function wordRun(b) {
@@ -2397,6 +2518,7 @@
     var seq = (b.__seq = (b.__seq || 0) + 1), w = hebOnly(S.pick).split(/\s+/)[0], phrase = hebOnly(S.pick).split(/\s+/).slice(0, 3).join(' ');
     var ok = D.mas && D.p && SEFNAME[D.mas], am = ok ? amudBase(D.p) : '';
     b.innerHTML = '<div class="wc-h"><div class="wc-w he" dir="rtl" lang="he">' + esc(hebOnly(S.pick).split(/\s+/).slice(0, 4).join(' ')) + '</div><div class="wc-ctx he" dir="rtl" lang="he"></div></div>' +
+      '<section class="wsec" data-s="ours" hidden><h4>Our lists</h4><div class="wb"></div></section>' +
       '<section class="wsec" data-s="jas"><h4>Jastrow <button type="button" class="lnk" data-k="jas">Look up another word</button></h4><div class="wb"></div></section>' +
       '<section class="wsec" data-s="tr"><h4>On the daf<span class="sfen">, with Sefaria’s English</span></h4><div class="wb"><p class="mut"><span class="spin"></span></p></div></section>' +
       '<section class="wsec" data-s="dict"><h4>Other dictionaries</h4><div class="wb"><p class="mut"><span class="spin"></span> Looking in the Aruch, Klein and BDB…</p></div></section>' +
@@ -2434,6 +2556,7 @@
       var why = !ok ? 'This document’s name does not say which amud it is, so the daf cannot be read.' : 'These words are not on ' + esc(D.mas + ' ' + am) + ' as Sefaria has the daf (in the English, or a quote from elsewhere?).';
       sec('tr', '<p class="mut">' + why + '</p>'); sec('line', '<p class="mut">' + why + '</p>');
     }
+    ourHeb(phrase).then(function (h) { if (!h || b.__seq !== seq) return; sec('ours', h); var x = $('.wsec[data-s=ours]', b); if (x) x.hidden = false; }, function () { });
     /* Jastrow first, then the Aruch and Sefaria's other dictionaries (two entries of each) */
     var jb = $('.wsec[data-s=jas] .wb', b); if (jb) jasFill(jb, w, lineRef, 2, function () { return b.__seq === seq && jb.isConnected; });
     lexFetch(w, lineRef).then(function (E) {
@@ -3175,7 +3298,7 @@
   /* a small choice in the pane */
   function choose(title, msg, opts) {
     return new Promise(function (ok) {
-      S.tool = null; drawActs(); parkAll('');
+      S.tool = 'choose'; drawActs(); parkAll('');
       var b = card(title);
       b.innerHTML = '<p></p><div class="row"></div>';
       $('p', b).textContent = msg;
@@ -3383,8 +3506,8 @@
 
   /* ======================================================================================================================
      1.3.0 (YB 21 Dec 2026: "think of more features to add to the word add on, such as allowing more features of the site to be
-     available and organized in there"): the tools in five tabs (Selection, Amud, Rules, Ask, My work), a tool search with
-     pinned favourites, and more of the site in the pane:
+     available and organized in there"): a tool search with pinned favourites (the menu itself is 1.8.0's, see MENU), and more
+     of the site in the pane:
        Check        LanguageTool on the paragraph (as the English Workshop's Check), each fix applied as a tracked change
        Replace all  one spelling everywhere in the document, as tracked changes; the Transliteration list's forms offered
        Grammar      the English Workshop's grammar cards
@@ -3772,7 +3895,7 @@
       }).join('');
     }
     async function brief() {
-      var D = S.doc || {}, t = ['NOT MY DESK: the caller is in the Editing Workshop add-in inside Microsoft Word (the site’s workshop tools in a side pane).', 'This is NOT the site’s Editing Workshop page: there is no “Site tools” rail here. Point to the pane’s own tabs first, then the site. The pane: bar at the top (Desk, Submit, Next ›); tabs ' + TABS.map(function (tb) { return tb[1] + ' (' + REG().filter(function (x) { return x[2] === tb[0]; }).map(function (x) { return x[1]; }).join(', ') + ')'; }).join(', ') + '; Selection’s third tool changes with what is picked: Look up (a word), Check passage (a passage), How we rendered it (Hebrew); Ask Claude (English) is help with the English only; ⌕ All tools (Ctrl+Alt+Shift+O) searches every tool; ★ pins a tool; a Suggested line above the tabs offers the best tools for what is picked, and Recent the last ones used.', 'Caller: ' + (A.name || A.user || 'unknown') + '.', 'Open document: ' + (D.name || 'none') + (D.amud ? ' (' + D.amud + ')' : '') + (D.path && inCopies(D.path) ? ', their own Workshop copy' : D.path ? ', the original file on the site' : '') + '.'];
+      var D = S.doc || {}, t = ['NOT MY DESK: the caller is in the Editing Workshop add-in inside Microsoft Word (the site’s workshop tools in a side pane).', 'This is NOT the site’s Editing Workshop page: there is no “Site tools” rail here. Point to the pane’s own menu first, then the site. The pane: bar at the top (Desk, Submit, Next ›); under it the words picked in the document; then the menu: a few buttons that fit what is picked, a box that finds any tool by name, and six sections: ' + SECS.map(function (tb) { return tb[1] + ' (' + REG().filter(function (x) { return x[2] === tb[0]; }).map(function (x) { return x[1]; }).join(', ') + ')'; }).join(', ') + '. An open tool takes the menu’s place; ‹ Menu at its top left goes back. ☆ beside a tool keeps it at the top of the menu. Definition opens by itself when one to three words are picked (Settings can switch that off). Ask Claude (English) is help with the English only.', 'Caller: ' + (A.name || A.user || 'unknown') + '.', 'Open document: ' + (D.name || 'none') + (D.amud ? ' (' + D.amud + ')' : '') + (D.path && inCopies(D.path) ? ', their own Workshop copy' : D.path ? ', the original file on the site' : '') + '.'];
       if (S.sheet && S.sheet.s) t.push('On their desk: ' + S.sheet.s.amud + ' at ' + S.sheet.s.stage + (S.sheet.s.due || S.sheet.f.due ? ', ' + (S.sheet.s.due || S.sheet.f.due) : '') + (S.sheet.f.title ? ' (' + S.sheet.f.title + ')' : '') + '.');
       try { if (deskInfoP) { var F = await withTimeout(deskInfoP, 1500); F.forEach(function (f) { if (f.also) return; t.push('Desk folder: ' + f.title + (f.due ? ', ' + f.due : '') + ': ' + f.sheets.map(function (s) { return s.amud + ' (' + s.stage + ')'; }).join(', ')); }); } } catch (e) { }
       return t.join('\n').slice(0, 15000);
@@ -3946,7 +4069,7 @@
         fold(en).split(/\s+/).forEach(function (x) { w[x] = 1; });
         var s = hsSkel(en); if (s.replace(/ /g, '').length >= 4) (sk[n + '|' + s] = sk[n + '|' + s] || []).push(e);
       });
-      return { ex: ex, sk: sk, w: w, n: (d.translit || []).length };
+      return { ex: ex, sk: sk, w: w, n: (d.translit || []).length, all: d.translit || [], mwKey: d.mwKey || '' };
     });
     HSL['catch'](function () { HSL = null; });
     return HSL;
@@ -4078,7 +4201,7 @@
     try { L = await hsList(); doc = await hsDoc(); F = hsScan(L, doc); }
     catch (e) { b.innerHTML = '<p class="mut">The check could not run (' + esc(e.message || e) + ').</p>'; return; }
     S.houseN = F.length;
-    if (!F.length) { b.innerHTML = '<p><b>✓ Nothing to fix.</b> Every transliterated word that is in the Transliteration list (' + L.n + ' entries) is spelt and italicised as the list has it.</p><p class="mut">Checked the body and the side notes. Words the list does not have are not checked: Look up (Selection tab) shows what the house lists say about one word.</p>'; return; }
+    if (!F.length) { b.innerHTML = '<p><b>✓ Nothing to fix.</b> Every transliterated word that is in the Transliteration list (' + L.n + ' entries) is spelt and italicised as the list has it.</p><p class="mut">Checked the body and the side notes. Words the list does not have are not checked: Definition shows what our lists say about one word.</p>'; return; }
     var nS = F.filter(function (h) { return h.what === 'spell'; }).length, nI = F.length - nS, ok = canTrack();
     b.innerHTML = '<p>' + (nS ? '<b>' + nS + '</b> spelling' + (nS === 1 ? '' : 's') : '') + (nS && nI ? ' and ' : '') + (nI ? '<b>' + nI + '</b> word' + (nI === 1 ? '' : 's') + ' in the wrong italics' : '') + (nS + nI === 1 ? ' differs' : ' differ') + ' from the Transliteration list. Click one to see it in the document; untick any to leave as it is.</p>' +
       F.slice(0, 150).map(function (h, i) { var t = h.ctx, a = Math.max(0, h.a - 45), z = Math.min(t.length, h.b + 45);
@@ -4183,72 +4306,17 @@
     $('[data-k=re]', b).addEventListener('click', function () { open('ready'); });
   };
 
-  /* ---------- the start card: what to do first, in four lines (the full help is one click away) ---------- */
+  /* ---------- the start card: how the pane works, in four lines (the full help is one click away) ---------- */
   TOOLS.home = function () {
-    var D = S.doc || {}, b = card('Start here');
-    b.innerHTML = '<ol class="home"><li><b>Pick words</b> in the document (double-click a word, or drag over a phrase). The <b>Suggested</b> line above shows the best tools for what you picked.</li>' +
-      '<li>Every tool sits in a tab: <b>Selection</b>, <b>Amud</b>, <b>Rules</b>, <b>Ask</b>, <b>My work</b>. <b>⌕</b> finds one by name; ☆ there pins it to your own ★ tab.</li>' +
-      '<li><b>×</b> under Picked clears your words; × on a tool closes it.</li>' +
+    var b = card('How it works');
+    b.innerHTML = '<ol class="home"><li><b>Double-click a word</b> in the document: its <b>Definition</b> opens here, from our own list and the dictionary (Hebrew: Jastrow and the others).</li>' +
+      '<li><b>‹ Menu</b> goes back to the menu. At its top are the tools that fit what you picked; under them, six sections with everything else.</li>' +
+      '<li>Know a tool’s name? Type it in <b>Find a tool</b>. ☆ beside a tool keeps it at the top.</li>' +
       '<li>Done editing? <b>Before you submit</b> shows what is still open, then <b>Submit</b> hands it in.</li></ol>' +
-      '<div class="row">' + (D.amud ? '<button class="btn" type="button" data-go="ready">Before you submit</button><button class="btn" type="button" data-go="house">' + esc(toolName('house')) + '</button>' : '') + '<button class="btn" type="button" data-go="help">Full help & shortcuts</button></div>';
+      '<div class="row"><button class="btn" type="button" data-go="help">Full help & shortcuts</button></div>';
     $$('[data-go]', b).forEach(function (x) { x.addEventListener('click', function () { open(x.dataset.go); }); });
   };
 
-  /* ---------- SUGGESTED for what is picked, and the tools used last ---------- */
-  function suggestFor() {
-    var D = S.doc || {};
-    if (!S.pick) return D.amud ? ['aic', 'house', 'ready'] : ['desk', 'dl', 'tools'];
-    if (isHeb(S.pick)) return ['jas', 'word', 'src', 'rend'];
-    if (words(S.pick) <= 3) return ['look', 'guide', 'fix'];
-    return ['cl', 'check', 'chk'];
-  }
-  function toolName(k) {
-    if (k === 'look' || k === 'rend' || k === 'check') { var lk = { look: 'Look up', rend: 'How we rendered it', check: 'Check passage' }; return lk[k]; }
-    var r = REG().filter(function (x) { return x[0] === k; })[0]; return r ? r[1] : k;
-  }
-  function noteRecent(k) {
-    if (!k || k === 'tools' || k === 'home' || k === 'set') return;
-    var R = (pref('recent') || []).filter(function (x) { return x !== k; }); R.unshift(k); setPref('recent', R.slice(0, 6));
-  }
-  function sugHtml(shown) {
-    /* Recent leaves out what Suggested shows and the buttons of the tab that is open below it (they showed twice) */
-    var sg = S.pick ? suggestFor() : [], rc = (pref('recent') || []).filter(function (k) { return sg.indexOf(k) < 0 && (TOOLS[k] || k === 'look' || k === 'desk') && !(shown && shown !== 'pin' && (tabOf(k) === shown || (shown === 'sel' && selIds().indexOf(k) > -1))); }).slice(0, 4);
-    function chip(k) { return '<button type="button" class="chip' + (S.tool === k ? ' on' : '') + '" data-x="' + k + '">' + esc(toolName(k)) + '</button>'; }
-    /* only for picked words: with nothing picked it repeated three of the tabs' buttons above the tabs */
-    return (S.pick ? '<div class="wa-sug"><span class="lbl">Suggested</span>' + sg.map(chip).join('') + '</div>' : '') +
-      (rc.length ? '<div class="wa-sug rec"><span class="lbl">Recent</span>' + rc.map(chip).join('') + '</div>' : '');
-  }
-
-  /* ---------- the Selection tab (YB 21 Dec: "redo the selction menu to have more available actions"): every action on
-     picked words, from all the tabs, grouped by what you want to do with them. An action that does not fit what is picked
-     stays in its place, dimmed, and says what it needs when clicked, so the menu does not jump about as you pick. ---------- */
-  function selGroups() {
-    var lk = lookKind(), pk = !!S.pick, he = pk && isHeb(S.pick), am = !!(S.doc && S.doc.p);
-    function w(ok, why) { return ok ? '' : why; }
-    return [
-      ['Understand', [['word', 'This Hebrew word', w(he, 'Pick a Hebrew word in the document (double-click it).')], ['jas', 'Jastrow', ''],
-        ['src', 'Sources on this line', w(am, 'This document’s name does not say which amud it is.')],
-        [lk[0], lk[1], w(pk, 'Pick words in the document first.')], ['guide', 'Search the Guide', '']]],
-      ['Find', [['find', 'Find in this amud', w(pk, 'Pick the words to find first.')], ['all', 'Find in all amudim', w(pk, 'Pick the words to find first.')],
-        ['cref', 'Copy with the amud', w(pk, 'Pick words in the document first.')]]],
-      ['Edit', [['chk', 'Grammar of this paragraph', ''], ['cl', 'Chaim Levy edits this paragraph', ''],
-        ['ai', 'Ask Claude about the English', w(!he, 'Ask Claude helps with the English: pick English words, or ask Chaim Levy about the Hebrew.')],
-        ['fix', 'Replace in this amud', w(pk && !he, 'Pick the English word or spelling to replace.')], ['cmt', 'Add a Word comment', w(pk, 'Pick the words the comment is about.')]]],
-      ['Ask & keep', [['acl', 'Ask Chaim Levy about this', ''], ['oq', 'Open Question about this', ''],
-        ['fbk', 'Feedback on this', ''], ['note', 'Add to my notes', w(pk, 'Pick words in the document first.')]]]
-    ];
-  }
-  function selIds() { var o = []; selGroups().forEach(function (g) { g[1].forEach(function (x) { o.push(x[0]); }); }); return o.concat(['look', 'rend', 'check']); }
-  function selHtml(fold) {
-    var KEY = {}; KEYS.forEach(function (k) { KEY[k[1]] = k[0]; }); KEY.rend = KEY.check = KEY.look;
-    var R = {}; REG().forEach(function (x) { R[x[0]] = x; });
-    return '<div class="wa-sel' + (fold ? ' fold' : '') + '">' + (S.pick ? '' : '<p class="wa-selh">Pick words in the document: these act on what you pick.</p>') + selGroups().map(function (g) {
-      return '<div class="wa-sg"><span class="lbl">' + esc(g[0]) + '</span><div class="wa-tools">' + g[1].map(function (x) {
-        var tip = x[2] || (R[x[0]] ? R[x[0]][3] : x[1]), cls = (x[2] ? 'dim' : '') + (S.tool === x[0] ? ' on' : '');
-        return '<button type="button" data-x="' + x[0] + '"' + (x[2] ? ' data-why="' + esc(x[2]) + '"' : '') + (cls.trim() ? ' class="' + cls.trim() + '"' : '') + ' title="' + esc(tip) + (KEY[x[0]] ? ' (Ctrl+Alt+Shift+' + KEY[x[0]] + ')' : '') + '">' + esc(x[1]) + '</button>';
-      }).join('') + '</div></div>';
-    }).join('') + '</div>';
-  }
   /* Copy with the amud: “…” (Berachos 45a), for pasting into an email or a question */
   function copyRef() {
     if (!S.pick) return status('Pick words in the document first.', false, 4000);
@@ -4294,89 +4362,154 @@
     }
   };
 
-  /* ---------- the tabs, the tool search and pins ---------- */
-  var TABS = [['sel', 'Selection'], ['amud', 'Amud'], ['rules', 'Rules'], ['ask', 'Ask'], ['work', 'My work']];
+  /* ---------- MENU (1.8.0; YB 24 Dec 2026: "make the menu far easier to navigate and more organized and intuitive") ----------
+     Before: a Suggested line, a Recent line, five tabs and up to sixteen buttons, all above the open tool, which got less than
+     half the pane. Now one thing at a time: the menu, or the tool. The menu is a few buttons that fit what is picked, a box
+     that finds a tool by name, the editor's own ☆ tools, and six sections named for the job, one open at a time, each tool
+     with a line saying what it does. An open tool takes the menu's place, under one line: ‹ Menu and the same few buttons. */
+  var SECS = [['mean', 'Words & meanings', 'definitions, Jastrow'], ['daf', 'The daf & sources', 'Rashi, Shtender, graphics'], ['fix', 'Improve the writing', 'Claude, Chaim Levy'],
+    ['find', 'Find', 'in this amud, in all amudim'], ['ask', 'Ask & comment', 'comments, questions'], ['work', 'My work', 'submit, desk, shelf, notes']];
   var EXT = {
     shop: function () { var D = S.doc || {}; return SITE + '/SitePages/Editing-Workshop.aspx' + (D.amud ? '?amud=' + encodeURIComponent(D.amud) + (D.path ? '&file=' + encodeURIComponent(D.path) : '') : ''); },
     wf: function () { return SITE + '/SitePages/Workflow.aspx'; }
   };
-  /* [id, label, tab, what it does] */
+  /* [id, label, section ('' = the header and the menu's foot), what it does (help, search, tooltip), the same in a few words] */
   function REG() {
-    var lk = lookKind();
     return [
-      ['word', 'This Hebrew word', 'sel', 'The picked Hebrew word: Jastrow and the other dictionaries, how the manuscripts read it, its line on the daf, what is on the line'], ['jas', 'Jastrow', 'sel', 'Jastrow’s dictionary: the whole entry for the picked Hebrew or Aramaic word, or for one you type'], ['find', 'Find in this amud', 'sel', 'Find the picked words in this document'], ['all', 'Find in all amudim', 'sel', 'Find the picked words in every amud of the masechta, or only its Finals'],
-      [lk[0], lk[1], 'sel', lk[2]], ['chk', 'Grammar of this paragraph', 'sel', 'Grammar and spelling of this paragraph; each fix you Apply goes in as a tracked change'],
-      ['fix', 'Replace in this amud', 'sel', 'Change one word or spelling everywhere in this document, as tracked changes'], ['cmt', 'Add a Word comment', 'sel', 'A Word comment on the picked words, under your name'], ['note', 'Add to my notes', 'sel', 'Add the picked words to my private notes on this amud'],
-      ['src', 'Sources on this line', 'amud', 'The Shtender’s sources on this line of the daf: Rashi, Tosafos, mefarshim, girsa'], ['sht', 'Daf & Mesivta (Shtender)', 'amud', 'The Shtender at this amud: the daf, the Mesivta and every source, here in the pane'],
-      ['ds', 'Dikdukei Soferim', 'amud', 'The scanned Dikdukei Soferim pages for this amud'], ['hist', 'This paragraph in earlier files', 'amud', 'This paragraph in every file of the amud, stage by stage'],
-      ['gfx', 'Graphics for this amud', 'amud', 'This amud’s graphics, and a new idea for one'], ['oq', 'Open Questions on this amud', 'amud', 'The team’s Open Questions about this amud; ask a new one'],
-      ['aic', 'AI comments, one by one', 'amud', 'The AI Check’s and Chaim Levy’s comments in this document, one at a time'], ['notes', 'All comments in this file', 'amud', 'Every Word comment in this document; click one to go to it'],
-      ['who', 'Who worked on this amud', 'amud', 'Everyone whose file of this amud is on the site, with their email'], ['fbk', 'Feedback to R’ Bressler', 'amud', 'Feedback to R’ Bressler, with the amud and the picked words filled in'],
-      ['guide', 'Search the Guide', 'rules', 'Every look-up of the Guide at once: renderings, spelling, definitions, rulings, style'], ['gram', 'Grammar cards', 'rules', 'The English Workshop’s grammar cards: short rules with examples'],
-      ['house', 'House spellings & italics', 'rules', 'The whole document against the Transliteration list: spellings and italics, fixed as tracked changes'], ['ws', 'Dictionaries (English Workshop)', 'rules', 'The English Workshop: dictionaries, grammar cards, the passage check, headers'], ['faq', 'Help & FAQ', 'rules', 'The site’s Help & FAQ, searchable'],
-      ['ai', 'Ask Claude (English)', 'ask', 'Help with the English of what you picked: style, clearer wording, punctuation, the right word; Apply puts his changes in as tracked changes, or just tell him “apply 1 and 3”'], ['cl', 'Chaim Levy edits this paragraph', 'ask', 'Chaim Levy suggests edits to this paragraph; you Apply the ones you want, as tracked changes, or answer him in words'],
-      ['whole', 'Tell Claude: whole amud', 'ask', 'An instruction for the whole document, such as “replace aware with know, adjusted for each place”: Claude goes through the body and side notes and puts the changes in as tracked changes'],
-      ['chaya', 'Ask Chaya: site & desk', 'ask', 'The team secretary: the site, your desk, deadlines, how things work'], ['acl', 'Ask Chaim Levy', 'ask', 'Chaim Levy’s chat, here in the pane, as on the site’s Ask page: house style and every guidelines document, the Gemara, the delivered volumes; what you picked goes into the question; what he suggests goes in as tracked changes when you press Apply or tell him to'],
-      ['ready', 'Before you submit', 'work', 'What is still open in this document: comments, AI changes, Hebrew, house spellings, typing slips'], ['go', 'Open another amud', 'work', 'Any amud’s files, the latest first: edit your own copy or read the file'], ['desk', 'My Desk', 'work', 'Your desk, as on the site'], ['shelf', 'My shelf (copies)', 'work', 'Your own copies of amudim: open or delete them'], ['dl', 'My deadlines', 'work', 'What is on your desk and when it is due'],
-      ['pace', 'My Pace', 'work', 'Your hours and pace (the site’s My Pace)'], ['enotes', 'Notes on my editing', 'work', 'What later rounds said about your editing (My Desk)'],
-      ['note', 'My private notes', 'work', 'Your own notes on this amud, kept on this computer only'], ['shop', 'Editing Workshop page ↗', 'work', 'This amud on the site’s Editing Workshop page (opens in the browser)'],
-      ['home', 'Start here', 'work', 'The four things to know about the pane'], ['set', 'Settings', 'work', 'Settings and the version'], ['help', 'Help & shortcuts', 'work', 'How to use the Workshop in Word, and the keyboard shortcuts']
+      ['def', 'Definition', 'mean', 'What the picked word means. English: our Definitions list and the dictionary; Hebrew: Jastrow and the other dictionaries, how the manuscripts read it, its line on the daf', 'Our list and the dictionary; English or Hebrew'],
+      ['jas', 'Jastrow', 'mean', 'Jastrow’s dictionary: the whole entry for the picked Hebrew or Aramaic word, or for one you type', 'The whole entry for a Hebrew or Aramaic word'],
+      ['rend', 'How we rendered it', 'mean', 'How the delivered amudim translated the picked Hebrew words', 'How past amudim translated these words'],
+      ['guide', 'Search the Guide', 'mean', 'Every look-up of the Guide at once: renderings, spelling, definitions, rulings, style', 'Spelling, rulings, style, renderings at once'],
+      ['ws', 'English Workshop', 'mean', 'The site’s English Workshop: every dictionary, synonyms, grammar cards, the passage check, headers', 'All dictionaries, synonyms, usage'],
+      ['src', 'Sources on this line', 'daf', 'The Shtender’s sources on this line of the daf: Rashi, Tosafos, mefarshim, girsa', 'Rashi, Tosafos, mefarshim, girsa'],
+      ['sht', 'Daf & Mesivta (Shtender)', 'daf', 'The Shtender at this amud: the daf, the Mesivta and every source, here in the pane', 'The whole daf, here in the pane'],
+      ['ds', 'Dikdukei Soferim', 'daf', 'The scanned Dikdukei Soferim pages for this amud', 'The scanned pages for this amud'],
+      ['gfx', 'Graphics for this amud', 'daf', 'This amud’s graphics, and a new idea for one', 'See them, or suggest one'],
+      ['ai', 'Ask Claude (English)', 'fix', 'Help with the English of what you picked: style, clearer wording, punctuation, the right word; Apply puts his changes in as tracked changes, or just tell him “apply 1 and 3”', 'Clearer wording, punctuation, the right word'],
+      ['cl', 'Chaim Levy edits this paragraph', 'fix', 'Chaim Levy suggests edits to this paragraph; you Apply the ones you want, as tracked changes, or answer him in words', 'Suggestions you apply one by one'],
+      ['chk', 'Grammar of this paragraph', 'fix', 'Grammar and spelling of this paragraph; each fix you Apply goes in as a tracked change', 'Grammar and spelling fixes to apply'],
+      ['check', 'Check this passage', 'fix', 'The English Workshop’s check of the picked passage: house style, word choice, grammar', 'House style and word choice, picked words'],
+      ['house', 'House spellings & italics', 'fix', 'The whole document against the Transliteration list: spellings and italics, fixed as tracked changes', 'The whole amud against our list'],
+      ['fix', 'Replace in this amud', 'fix', 'Change one word or spelling everywhere in this document, as tracked changes', 'One word, everywhere, tracked'],
+      ['whole', 'Tell Claude: whole amud', 'fix', 'An instruction for the whole document, such as “replace aware with know, adjusted for each place”: Claude goes through the body and side notes and puts the changes in as tracked changes', 'One instruction for the whole document'],
+      ['gram', 'Grammar cards', 'fix', 'The English Workshop’s grammar cards: short rules with examples', 'Short rules with examples'],
+      ['find', 'Find in this amud', 'find', 'Find the picked words in this document', 'Body and side notes'],
+      ['all', 'Find in all amudim', 'find', 'Find the picked words in every amud of the masechta, or only its Finals', 'The whole masechta, or its Finals'],
+      ['cref', 'Copy with the amud', 'find', 'Copy the picked words with their amud after them, “…” (Berachos 45a), to paste into an email or a question', '“…” (Berachos 45a), to paste anywhere'],
+      ['hist', 'This paragraph in earlier files', 'find', 'This paragraph in every file of the amud, stage by stage', 'What each editor changed'],
+      ['go', 'Open another amud', 'find', 'Any amud’s files, the latest first: edit your own copy or read the file', 'Edit your copy, or just read'],
+      ['cmt', 'Add a Word comment', 'ask', 'A Word comment on the picked words, under your name', 'On the picked words, under your name'],
+      ['notes', 'All comments in this file', 'ask', 'Every Word comment in this document; click one to go to it', 'Click one to go to it'],
+      ['aic', 'AI comments, one by one', 'ask', 'The AI Check’s and Chaim Levy’s comments in this document, one at a time', 'The AI Check’s and Chaim Levy’s'],
+      ['acl', 'Ask Chaim Levy', 'ask', 'Chaim Levy’s chat, here in the pane, as on the site’s Ask page: house style and every guidelines document, the Gemara, the delivered volumes; what you picked goes into the question; what he suggests goes in as tracked changes when you press Apply or tell him to', 'The Gemara, house style, past volumes'],
+      ['chaya', 'Ask Chaya', 'ask', 'The team secretary: the site, your desk, deadlines, how things work', 'The site, your desk, deadlines'],
+      ['oq', 'Open Questions on this amud', 'ask', 'The team’s Open Questions about this amud; ask a new one', 'Read them, or ask the team'],
+      ['who', 'Who worked on this amud', 'ask', 'Everyone whose file of this amud is on the site, with their email', 'Names and emails'],
+      ['fbk', 'Feedback to R’ Bressler', 'ask', 'Feedback to R’ Bressler, with the amud and the picked words filled in', 'With the amud and words filled in'],
+      ['ready', 'Before you submit', 'work', 'What is still open in this document: comments, AI changes, Hebrew, house spellings, typing slips', 'What is still open in this document'],
+      ['desk', 'My Desk', 'work', 'Your desk, as on the site', 'As on the site'],
+      ['dl', 'My deadlines', 'work', 'What is on your desk and when it is due', 'What is due, and when'],
+      ['shelf', 'My shelf (copies)', 'work', 'Your own copies of amudim: open or delete them', 'Your own copies of amudim'],
+      ['note', 'My private notes', 'work', 'Your own notes on this amud, kept on this computer only; picked words are added to them', 'On this amud, on this computer only'],
+      ['enotes', 'Notes on my editing', 'work', 'What later rounds said about your editing (My Desk)', 'What later rounds said'],
+      ['pace', 'My Pace', 'work', 'Your hours and pace (the site’s My Pace)', 'Your hours and pace'],
+      ['shop', 'Editing Workshop page ↗', 'work', 'This amud on the site’s Editing Workshop page (opens in the browser)', 'This amud on the site'],
+      ['home', 'How it works', '', 'The four things to know about the pane', ''], ['help', 'Help & shortcuts', '', 'How to use the Workshop in Word, and the keyboard shortcuts', ''],
+      ['faq', 'Site help & FAQ', '', 'The site’s Help & FAQ, searchable', ''], ['set', 'Settings', '', 'Settings and the version', '']
     ];
   }
-  function tabOf(k) { if (k === 'look' || k === 'rend' || k === 'check') return 'sel'; var r = REG().filter(function (x) { return x[0] === k; })[0]; return r ? r[2] : null; }
-  function drawActs() {
-    var L = REG(), pins = (pref('pins') || []).filter(function (id) { return L.some(function (x) { return x[0] === id; }); });
-    var tab = S.tab || pref('tab') || 'sel'; if (tab === 'pin' && !pins.length) tab = 'sel';
-    var KEY = {}; KEYS.forEach(function (k) { KEY[k[1]] = k[0]; }); KEY.rend = KEY.check = KEY.look;
-    var items = tab === 'pin' ? pins.map(function (id) { return L.filter(function (x) { return x[0] === id; })[0]; }) : L.filter(function (x) { return x[2] === tab && !(tab === 'sel' && x[0] === 'note'); });
-    var T = (pins.length ? [['pin', '★']] : []).concat(TABS);
-    /* while a tool is open its buttons fold away, so the tool sits right under the tabs; a tab click shows them again */
-    var fold = !!S.tool && !S.grid;
-    acts.innerHTML = sugHtml(fold ? null : tab) + '<div class="wa-tabs' + (fold ? ' fold' : '') + '" role="tablist">' + T.map(function (t) { return '<button type="button" role="tab" data-t="' + t[0] + '"' + (t[0] === tab ? ' class="on" aria-selected="true"' : '') + (t[0] === 'pin' ? ' title="Your pinned tools"' : (fold ? ' title="Show the ' + esc(t[1]) + ' tools"' : '')) + '>' + esc(t[1]) + '</button>'; }).join('') +
-      '<button type="button" class="srch" data-t="tools" title="Find a tool, pin your favourites (Ctrl+Alt+Shift+O)" aria-label="Find a tool">⌕</button></div>' +
-      (tab === 'sel' ? selHtml(fold) : '<div class="wa-tools' + (fold ? ' fold' : '') + '">' + items.map(function (b) { return '<button type="button" data-x="' + b[0] + '" title="' + esc(b[3]) + (KEY[b[0]] ? ' (Ctrl+Alt+Shift+' + KEY[b[0]] + ')' : '') + '"' + (S.tool === b[0] ? ' class="on"' : '') + '>' + esc(b[1]) + '</button>'; }).join('') + '</div>');
-    $$('.wa-tabs button', acts).forEach(function (b) { b.addEventListener('click', function () { if (b.dataset.t === 'tools') return open('tools'); S.grid = !(S.tool && S.grid && S.tab === b.dataset.t); S.tab = b.dataset.t; setPref('tab', S.tab); drawActs(); }); });
-    $$('.wa-tools button, .wa-sug .chip', acts).forEach(function (b) { b.addEventListener('click', function () { if (b.dataset.why) return status(b.dataset.why, false, 5000); act(b.dataset.x, b.closest('.wa-sel') ? 'pick' : undefined); }); });
+  /* the tool a card belongs to: Definition is two cards (Hebrew, English), and Look up is the English Workshop */
+  function menuId(k) { return k === 'word' ? 'def' : k === 'look' ? 'ws' : k; }
+  function regOf(k) { k = menuId(k); return REG().filter(function (x) { return x[0] === k; })[0]; }
+  function toolName(k) { var r = regOf(k); return r ? r[1] : k; }
+  function tabOf(k) { var r = regOf(k); return r ? r[2] : null; }
+  /* the few tools that fit what is picked; the menu and the open tool's line both show them */
+  function quick() {
+    var D = S.doc || {};
+    if (!S.pick) return D.amud ? ['def', 'src', 'aic', 'ready'] : ['def', 'guide', 'go', 'desk'];
+    if (isHeb(S.pick)) return words(S.pick) <= 3 ? ['def', 'jas', 'src', 'rend'] : ['src', 'rend', 'all', 'acl'];
+    return words(S.pick) <= 3 ? ['def', 'guide', 'fix', 'ai'] : ['ai', 'cl', 'check', 'cmt'];
   }
-  /* every tool, searchable, with a pin each */
-  TOOLS.tools = function () {
-    var b = card('All tools');
-    b.innerHTML = '<div class="row"><input type="search" placeholder="Find a tool… (e.g. deadline, rashi, spelling)"></div><div class="res"></div><p class="mut">☆ pins a tool to the ★ tab. Enter opens the first one.</p>';
-    var inp = $('input', b);
-    function draw() {
-      var q = fold(inp.value.trim()), L = REG(), pins = pref('pins') || [], h = '';
-      TABS.forEach(function (t) {
-        var I = L.filter(function (x) { return x[2] === t[0] && (!q || fold(x[1] + ' ' + x[3]).indexOf(q) > -1); });
-        if (!I.length) return;
-        h += '<div class="gsec"><h4>' + esc(t[1]) + '</h4>' + I.map(function (x) { var on = pins.indexOf(x[0]) > -1;
-          return '<div class="hit click tl" data-k="' + x[0] + '"><button type="button" class="pin' + (on ? ' on' : '') + '" data-p="' + x[0] + '" title="' + (on ? 'Unpin' : 'Pin to ★') + '">' + (on ? '★' : '☆') + '</button><div><b>' + esc(x[1]) + '</b><div class="mut">' + esc(x[3]) + '</div></div></div>'; }).join('') + '</div>';
-      });
-      $('.res', b).innerHTML = h || '<p class="mut">No tool by that name.</p>';
-      $$('.hit[data-k]', b).forEach(function (n) { n.addEventListener('click', function (e) { if (e.target.closest('[data-p]')) return; act(n.dataset.k); }); });
-      $$('[data-p]', b).forEach(function (p) { p.addEventListener('click', function () { var P = (pref('pins') || []).slice(), i = P.indexOf(p.dataset.p); if (i > -1) P.splice(i, 1); else P.push(p.dataset.p); setPref('pins', P); draw(); drawActs(); }); });
+  /* what a tool still needs before it can do anything ('' = ready) */
+  function lacks(k) {
+    var pk = !!S.pick, he = pk && isHeb(S.pick);
+    if (k === 'src' || k === 'sht' || k === 'ds') return S.doc && S.doc.p ? '' : 'The document’s name does not say which amud it is';
+    if (k === 'cmt' || k === 'cref') return pk ? '' : 'Pick words in the document first';
+    if (k === 'ai') return he ? 'For English words; ask Chaim Levy about the Hebrew' : '';
+    if (k === 'fix' && he) return 'For English words';
+    if (k === 'check') return he ? 'For English words' : '';
+    return '';
+  }
+  function toolTip(x) { var k = KEYS.filter(function (y) { return y[1] === (x[0] === 'def' ? 'look' : x[0]); })[0]; return x[3] + (k ? ' (Ctrl+Alt+Shift+' + k[0] + ')' : ''); }
+  function menuRow(x) {
+    var why = lacks(x[0]), on = (pref('pins') || []).indexOf(x[0]) > -1;
+    return '<div class="mi' + (why ? ' dim' : '') + '"><button type="button" class="mb" data-x="' + x[0] + '"' + (why ? ' data-why="' + esc(why) + '"' : '') + ' title="' + esc(toolTip(x)) + '"><b>' + esc(x[1]) + '</b><small>' + esc(why || x[4] || x[3]) + '</small></button>' +
+      '<button type="button" class="pin' + (on ? ' on' : '') + '" data-p="' + x[0] + '" title="' + (on ? 'Take it off the top of the menu' : 'Keep it at the top of the menu') + '" aria-label="' + (on ? 'Unpin ' : 'Pin ') + esc(x[1]) + '" aria-pressed="' + on + '">' + (on ? '★' : '☆') + '</button></div>';
+  }
+  /* on the line above an open tool the names are short, so that they stay on one line */
+  var SHORT = { src: 'Sources', aic: 'AI comments', cl: 'Chaim Levy edits', ai: 'Ask Claude', sht: 'Daf & Mesivta', guide: 'Guide', fix: 'Replace', rend: 'Renderings', check: 'Check', cmt: 'Comment', all: 'All amudim', acl: 'Chaim Levy', ready: 'Submit check', go: 'Open amud' };
+  function quickBtn(k) { var x = regOf(k), why = lacks(k), nm = SHORT[k] && (S.tool || /^(aic|cl|ai|sht)$/.test(k)) ? SHORT[k] : x[1]; return '<button type="button" data-x="' + k + '"' + (menuId(S.tool) === k ? ' class="on"' : why ? ' class="dim"' : '') + (why ? ' data-why="' + esc(why) + '"' : '') + ' title="' + esc(toolTip(x)) + '">' + esc(nm) + '</button>'; }
+  function drawActs() {
+    $('#wa').classList.toggle('tool', !!S.tool);
+    if (S.tool) {
+      acts.className = 'wa-acts bar';
+      acts.innerHTML = '<button type="button" class="back" data-x="menu" title="Back to the menu">‹ Menu</button><div class="qk">' + quick().map(quickBtn).join('') + '</div>';
+      wireMenu(acts); return;
     }
-    inp.addEventListener('input', draw);
-    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { var f = $('.hit[data-k]', b); if (f) act(f.dataset.k); } });
-    draw(); inp.focus();
-  };
+    var pins = (pref('pins') || []).map(function (k) { return k === 'word' || k === 'look' ? 'def' : k; }).filter(function (k, i, a) { return regOf(k) && a.indexOf(k) === i; }), sec = pref('sec');
+    acts.className = 'wa-acts';
+    acts.innerHTML = (pref('menuNews') ? '<div class="mnew"><span><b>New menu.</b> Double-click a word for its definition; every tool is in the six sections below.</span><button type="button" class="pk-x" data-k="seen" aria-label="Close this note">×</button></div>' : '') +
+      '<div class="ml">' + (S.pick ? 'For what you picked' : 'Start with') + '</div><div class="qk">' + quick().map(quickBtn).join('') + '</div>' +
+      (pins.length ? '<div class="ml">★ My tools</div><div class="qk pins">' + pins.map(quickBtn).join('') + '</div>' : '') +
+      '<input type="search" class="mf" placeholder="Find a tool: deadline, rashi, spelling…" aria-label="Find a tool"><div class="ms"></div>' +
+      '<div class="mfoot"><button type="button" class="lnk" data-x="home">How it works</button><button type="button" class="lnk" data-x="help">Help & shortcuts</button><button type="button" class="lnk" data-x="faq">Site help & FAQ</button></div>';
+    var inp = $('.mf', acts), box = $('.ms', acts), seen = $('[data-k=seen]', acts);
+    if (seen) seen.addEventListener('click', function () { setPref('menuNews', false); drawActs(); });
+    function list() {
+      var ws = fold(inp.value).split(/\s+/).filter(Boolean), L = REG();
+      S.menuQ = inp.value;
+      if (ws.length) {
+        /* the name first, then what it does */
+        var hits = L.map(function (x) { var n = fold(x[1]), t = n + ' ' + fold(x[3] + ' ' + x[4] + ' ' + (SECS.filter(function (s) { return s[0] === x[2]; })[0] || ['', ''])[1]); return ws.every(function (w) { return t.indexOf(w) > -1; }) ? [ws.every(function (w) { return n.indexOf(w) > -1; }) ? 0 : 1, x] : null; }).filter(Boolean).sort(function (a, b) { return a[0] - b[0]; });
+        box.innerHTML = hits.length ? hits.map(function (h) { return menuRow(h[1]); }).join('') : '<p class="mut">No tool by that name.</p>';
+      } else box.innerHTML = SECS.map(function (t) {
+        var o = sec === t[0];
+        return '<section class="mg' + (o ? ' open' : '') + '"><button type="button" class="mh" data-s="' + t[0] + '" aria-expanded="' + o + '"><b>' + esc(t[1]) + '</b><small>' + esc(t[2]) + '</small><i></i></button>' + (o ? '<div class="mgb">' + L.filter(function (x) { return x[2] === t[0]; }).map(menuRow).join('') + '</div>' : '') + '</section>';
+      }).join('');
+      wireMenu(box);
+      $$('.mh', box).forEach(function (h) { h.addEventListener('click', function () { sec = sec === h.dataset.s ? '' : h.dataset.s; setPref('sec', sec); list(); var n = $('.mh[data-s=' + h.dataset.s + ']', box); n.focus(); if (sec) n.parentNode.scrollIntoView({ block: 'nearest' }); }); });
+      $$('[data-p]', box).forEach(function (p) { p.addEventListener('click', function () { var P = (pref('pins') || []).slice(), i = P.indexOf(p.dataset.p); if (i > -1) P.splice(i, 1); else P.push(p.dataset.p); setPref('pins', P); var y = window.scrollY; drawActs(); window.scrollTo(0, y); }); });
+    }
+    wireMenu(acts);
+    inp.value = S.menuQ || ''; list();
+    inp.addEventListener('input', list);
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { var f = $('.mb', box); if (f) f.click(); } else if (e.key === 'Escape' && inp.value) { e.preventDefault(); inp.value = ''; list(); } });
+  }
+  function wireMenu(root) {
+    $$('[data-x]', root).forEach(function (b) { if (b.__w) return; b.__w = 1; b.addEventListener('click', function () { if (b.dataset.why) return status(b.dataset.why + '.', false, 5000); S.menuQ = ''; act(b.dataset.x, S.pick && b.dataset.x === 'acl' ? 'pick' : undefined); }); });
+  }
+  /* the menu with the cursor in Find a tool (Ctrl+Alt+Shift+O) */
+  TOOLS.tools = function () { S.menuQ = ''; closeTool(); var i = $('.mf', acts); if (i) i.focus(); };
 
   /* ---------- KEYBOARD: the same keys in the pane and (from the 1.1 manifest) in the document ---------- */
   var KEYS = [
     ['F', 'find', 'Find the picked words in this document'], ['E', 'all', 'Everywhere: every amud of the masechta'], ['G', 'guide', 'Search the Guide (Hebrew without nikkud)'],
-    ['M', 'src', 'Sources: the Shtender’s mefarshim on the words'], ['H', 'hist', 'History of this paragraph, stage by stage'], ['L', 'look', 'Look up / Rendered / Check'],
+    ['M', 'src', 'Sources: the Shtender’s mefarshim on the words'], ['H', 'hist', 'History of this paragraph, stage by stage'], ['L', 'look', 'Definition of the picked word (a passage: Check; Hebrew: How we rendered it)'],
     ['A', 'ai', 'Ask Claude (English)'], ['C', 'cl', 'Chaim Levy edits this paragraph'], ['T', 'sht', 'The Shtender at this amud'], ['D', 'desk', 'My Desk'],
     ['U', 'submit', 'Submit (hand in) this amud'], ['N', 'next', 'Next amud on my desk'], ['K', 'help', 'Help and shortcuts'],
-    ['O', 'tools', 'All tools: find one, pin your favourites'], ['R', 'chk', 'Check this paragraph (grammar and spelling)'], ['Q', 'oq', 'Open Questions about this amud'], ['Y', 'chaya', 'Ask Chaya (the site, your desk)'],
+    ['O', 'tools', 'The menu, ready to find a tool by name'], ['R', 'chk', 'Check this paragraph (grammar and spelling)'], ['Q', 'oq', 'Open Questions about this amud'], ['Y', 'chaya', 'Ask Chaya (the site, your desk)'],
     ['S', 'house', 'House spellings & italics, whole amud'], ['B', 'ready', 'Before you submit: what is still open'], ['J', 'go', 'Open another amud'], ['I', 'acl', 'Ask Chaim Levy (chat, in the pane)'], ['X', 'cmt', 'Add a Word comment on the picked words']
   ];
   function act(k, from) {
-    if (k === 'look') return open(lookKind()[0]);
+    if (k === 'look') return open(lookKind());
+    if (k === 'def') return open(defKind());
+    if (k === 'menu') return closeTool();
+    if (k === 'tools' || k === 'more') return TOOLS.tools();
     if (k === 'cref') return copyRef();
     if ((k === 'acl' || k === 'oq') && from === 'pick') return open(k, 'pick');
     if (k === 'submit') return submitDoc();
     if (k === 'next') return nextAmud();
     if (k === 'desk') return open('desk', 'sheet');
-    if (k === 'more') k = 'tools';
     if (k === 'eng') return open('ws', '#/workshop/look');
     if (EXT[k]) return openOut(EXT[k]());
     if (TOOLS[k]) return open(k);
@@ -4406,8 +4539,6 @@
   }
   function showPane() { try { if (Office.addin && Office.addin.showAsTaskpane) Office.addin.showAsTaskpane(); } catch (e) { } }
 
-  /* ---------- MORE: since 1.3.0 every tool is in the tabs and in All tools ---------- */
-  TOOLS.more = function () { TOOLS.tools(); };
   TOOLS.note = function () {
     var k = (S.doc && S.doc.amud) || 'general', all = store().notes || {};
     if (S.pick && S.tool === 'note' && S.noteFrom !== S.pick) { all[k] = (all[k] ? all[k].replace(/\s+$/, '') + '\n\n' : '') + S.pick; save('notes', all); S.noteFrom = S.pick; }
@@ -4445,8 +4576,8 @@
   };
   TOOLS.set = function () {
     var b = card('Settings');
-    b.innerHTML = '<div class="set"><label><input type="checkbox" data-p="follow"><span><b>Follow my selection.</b> While Find, Everywhere, Look up or Rendered is open, picking new words runs it again.</span></label>' +
-      '<label><input type="checkbox" data-p="wordAuto"><span><b>Open a Hebrew word’s card when I pick it.</b> One to three Hebrew words picked in the document open This Hebrew word: Jastrow and the other dictionaries, girsa, its line on the daf.</span></label>' +
+    b.innerHTML = '<div class="set"><label><input type="checkbox" data-p="follow"><span><b>Follow my selection.</b> While a tool such as Definition, Find or How we rendered it is open, picking new words runs it again.</span></label>' +
+      '<label><input type="checkbox" data-p="wordAuto"><span><b>Open the Definition when I pick a word.</b> One to three words picked in the document: English opens our Definitions list and the dictionary, Hebrew opens Jastrow and the other dictionaries, girsa and its line on the daf.</span></label>' +
       '<label><input type="checkbox" data-p="sefEn"><span><b>Show Sefaria’s English.</b> Under the line of the daf, under Rashi, Tosafos and the other sources, and in the Shtender here. Untick it to see only the Hebrew.</span></label>' +
       '<label><input type="checkbox" data-p="copyOpen"><span><b>Open my own copy.</b> Opening an amud from the desk here, or Next ›, makes your copy (or reuses it), puts it on your shelf and opens it, as the site’s Editing Workshop does.</span></label>' +
       '<label><input type="checkbox" data-p="copyOffer"><span><b>Offer to make my copy</b> when the document open is an amud’s original file.</span></label>' +
@@ -4465,6 +4596,7 @@
     var b = card('Help · how to use the Workshop in Word');
     /* the tools by tab, under the names on their buttons (the help used other names: Find, Everywhere, History, AI notes…) */
     var MORE = {
+      def: 'It opens by itself when you double-click a word (Settings can switch that off), or type one in its box. English: our Definitions list first, how we spell the word and its Hebrew, then Wiktionary or Merriam-Webster. Hebrew: Jastrow, the other dictionaries, the girsa and the word’s line on the daf.',
       jas: 'If the word is not a headword as written, the nearest ones show: without its prefixes and endings, or under its root. A headword inside an entry opens here too.',
       find: 'Body and side notes. Nikkud and capitals are ignored unless you tick the box. Click a hit to go to it.',
       all: 'Through the site’s search, a few minutes behind the saves. Open at this place opens that amud at the words.',
@@ -4481,17 +4613,15 @@
       ready: 'Comments not resolved (and whose), the AI’s tracked changes still waiting, nikkud Word split off, house spellings and italics, typing slips (two spaces, a space before a stop, *asterisk* italics, placeholders). Then Submit.'
     };
     var tools = [];
-    TABS.forEach(function (tb) { tools.push(['§', tb[1]]); REG().forEach(function (x) { if (x[2] === tb[0]) tools.push([x[1], x[3] + (MORE[x[0]] ? '. ' + MORE[x[0]] : '')]); }); });
-    tools.push(['The Selection tab', 'every action on the words you picked, from all the tabs, in four groups: Understand, Find, Edit, Ask & keep. A dimmed button cannot work on what is picked: click it and it says what it needs.']);
-    tools.push(['Suggested · Recent', 'the lines above the tabs: the best tools for the words you picked (Hebrew, a word, a passage), and the tools you used last.']);
-    b.innerHTML = '<details class="hs" open><summary>Getting started</summary><ol><li>Open an amud’s file in Word. Its name tells the pane which amud it is (BER17a…), shown under the title.</li><li>Press <b>Sign in</b> once with your Aleh Zayis account. Word remembers it.</li><li><b>Pick words</b> in the document: double-click a word or drag over a phrase. They show under Picked.</li><li>Press a button below them. With <i>Follow my selection</i> on (Settings), picking new words runs the open tool again.</li></ol></details>' +
-      '<details class="hs" open><summary>The tools</summary><p>They sit in five tabs: <b>Selection</b> (what you picked), <b>Amud</b>, <b>Rules</b>, <b>Ask</b> and <b>My work</b>. <b>⌕</b> finds any tool by name; ☆ there pins it to a ★ tab of your own. <b>×</b> under Picked clears your words and closes the tool; × on a tool closes it.</p>' + tools.map(function (t) { return t[0] === '§' ? '<h4>' + esc(t[1]) + '</h4>' : '<p><b>' + esc(t[0]) + '</b>: ' + esc(t[1]) + '</p>'; }).join('') + '</details>' +
+    SECS.forEach(function (tb) { tools.push(['§', tb[1]]); REG().forEach(function (x) { if (x[2] === tb[0]) tools.push([x[1], x[3] + (MORE[x[0]] ? '. ' + MORE[x[0]] : '')]); }); });
+    b.innerHTML = '<details class="hs" open><summary>Getting started</summary><ol><li>Open an amud’s file in Word. Its name tells the pane which amud it is (BER17a…), shown under the title.</li><li>Press <b>Sign in</b> once with your Aleh Zayis account. Word remembers it.</li><li><b>Pick words</b> in the document: double-click a word or drag over a phrase. They show at the top of the pane, and one to three words open their Definition.</li><li>Press a button below them. With <i>Follow my selection</i> on (Settings), picking new words runs the open tool again.</li></ol></details>' +
+      '<details class="hs" open><summary>The tools</summary><p>The menu has six sections; click one to open it. Above them are the few tools that fit what you picked, and a box that finds any tool by name. An open tool takes the menu’s place: <b>‹ Menu</b> at its top left (or ×) goes back. <b>☆</b> beside a tool keeps it at the top of the menu. A dimmed tool cannot work on what is picked, and says what it needs. <b>×</b> beside your picked words clears them.</p>' + tools.map(function (t) { return t[0] === '§' ? '<h4>' + esc(t[1]) + '</h4>' : '<p><b>' + esc(t[0]) + '</b>: ' + esc(t[1]) + '</p>'; }).join('') + '</details>' +
       '<details class="hs"><summary>Your amud: the bar under the title</summary><p>It shows the amud’s stage and deadline from your desk. <b>Desk</b> opens your own My Desk in the pane, the same as on the site. <b>Submit</b> hands this document in through My Desk’s own form: the amud and the file are filled in for you; check the stage, add a note and press Send. Before it is handed in, the Hebrew guard repairs nikkud marks Word for the web split off (only in the copy handed in). <b>Next ›</b> opens the next amud on your desk, in a new tab.</p></details>' +
       '<details class="hs" open><summary>Your own copy and your shelf</summary><p>Opening an amud from the desk in the pane, or pressing <b>Next ›</b>, makes your own copy of its latest file (or opens the one you already have) and puts it on your shelf, the same shelf as on the site. The original is never touched. When the document open is an original, the line under the title offers <b>Make my copy</b>. <b>Submit</b> from your copy hands it in through My Desk as usual. My work › My shelf lists your copies. Settings can switch both off.</p></details>' +
       '<details class="hs" open><summary>Keyboard shortcuts</summary><p class="mut">Ctrl+Alt+Shift with a letter (on a Mac, ⌘+⌥+⇧). They work in the pane, and in the document once R’ Bressler has put up the add-in’s newest file.</p><table class="keys">' +
       KEYS.map(function (k) { return '<tr><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>' + k[0] + '</kbd></td><td>' + esc(k[2]) + '</td></tr>'; }).join('') + '<tr><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd></td><td>Open this pane (from the document)</td></tr><tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>Send to Claude (in Ask Claude)</td></tr></table></details>' +
       '<details class="hs"><summary>Signing in and your account</summary><p>Use your Aleh Zayis account (…@alehzayismdy.onmicrosoft.com) in Word: the Workshop button is then on the Home tab by itself (in Word in the browser it may sit under the ⋯ at the right end of the ribbon). Signed in to Word with a personal account? Word in the browser can still take it: download <a target="_blank" rel="noopener" href="https://yaakov-bressler.github.io/mdy-team-app/word/manifest.xml">the add-in file</a>, then Home › Add-ins › More Settings › Upload My Add-in and choose it (once per browser).</p><p>The pane only reads or changes what you already can on the site. It reads the document when you pick words or press a button. Claude’s and Chaim Levy’s changes go in only when you press Apply or tell them to, as tracked changes under your name.</p></details>' +
-      '<details class="hs"><summary>When something does not work</summary><p>Settings (⚙) shows the version and the sign-in. “Sign in with a window instead” helps when Word’s own sign-in hangs. A tool that fails says so in the dark line at the bottom. Feedback (Amud › Feedback) goes to R’ Bressler with the amud and the words filled in.</p></details>';
+      '<details class="hs"><summary>When something does not work</summary><p>Settings (⚙) shows the version and the sign-in. “Sign in with a window instead” helps when Word’s own sign-in hangs. A tool that fails says so in the dark line at the bottom. Feedback (Ask & comment › Feedback) goes to R’ Bressler with the amud and the words filled in.</p></details>';
   };
 
   /* ---------- start ---------- */
@@ -4502,14 +4632,14 @@
     sefEnDraw();
     document.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('.sfen-b')) setPref('sefEn', !pref('sefEn')); });
     $('#waSet').addEventListener('click', function () { open('set'); });
+    $('#waHelp').addEventListener('click', function () { open('help'); });
     S.doc = docInfo();
     $('#waAmud').textContent = S.doc.amud || S.doc.name || '';
     $('#waAmud').title = S.doc.name || '';
     drawPicked(); drawActs(); drawWho(); drawBar(null); drawCopy();
     S.tool = null;
     panel.innerHTML = '';
-    if (!pref('startSeen')) { TOOLS.home(); setPref('startSeen', true); }
-    S.tool = null; drawActs();
+    drawActs();
   }
   async function start() {
     wireActions();
@@ -4528,7 +4658,7 @@
     pickUp();
     pendingGoTo();
   }
-  window.MDYWordAddin = { version: VERSION, _t: { ooxmlRuns: ooxmlRuns, marked: marked, fitRuns: fitRuns, tabOf: tabOf, parseName: parseName, docInfo: docInfo, phraseSearch: phraseSearch, fold: fold, foldMap: foldMap, clean: clean, isHeb: isHeb, wdiff: wdiff, guardRepair: guardRepair, guardFind: guardFind, locate: locate, bareToks: bareToks, docxEntries: docxEntries, likeness: function (a, b) { return likeness(bag(a), bag(b)); }, deskRead: deskRead, nextSheet: nextSheet, parseAmud: parseAmud, unpointed: unpointed } };
+  window.MDYWordAddin = { version: VERSION, _t: { ooxmlRuns: ooxmlRuns, marked: marked, fitRuns: fitRuns, tabOf: tabOf, defFind: defFind, wikForm: wikForm, parseName: parseName, docInfo: docInfo, phraseSearch: phraseSearch, fold: fold, foldMap: foldMap, clean: clean, isHeb: isHeb, wdiff: wdiff, guardRepair: guardRepair, guardFind: guardFind, locate: locate, bareToks: bareToks, docxEntries: docxEntries, likeness: function (a, b) { return likeness(bag(a), bag(b)); }, deskRead: deskRead, nextSheet: nextSheet, parseAmud: parseAmud, unpointed: unpointed } };
   /* a tool that fails out of sight (an error no card shows) says so in the status line instead of spinning */
   window.addEventListener('unhandledrejection', function (e) { var r = e.reason || {}; status('Something went wrong: ' + (r.message || r), true, 15000); });
   window.addEventListener('error', function (e) { if (e && e.message) status('Something went wrong: ' + e.message, true, 15000); });

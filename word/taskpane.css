@@ -17,19 +17,10 @@ button, input, textarea, select { font: inherit; }
 .wa-ico { background: transparent; border: 0; color: #fff; font-size: 16px; cursor: pointer; padding: 2px 4px; border-radius: 6px; }
 .wa-ico:hover, .wa-ico:focus { background: rgba(255,255,255,.12); outline: 0; }
 
-.wa-picked { margin: 8px 8px 0; background: var(--p); border: 1px solid var(--b); border-radius: 10px; padding: 7px 9px; }
-.wa-picked .k { font-size: 11px; font-weight: 700; color: var(--m); text-transform: uppercase; letter-spacing: .5px; display: flex; justify-content: space-between; gap: 6px; }
-.wa-picked .t { margin-top: 2px; max-height: 4.4em; overflow: hidden; font-size: 14px; word-break: break-word; }
+.wa-picked { margin: 8px 8px 0; background: var(--p); border: 1px solid var(--b); border-radius: 10px; padding: 5px 9px; display: flex; align-items: center; gap: 8px; }
+.wa-picked .t { flex: 1; min-width: 0; max-height: 2.9em; overflow: hidden; font-size: 14px; font-weight: 600; word-break: break-word; }
 .wa-picked .t.he, .he { font-family: var(--hf); font-size: 1.18em; }
 .wa-picked .hint { color: var(--m); font-size: 12.5px; }
-
-.wa-acts { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px; }
-.wa-acts button { flex: 1 1 auto; border: 1px solid var(--n); background: #fff; color: var(--n); font-weight: 600; font-size: 12.5px; padding: 5px 8px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
-.wa-acts button:hover, .wa-acts button:focus { background: var(--g); border-color: var(--g); outline: 0; }
-.wa-acts button.on { background: var(--n); color: #fff; }
-.wa-acts button[data-x=cl] { background: #f3ecd9; }
-.wa-acts button[data-x=cl].on { background: var(--n); color: #fff; }
-.wa-acts button:disabled { opacity: .45; cursor: default; background: #fff; border-color: #c9ccd2; color: #6b7280; }
 
 .wa-panel { flex: 1; padding: 0 8px 10px; }
 .wa-card { background: #fff; border: 1px solid #dde1e6; border-radius: 10px; padding: 10px; }
@@ -133,7 +124,6 @@ table.keys { border-collapse: collapse; width: 100%; font-size: 12px; }
 table.keys td { border-top: 1px solid #eef0f3; padding: 3px 2px; vertical-align: top; }
 table.keys td:first-child { white-space: nowrap; padding-right: 6px; }
 kbd { font: 600 10.5px/1 "Segoe UI", system-ui, sans-serif; border: 1px solid #c9ccd2; border-bottom-width: 2px; border-radius: 4px; padding: 1px 4px; background: #fff; }
-.wa-acts button { flex: 1 1 30%; }
 
 /* 1.2.0: my own copy (the site's Workshop copies) and the shelf */
 .wa-copy:empty { display: none; }
@@ -143,15 +133,7 @@ kbd { font: 600 10.5px/1 "Segoe UI", system-ui, sans-serif; border: 1px solid #c
 .wa-copy.mine { background: #e3f1e9; border: 1px solid #b9dcc8; color: #17442c; }
 .wa-copy .cb { display: flex; gap: 8px; align-items: center; }
 
-/* 1.3.0: tools in tabs, tool search and pins, nikkud warning */
-.wa-acts { display: block; padding: 0 8px 8px; }
-.wa-tabs { display: flex; gap: 0; border-bottom: 1px solid #dde1e6; margin: 0 -8px 6px; padding: 0 6px; overflow-x: auto; scrollbar-width: none; }
-.wa-acts .wa-tabs button { flex: 0 0 auto; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--m); font-size: 12px; padding: 6px 7px 5px; }
-.wa-acts .wa-tabs button:hover, .wa-acts .wa-tabs button:focus { background: #f6f4ee; border-color: transparent; border-bottom-color: #e6d9b5; }
-.wa-acts .wa-tabs button.on { background: transparent; color: var(--n); border-bottom-color: var(--g); }
-.wa-acts .wa-tabs button.srch { margin-left: auto; font-size: 17px; line-height: 1; color: var(--n); }
-.wa-tools { display: flex; flex-wrap: wrap; gap: 4px; }
-.tl { display: flex; gap: 8px; align-items: flex-start; }
+/* 1.3.0: pins, nikkud warning */
 .pin { border: 0; background: transparent; font-size: 16px; line-height: 1; color: #b9a36a; cursor: pointer; padding: 1px 2px; }
 .pin.on { color: var(--g); }
 .fixh { display: flex; gap: 6px; align-items: flex-start; cursor: pointer; }
@@ -169,11 +151,7 @@ kbd { font: 600 10.5px/1 "Segoe UI", system-ui, sans-serif; border: 1px solid #c
 .dsimg.big img { width: 220%; max-width: none; cursor: zoom-out; }
 .clmoved { background: #fff6e0; border: 1px solid #f0d58a; border-radius: 8px; padding: 6px 8px; margin: 0 0 8px; font-size: 12.5px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 
-/* 1.4: Suggested / Recent line, Before you submit rows, House style hits, Start here */
-.wa-sug { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 2px 0 6px; }
-.wa-sug .lbl { font-size: 11px; font-weight: 700; color: var(--m); text-transform: uppercase; letter-spacing: .04em; margin-right: 2px; }
-.wa-sug .chip.on { background: var(--n); color: #fff; border-color: var(--n); }
-.wa-sug.rec .chip { font-weight: 500; }
+/* 1.4: Before you submit rows, House style hits, Start here */
 .rdl { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
 .rd { display: flex; gap: 8px; align-items: flex-start; border: 1px solid var(--b); border-radius: 8px; padding: 6px 8px; }
 .rd .ic { flex: none; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; color: #fff; background: var(--m); }
@@ -192,12 +170,6 @@ ol.home li { margin-bottom: 4px; }
 /* 1.4.3: the site bundle's floating extras (Chaim Levy's corner avatar, the Chaya help button) sat over the pane's own
    buttons once My Desk was mounted; the pane has its own Ask Chaya and Help */
 .mdyFun, .mdyCh { display: none !important; }
-/* 1.4.3: tool names say what they work on, so they are longer: two lines rather than a ragged row */
-.wa-tools button { white-space: normal; line-height: 1.25; min-height: 30px; }
-.wa-acts .wa-tools button { flex: 1 1 40%; }
-/* 1.4.4: a tool's buttons fold away while a tool is open (a tab click shows them again) */
-.wa-acts .wa-tools.fold { display: none; }
-.wa-acts .wa-tabs.fold button.on::after { content: ' ▾'; font-size: 10px; }
 /* 1.4.6 Open another amud */
 .wa-card select { font: inherit; padding: 4px 6px; border: 1px solid #c9ccd2; border-radius: 6px; background: #fff; }
 .go-nav { flex-wrap: wrap; gap: 4px; margin: 4px 0; }
@@ -258,14 +230,6 @@ ol.home li { margin-bottom: 4px; }
 .wa-acl .mdyAsk .hint .note { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; cursor: help; }
 .wa-acl .mdyAsk .hint .note:hover { white-space: normal; }
 .wa-acl .mdyAsk .hint .note svg { vertical-align: -2px; margin-right: 4px; }
-/* 1.5.0 the Selection tab: grouped actions; dimmed ones say what they need when clicked */
-.wa-acts .wa-sel.fold { display: none; }
-.wa-sel .wa-selh { margin: 0 0 6px; font-size: 12px; color: var(--m); }
-.wa-sg { margin: 0 0 7px; }
-.wa-sg > .lbl { display: block; font-size: 10.5px; font-weight: 700; color: var(--m); text-transform: uppercase; letter-spacing: .05em; margin: 0 0 3px 1px; }
-.wa-acts .wa-sel .wa-tools button { flex: 1 1 40%; }
-.wa-acts .wa-sel .wa-tools button.dim { opacity: .45; }
-.wa-acts .wa-sel .wa-tools button.dim:hover { opacity: .7; }
 /* 1.5.0 mefarshim on a pasuk (Sources on this line › Pasuk) */
 .pmef { margin-top: 8px; border-top: 1px dashed #e2d7bf; padding-top: 6px; }
 .pmef h5 { margin: 0 0 4px; font-size: 12px; color: var(--n); }
@@ -301,3 +265,57 @@ ol.home li { margin-bottom: 4px; }
 .jnear { margin: 0 0 4px; }
 /* Sefaria's English switched off (Settings: sefEn), in the Shtender in the pane too */
 .no-sfen .sfen, .no-sfen .wa-sht .mzen, .no-sfen .wa-sht .mzencr, .no-sfen .wa-sht .mzens, .no-sfen .wa-sht .mzenb, .no-sfen .wa-sht .mzx .e { display: none !important; }
+
+/* 1.8.0 the menu: a few buttons that fit what is picked, Find a tool, six sections; an open tool takes its place */
+.wa-acts { padding: 8px; }
+.wa-acts .ml { font-size: 11.5px; font-weight: 600; color: var(--m); margin: 0 0 4px 1px; }
+.wa-acts .qk { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+.wa-acts .qk button { border: 1px solid var(--n); background: #fff; color: var(--n); font-weight: 600; font-size: 13px; line-height: 1.25; padding: 7px 8px; border-radius: 8px; cursor: pointer; min-width: 0; }
+.wa-acts:not(.bar) .qk:not(.pins) button:first-child { background: var(--n); color: #fff; }
+.wa-acts .qk.pins button { border-color: var(--b); background: var(--p); }
+.wa-acts .qk button:hover, .wa-acts:not(.bar) .qk button:first-child:hover { background: #f3ecd9; color: var(--n); }
+.wa-acts .dim { opacity: .55; }
+.wa-acts button:focus-visible { outline: 2px solid var(--g); outline-offset: 1px; }
+.wa-acts .mf { width: 100%; padding: 6px 9px; border: 1px solid #c9ccd2; border-radius: 8px; background: #fff; margin-bottom: 8px; }
+.ms { background: #fff; border: 1px solid #dde1e6; border-radius: 10px; overflow: hidden; }
+.ms > .mut { margin: 0; padding: 9px 10px; }
+.mg + .mg { border-top: 1px solid #e6e9ed; }
+.mh { width: 100%; display: flex; align-items: baseline; gap: 8px; border: 0; background: none; padding: 9px 10px; text-align: left; color: var(--n); cursor: pointer; }
+.mh b { font-size: 13.5px; white-space: nowrap; }
+.mh small { flex: 1; min-width: 0; font-size: 11.5px; color: var(--m); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mh i { flex: none; align-self: center; width: 7px; height: 7px; border: solid var(--m); border-width: 0 2px 2px 0; transform: rotate(-45deg); margin-right: 3px; }
+.mg.open .mh i { transform: rotate(45deg); }
+.mh:hover, .mb:hover { background: #f6f4ee; }
+.mg.open .mh { background: #f3ecd9; }
+.mg.open .mh small { visibility: hidden; }
+.mgb { padding: 2px 0 4px; }
+.mi { display: flex; align-items: stretch; }
+.mb { flex: 1; min-width: 0; border: 0; background: none; text-align: left; padding: 5px 4px 5px 18px; cursor: pointer; color: #1a1a1a; }
+.ms > .mi .mb { padding-left: 10px; }
+.mb b { display: block; font-size: 13px; font-weight: 600; line-height: 1.3; }
+.mb small { display: block; font-size: 11.5px; line-height: 1.35; color: var(--m); }
+.mi .pin { flex: none; width: 34px; font-size: 15px; color: #a59a80; }
+.mi .pin.on { color: #a97a12; }
+.mi .pin:hover { color: var(--n); }
+.mfoot { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 10px 2px 0; }
+.mnew { display: flex; gap: 8px; align-items: flex-start; background: #fff6dc; border: 1px solid var(--g); border-radius: 10px; padding: 7px 9px; margin-bottom: 10px; font-size: 12.5px; }
+/* the line above an open tool */
+.wa-acts.bar { display: flex; align-items: center; gap: 6px; padding: 7px 8px; }
+.wa-acts .back { flex: none; border: 0; background: var(--n); color: #fff; font-weight: 600; font-size: 12.5px; padding: 5px 10px 5px 8px; border-radius: 8px; cursor: pointer; }
+.wa-acts .back:hover { background: #173662; }
+.wa-acts.bar .qk { display: flex; flex: 1; justify-content: space-between; gap: 0; margin: 0; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+#wa.tool .wa-copy.offer { display: none; }
+.wa-acts.bar .qk button { border: 0; background: none; font-size: 12px; padding: 4px 5px; border-radius: 6px; white-space: nowrap; }
+.wa-acts.bar .qk button:hover { background: #dfe3e9; }
+.wa-acts.bar .qk button.on { background: #fff; box-shadow: inset 0 -2px 0 var(--g); border-radius: 6px 6px 0 0; }
+/* Definition */
+.dfr { font-size: 13.5px; line-height: 1.45; margin: 0 0 5px; }
+.dfr b, .dfs b { color: var(--n); }
+[data-s=ours] .wb > p, [data-s=dict] .wb > p { margin: 0 0 5px; }
+.dfs { margin-bottom: 5px; }
+.dfn summary { cursor: pointer; font-size: 12.5px; color: #1b4d8f; margin-bottom: 4px; }
+.wsec h4 .dcs { float: right; margin-top: -3px; }
+.wsec h4 .dcs .chip { font-size: 11.5px; font-weight: 500; text-transform: none; letter-spacing: 0; margin-left: 4px; }
+.wsec h4 .dcs .chip.on { background: var(--n); color: #fff; border-color: var(--n); }
+.dfp { font-size: 12.5px; color: #8a5a00; font-style: italic; margin-top: 6px; }
+.dfo { margin: 2px 0 6px; padding-left: 20px; font-size: 13px; line-height: 1.45; }
