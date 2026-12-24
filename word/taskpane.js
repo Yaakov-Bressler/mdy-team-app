@@ -19,7 +19,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.8.2';
+  var VERSION = '1.9.0';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -220,7 +220,7 @@
   async function signIn(btn) {
     if (btn) { btn.disabled = true; btn.textContent = 'Signing in…'; }
     save('noSilent', false);
-    try { await token('sp', true); spOk = true; await token('id', true); status('Signed in as ' + (A.name || A.user) + '.'); if (A.mode === 'dialog') spaSilent('sp').catch(function () { });   /* keeps a day's sign-in in the pane itself, for the next Word load */ setTimeout(function () { barRefresh(); }, 500); return true; }
+    try { await token('sp', true); spOk = true; await token('id', true); status('Signed in as ' + (A.name || A.user) + '.'); if (A.mode === 'dialog') spaSilent('sp').catch(function () { });   /* keeps a day's sign-in in the pane itself, for the next Word load */ setTimeout(function () { barRefresh(); rejFlush(); }, 500); return true; }
     catch (e) { A.lastErr = A.lastErr || ((e.errorCode ? e.errorCode + ': ' : '') + (e.message || e)); status(e.message || String(e), true, 12000); return false; }
     finally { drawWho(); if (btn) { btn.disabled = false; btn.textContent = 'Sign in'; } }
   }
@@ -1230,12 +1230,14 @@
     '- Where you offer alternatives for the same words and the editor has not chosen, leave those words out of the block.\n' +
     '- Asked for something all through the document or amud, or wherever a word or usage comes up (not only in the paragraph given)? You are not shown the whole document, but the add-in will take you through it: answer with one short line and the block {"whole":"the job, complete in itself, in the editor’s own terms"}, with no edits.\n' +
     '- Asked to change one place that is not in the paragraph given? Ask the editor to pick a few words there and say it again.\n' +
+    '- A change the note says the editor rejected: do not suggest it again.\n' +
     '- No change to recommend: no block. Never mention the block, and never say that a change is already in: the add-in reports that. Do not make a Word file for this unless the editor asks for a file.';
   /* the note that goes with a message; said = the message itself (a paragraph pasted in it is not sent twice) */
   function talkNote(T, said, room, how) {
     var D = S.doc || {}, head = '[NOTE FROM THE WORD ADD-IN, not typed by the editor.' + (D.amud ? ' Open in Word: ' + D.amud + (D.name ? ' (' + D.name + ')' : '') + '.' : ''), out = '';
     var tail = how ? '\n\n' + how + ']' : '\n\nChanges you recommend, or are told to put in, go in the azg-edits block at the end, as explained at the start.]';
-    var done = T.done.length ? '\n\nSINCE YOUR LAST ANSWER:\n' + T.done.slice(-15).join('\n').slice(0, 1500) : '', left = room - tail.length - head.length - done.length - 550;
+    var done = T.done.length ? '\n\nSINCE YOUR LAST ANSWER:\n' + T.done.slice(-15).join('\n').slice(0, 1500) : '', left;
+    done += rejNote(T.paras.map(function (q) { return q.text; }), Math.max(0, Math.min(1200, room / 5))); left = room - tail.length - head.length - done.length - 550;
     T.paras.slice().reverse().forEach(function (q) {
       var lab = q.picked ? 'PARAGRAPH' : 'PARAGRAPH WHERE THE CURSOR IS (the message may have nothing to do with it)', t;
       if (flat(said).indexOf(flat(q.md)) > -1) t = lab + ': the one given in the message above.';
@@ -1284,16 +1286,17 @@
     var bx = el('div', 'edb', '<div class="edh"></div>' + V.map(function (v, i) {
       return '<div class="edi" data-i="' + i + '"><div dir="auto"><span class="n">' + (i + 1) + '</span> ' + (v.para && v.para.fn != null ? '<span class="mut">Side note ' + (v.para.fn + 1) + ':</span> ' : '') + '<del>' + hebSpan(v.find) + '</del> → ' + (v.replace ? '<ins>' + mdItal(v.replace) + '</ins>' : '<span class="mut">(taken out)</span>') + '</div>' + (v.why ? '<div class="mut">' + mdLite(esc(v.why)) + '</div>' : '') + '<div class="edw"></div>' +
         '<div class="eda">' + (v.bad ? '' : ok ? '<button class="btn" type="button" data-k="ap">Apply</button>' : '') + (v.para ? '<button class="btn" type="button" data-k="go">Show</button>' : '') + (ok && !v.bad ? '' : '<button class="btn" type="button" data-k="cp">Copy the new text</button>') + '</div></div>';
-    }).join('') + '<div class="edf"></div>');
+    }).join('') + '<div class="edf"></div>'), tool = (T === ACL.T ? 'Ask Chaim Levy' : T.who === 'Claude' ? 'Ask Claude' : 'Chaim Levy edits this paragraph') + (max ? ', whole amud' : '');
     var hd = $('.edh', bx), ft = $('.edf', bx), rows = $$('.edi', bx);
     function head() {
-      var inn = V.filter(function (v) { return v.st === 'in'; }).length, busy = V.some(function (v) { return v.st === 'busy'; }), open = can.filter(function (v) { return v.st !== 'in'; }).length;
-      hd.innerHTML = busy ? '<span class="spin"></span> Putting ' + (can.length === 1 ? 'it' : 'them') + ' in…' : inn ? '<b>' + (inn === V.length ? (inn === 1 ? 'In the document' : 'All ' + inn + ' in the document') : inn + ' of ' + V.length + ' in the document') + '</b>, as tracked changes' : '<b>' + V.length + ' change' + (V.length === 1 ? '' : 's') + ' for the document</b>';
+      var inn = V.filter(function (v) { return v.st === 'in'; }).length, busy = V.some(function (v) { return v.st === 'busy'; }), left = can.filter(function (v) { return v.st !== 'in' && v.st !== 'rej'; }), open = left.length, no = V.filter(function (v) { return v.st === 'rej'; }).length;
+      hd.innerHTML = busy ? '<span class="spin"></span> Putting ' + (can.length === 1 ? 'it' : 'them') + ' in…' : inn ? '<b>' + (inn === V.length ? (inn === 1 ? 'In the document' : 'All ' + inn + ' in the document') : inn + ' of ' + V.length + ' in the document') + '</b>, as tracked changes' : no === V.length ? '<b>' + (no === 1 ? 'Rejected' : 'All ' + no + ' rejected') + '</b>' : '<b>' + V.length + ' change' + (V.length === 1 ? '' : 's') + ' for the document</b>';
+      if (no && no < V.length && !busy) hd.innerHTML += ', ' + no + ' rejected';
       ft.innerHTML = '';
       if (!ok) { ft.innerHTML = '<p class="mut">This Word cannot write tracked changes from an add-in: copy the new text instead.</p>'; return; }
       if (busy || !open) return;
-      if (can.length > 1) { var all = el('button', 'btn pri', inn ? 'Apply the rest' : 'Apply all ' + (can.length === V.length ? '' : can.length)); all.type = 'button'; all.addEventListener('click', function () { put(can); }); ft.appendChild(all); }
-      ft.appendChild(el('p', 'mut', 'Or just answer: “' + (can.length > 1 ? 'apply ' + (V.indexOf(can[0]) + 1) + (can.length > 2 ? ' and ' + (V.indexOf(can[can.length - 1]) + 1) : '') : 'apply it') + '”, “yes, but keep…”, “why?”'));
+      if (can.length > 1) { var all = el('button', 'btn pri', inn || no ? 'Apply the rest' : 'Apply all ' + (can.length === V.length ? '' : can.length)); all.type = 'button'; all.addEventListener('click', function () { put(can); }); ft.appendChild(all); }
+      ft.appendChild(el('p', 'mut', 'Or just answer: “' + (can.length > 1 ? 'apply ' + (V.indexOf(left[0]) + 1) + (open > 2 ? ' and ' + (V.indexOf(left[open - 1]) + 1) : '') : 'apply it') + '”, “yes, but keep…”, “why?”'));
     }
     function one(v) {
       var r = rows[V.indexOf(v)], ap = $('[data-k=ap]', r), w = $('.edw', r);
@@ -1310,7 +1313,7 @@
       });
     }
     function put(L) {
-      L = L.filter(function (v) { return !v.bad && v.st !== 'in' && v.st !== 'busy'; }); if (!L.length) return talkQ;
+      L = L.filter(function (v) { return !v.bad && v.st !== 'in' && v.st !== 'busy' && v.st !== 'rej'; }); if (!L.length) return talkQ;
       L.forEach(function (v) { v.st = 'busy'; var ap = $('[data-k=ap]', rows[V.indexOf(v)]); if (ap) { ap.disabled = true; ap.textContent = 'Applying…'; } }); head();
       return (talkQ = talkQ.then(async function () { for (var i = 0; i < L.length; i++) await one(L[i]); head(); }).then(null, function () { head(); }));
     }
@@ -1320,6 +1323,28 @@
       if (a) a.addEventListener('click', function () { put([v]); });
       if (g) g.addEventListener('click', function () { findIn(v.para.text, v.st === 'in' ? unmark(v.replace).plain || v.find : v.find, true).then(null, function (er) { status(er.message || String(er), true); }); });
       if (c) c.addEventListener('click', function () { copy(unmark(v.replace).plain, this); });
+      rejUI(r, $('.eda', r), {
+        busy: function () { return v.st === 'busy'; },
+        info: function () { return { who: T.who, tool: tool, find: v.find, replace: v.replace, why: v.why, para: v.para && v.para.text }; },
+        out: function () {
+          if (v.st !== 'in') return '';
+          /* in the queue of the edits: two at once would read each other's half-done paragraph */
+          v.st = 'busy'; head();
+          var p = talkQ.then(async function () {
+            var was = v.para.text;
+            try { var now = await takeOut(v.find, v.replace, was); v.para.text = now; if (S.para === was) S.para = now; v.st = ''; T.boxes.forEach(function (f) { f(was, now); }); return ''; }
+            catch (e) { v.st = 'in'; findIn(v.para.text, unmark(v.replace).plain || v.find, true).then(null, function () { }); return e.message || String(e); }
+          });
+          talkQ = p.then(null, function () { }); return p;
+        },
+        set: function (on) {
+          if (on) { v.held = v.st; v.st = 'rej'; } else v.st = v.held || '';
+          if (a) { a.style.display = on ? 'none' : ''; a.disabled = v.st === 'in'; a.textContent = v.st === 'in' ? 'Applied' : 'Apply'; }
+          r.classList.toggle('in', v.st === 'in');
+          if (!on && !v.bad && v.para && !v.st && v.para.text.indexOf(v.find) < 0) { v.bad = 'Those words have been changed since.'; can = can.filter(function (x) { return x !== v; }); $('.edw', r).textContent = v.bad; if (a) a.style.display = 'none'; }
+          head();
+        }
+      });
     });
     head();
     T.boxes.push(function (was, now) {
@@ -1337,7 +1362,7 @@
     }
     T.last = {
       paras: V.map(function (v) { return v.para; }).filter(function (p, i, A) { return p && A.indexOf(p) === i; }),
-      put: function (nums) { var L = nums.map(function (n) { return V[n - 1]; }); return put(L.filter(Boolean)).then(function () { return L.map(function (v, i) { return !v ? { n: nums[i], why: 'there is no such number' } : { n: nums[i], ok: v.st === 'in', why: v.bad || v.err || '' }; }); }); }
+      put: function (nums) { var L = nums.map(function (n) { return V[n - 1]; }); return put(L.filter(Boolean)).then(function () { return L.map(function (v, i) { return !v ? { n: nums[i], why: 'there is no such number' } : { n: nums[i], ok: v.st === 'in', why: v.st === 'rej' ? 'you rejected it (Undo under it brings it back)' : v.bad || v.err || '' }; }); }); }
     };
     bx.changes = V;
     return bx;
@@ -1494,10 +1519,21 @@
       var T = S.talk; T.send = send; T.draw = draw;   /* the card open now: an answer may come after the card was closed and opened again */
       talkDraw(T, log, function (m, n) {
         var F = m.rwFor, rw = F && canTrack() ? rewriteOf(m.show) : ''; if (!rw || HEB.test(rw)) return false;
-        var r = el('div', 'row', '<button class="btn" type="button" data-rw>Use this wording (tracked)</button>'), x = $('button', r); n.appendChild(r);
+        if (m.rwEl) { n.appendChild(m.rwEl); return true; }   /* the chat is drawn again with every answer: put in or rejected stays so */
+        var wr = m.rwEl = el('div'), r = el('div', 'row', '<button class="btn" type="button" data-rw>Use this wording (tracked)</button>'), x = $('button', r); wr.appendChild(r); n.appendChild(wr);
         x.addEventListener('click', function () {
           x.disabled = true; x.textContent = 'Putting it in…';
           applyEdit({ find: unmark(F.text).plain, replace: rw }, F.para).then(function (now) { if (now) { F.para = now; S.para = now; } F.text = rw; x.textContent = 'Put in (tracked)'; T.done.push('Put in as a tracked change: “' + unmark(rw).plain + '”.'); }, function (er) { x.disabled = false; x.textContent = 'Use this wording (tracked)'; status(er.message || String(er), true, 10000); });
+        });
+        var orig = unmark(F.text).plain;
+        rejUI(wr, r, {
+          busy: function () { return x.textContent === 'Putting it in…'; },
+          info: function () { return { who: 'Claude', tool: 'Ask Claude, new wording', find: orig, replace: rw, para: F.para }; },
+          out: async function () {
+            if (!/^Put in/.test(x.textContent)) return '';
+            try { var now = await takeOut(orig, rw, F.para); F.para = S.para = now; F.text = orig; x.disabled = false; x.textContent = 'Use this wording (tracked)'; return ''; } catch (e) { return e.message || String(e); }
+          },
+          set: function (on) { x.style.display = on ? 'none' : ''; }
         });
         return true;
       });
@@ -1573,16 +1609,16 @@
     /* the selection may have moved since: the italics are only used when they are of this very paragraph */
     if (unmark(pmd).plain.replace(/\s+/g, ' ').trim() !== para.replace(/\s+/g, ' ').trim()) pmd = para;
     var itNote = pmd !== para && hasMarks(pmd) ? 'Italics in the paragraph are marked *like this*. In "find", copy the text WITHOUT the asterisks. In "replace", mark every italic word with *asterisks*, including italics you keep. ' : 'In "replace", mark italics with *asterisks*. ';
-    var prompt = 'You are Chaim Levy, the Aleh Zayis Gemara editor. Suggest edits to this paragraph from ' + (S.doc && S.doc.amud || 'an amud') + ' by the house rules (English only; never change any Hebrew). ' +
+    var no = rejNote([para], 1200).trim(), prompt = 'You are Chaim Levy, the Aleh Zayis Gemara editor. Suggest edits to this paragraph from ' + (S.doc && S.doc.amud || 'an amud') + ' by the house rules (English only; never change any Hebrew). ' +
       (focus && focus !== para ? 'The editor selected these words; look at them first and at what is near them: "' + focus + '". ' : '') +
-      itNote + 'Answer ONLY with JSON: {"edits":[{"find":"exact text from the paragraph, unique, at most 12 words","replace":"the new text","why":"short reason"}]} and at most 8 edits; {"edits":[]} if it is fine.\n\nPARAGRAPH:\n' + (hasMarks(pmd) ? pmd : para);
+      itNote + (no ? no + '\n' : '') + 'Answer ONLY with JSON: {"edits":[{"find":"exact text from the paragraph, unique, at most 12 words","replace":"the new text","why":"short reason"}]} and at most 8 edits; {"edits":[]} if it is fine.\n\nPARAGRAPH:\n' + (hasMarks(pmd) ? pmd : para);
     var txt;
     try { txt = await relay([{ role: 'user', content: prompt }], 'ask'); }
     catch (e) { b.innerHTML = '<p style="color:var(--bad)">Chaim Levy could not answer (' + esc(e.message || e) + ').</p>'; return; }
     var m = /\{[\s\S]*\}/.exec(txt), E = [];
     try { E = (JSON.parse(m ? m[0] : '{}').edits || []).map(function (e) { if (e && e.find && para.indexOf(e.find) < 0 && para.indexOf(unmark(e.find).plain) > -1) e.find = unmark(e.find).plain; return e; }).filter(function (e) { return e && e.find && para.indexOf(e.find) > -1 && para.indexOf(e.find) === para.lastIndexOf(e.find) && (e.find !== unmark(e.replace || '').plain || hasMarks(e.replace || '')) && !HEB.test(e.find + (e.replace || '')); }); } catch (e) { }
     var T = newTalk('Chaim Levy'); T.paras = [st.P]; T.head = [{ role: 'user', content: prompt }, { role: 'assistant', content: JSON.stringify({ edits: E }) }];
-    T.last = { paras: [st.P], put: async function (nums) { var hs = $$('.hit', b), out = []; for (var i = 0; i < nums.length; i++) { var h = hs[nums[i] - 1], ok = h && await one(h, E[nums[i] - 1]); out.push({ n: nums[i], ok: !!ok, why: h ? 'its words are not in the paragraph any more' : 'there is no such number' }); } return out; } };
+    T.last = { paras: [st.P], put: async function (nums) { var hs = $$('.hit', b), out = []; for (var i = 0; i < nums.length; i++) { var h = hs[nums[i] - 1], ok = h && await one(h, E[nums[i] - 1]); out.push({ n: nums[i], ok: !!ok, why: !h ? 'there is no such number' : h.classList.contains('rej') ? 'you rejected it (Undo under it brings it back)' : 'its words are not in the paragraph any more' }); } return out; } };
     if (!E.length) { b.innerHTML = '<p>Chaim Levy has nothing to change in this paragraph.</p>'; clReply(b, T); return; }
     var ok = canTrack();
     b.innerHTML = '<p class="mut" style="margin-top:0">' + (ok ? '<b>Apply</b> writes the edit into the document as a tracked change' + (pref('clComment') ? ', with his reason as a comment' : '') + '. Accept or reject it in Word as usual.' : 'This version of Word cannot write tracked changes from an add-in: copy the new text instead.') + '</p>' +
@@ -1599,7 +1635,17 @@
       var e = E[+h.dataset.i];
       $('[data-k=cp]', h).addEventListener('click', function () { copy(unmark(e.replace || '').plain, this); });
       $('[data-k=go]', h).addEventListener('click', function () { findIn(st.at, e.find, true).then(null, function (er) { status(er.message || String(er), true); }); });
-      $('[data-k=ap]', h).addEventListener('click', function () { one(h, e); });
+      var ap = $('[data-k=ap]', h), held = null; ap.addEventListener('click', function () { one(h, e); });
+      rejUI(h, $('.acts', h), {
+        busy: function () { return ap.textContent === 'Applying…'; },
+        info: function () { return { who: 'Chaim Levy', tool: 'Chaim Levy edits this paragraph', find: e.find, replace: e.replace || '', why: String(e.why || '').replace(/\s*\[g:[^\]]*\]/g, ''), para: st.at }; },
+        out: async function () {
+          if (!h.dataset.ok) return '';
+          try { var now = await takeOut(e.find, e.replace || '', st.at); st.at = now; S.para = now; delete h.dataset.ok; h.style.opacity = ''; ap.disabled = !ok; ap.textContent = 'Apply'; return ''; }
+          catch (x) { findIn(st.at, unmark(e.replace || '').plain || e.find, true).then(null, function () { }); return x.message || String(x); }
+        },
+        set: function (on) { if (on) { held = ap.disabled; ap.disabled = true; } else ap.disabled = held; ap.style.display = on ? 'none' : ''; }
+      });
     });
     var all = $('[data-k=all]', b);
     if (all) all.addEventListener('click', async function () { all.disabled = true; var hs = $$('.hit', b); for (var i = 0; i < hs.length; i++) await one(hs[i], E[+hs[i].dataset.i]); });
@@ -1619,6 +1665,106 @@
     };
     go.addEventListener('click', function () { T.send(ta.value); });
     ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); T.send(ta.value); } });
+  }
+  /* ---------- REJECTING A SUGGESTED EDIT (YB 24 Dec 2026: "whenever edit is suggested by either [Chaim Levy] or by Claude, I
+     can reject it... it offers me the option of saying why... saved into a log that is reviewed by Claude in one of the
+     existing tasks") ----------
+     A rejection goes at once into the site's list "Rejected Edits" (who, what, whose edit; people see only their own rows,
+     R' Bressler all), and the reason is added when one is written. Not signed in, or the site does not answer: it is kept in
+     this Word and sent the next time. The skillset maintenance task reads the list; nothing here changes a rule. */
+  var REJ_LIST = "/_api/web/lists(guid'd2651dce-b3af-4d98-bf44-4d5df7d67d15')/items", rejHere = [], rejLine = Promise.resolve();
+  function rejKeep(e) { var L = (store().rej || []).filter(function (x) { return x.k !== e.k; }); if (e.rev !== e.ok) L.push(e); save('rej', L.slice(-200)); }
+  async function rejSend(e) {
+    if (e.rev === e.ok) return;
+    if (!e.b.Person) { var m = await meTeam(); e.b.Person = m.name.slice(0, 250); e.b.PersonKey = m.key; }
+    var rev = e.rev, o = { method: 'POST', headers: { 'Content-Type': 'application/json;odata=nometadata' }, body: JSON.stringify(e.b) };
+    if (e.id) { o.headers['X-HTTP-Method'] = 'MERGE'; o.headers['If-Match'] = '*'; o.raw = true; await sp(REJ_LIST + '(' + e.id + ')', o); }
+    else e.id = (await sp(REJ_LIST, o)).Id;
+    e.ok = rev; rejKeep(e);
+  }
+  function rejPut(e) { e.rev++; rejKeep(e); var p = rejLine.then(function () { return rejSend(e); }); rejLine = p.then(null, function () { }); return p; }
+  /* what could not be sent before */
+  function rejFlush() { (store().rej || []).forEach(function (e) { rejLine = rejLine.then(function () { return rejSend(e); }).then(null, function () { }); }); }
+  /* o: { who, tool, find, replace, why, para } */
+  function rejNew(o) {
+    var D = S.doc || {};
+    return { k: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), id: 0, rev: 0, ok: 0, b: {
+      Title: (D.amud || D.name || 'Unknown amud').slice(0, 250), FileName: (D.name || '').slice(0, 250), Suggester: String(o.who || '').slice(0, 250), Tool: o.tool || '',
+      WasText: String(o.find || '').slice(0, 4000), NewText: String(o.replace || '').slice(0, 4000), WhyGiven: String(o.why || '').slice(0, 2000), Para: String(o.para || '').slice(0, 4000),
+      Reason: '', RejStatus: 'Rejected', RejKey: '', WhenRejected: new Date().toISOString(), AppVersion: VERSION, Person: '', PersonKey: '' } };
+  }
+  /* for Claude and Chaim Levy: what was rejected since Word was opened, of the paragraphs in question */
+  function rejNote(texts, room) {
+    var T = texts.map(function (t) { return foldQ(t); }), L = rejHere.filter(function (r) { return !r.off && T.some(function (t) { return t.indexOf(foldQ(r.find)) > -1 || (r.now && t.indexOf(foldQ(r.now)) > -1); }); }).slice(-12);
+    var h = '\n\nTHE EDITOR REJECTED THESE CHANGES. Do not suggest them again, and take any reason given into account in what else you suggest:\n', out = '';
+    L.reverse().forEach(function (r) { var x = '“' + shortT(r.find, 160) + '” → “' + shortT(r.to, 160) + '”' + (r.why ? ': ' + shortT(r.why, 300) : '') + '\n'; if (h.length + out.length + x.length <= room) out = x + out; });
+    return out ? h + out.trim() : '';
+  }
+  /* The Reject button of one suggestion. acts: where its buttons are; row: its box. o: { info() -> what rejNew takes, busy(),
+     out() -> takes an edit already applied out again: '' or what the editor still has to do, set(rejected) } */
+  function rejUI(row, acts, o) {
+    var b = el('button', 'btn rjb', 'Reject'); b.type = 'button'; b.title = 'Turn this suggestion down; you can say why'; acts.appendChild(b);
+    b.addEventListener('click', async function () {
+      if (b.disabled || (o.busy && o.busy())) return;
+      b.disabled = true; var I = o.info(), left = '';
+      if (o.out) { b.textContent = 'Rejecting…'; try { left = await o.out() || ''; } catch (e) { left = e.message || String(e); } b.textContent = 'Reject'; b.disabled = false; }
+      b.style.display = 'none'; row.classList.add('rej'); o.set(true);
+      var e = rejNew(I), H = { find: String(I.find || ''), to: unmark(String(I.replace || '')).plain, why: '' }, w = el('div', 'rjw'); H.now = left ? H.to : ''; e.b.RejKey = e.k; rejHere.push(H); row.appendChild(w);
+      function sent(p) {
+        p.then(function () { return ''; }, function (x) { return x && x.signIn ? 'Kept in this Word: it goes to the log once you sign in.' : 'The log did not answer (' + ((x && x.message) || x) + '). It is kept in this Word and sent later.'; })
+          .then(function (t) { var s = $('.rjs', w); if (s) s.textContent = t; });
+      }
+      function undo() {
+        H.off = true; e.b.RejStatus = 'Taken back'; rejPut(e).then(null, function () { });
+        w.remove(); row.classList.remove('rej'); b.style.display = ''; o.set(false);
+      }
+      function form() {
+        w.innerHTML = (left ? '<div class="edw">' + esc(left) + '</div>' : '') + '<label><b>Rejected.</b> Why? <span class="mut">(optional)</span><textarea rows="2" dir="auto" placeholder="For example: it changes the meaning; the word before was clearer"></textarea></label>' +
+          '<div class="row"><button class="btn pri" type="button" data-k="ok">Save the reason</button><button class="btn" type="button" data-k="no">No reason</button><button class="lnk" type="button" data-k="un">Undo</button></div><div class="mut">Saved with your name; see Help.</div><div class="mut rjs"></div>';
+        var ta = $('textarea', w); ta.value = e.b.Reason;
+        function ok() { var t = ta.value.replace(/\s+$/, '').trim(); if (t !== e.b.Reason) { e.b.Reason = t.slice(0, 4000); H.why = t; line(); sent(rejPut(e)); } else line(); }
+        $('[data-k=ok]', w).addEventListener('click', ok);
+        $('[data-k=no]', w).addEventListener('click', line);
+        $('[data-k=un]', w).addEventListener('click', undo);
+        ta.addEventListener('keydown', function (x) { if (x.key === 'Enter' && (x.ctrlKey || x.metaKey)) { x.preventDefault(); x.stopPropagation(); ok(); } });
+        ta.focus();
+      }
+      function line() {
+        var s = $('.rjs', w), was = s ? s.textContent : '';
+        w.innerHTML = (left ? '<div class="edw">' + esc(left) + '</div>' : '') + '<b>Rejected.</b> ' + (e.b.Reason ? '<span dir="auto">“' + hebSpan(e.b.Reason) + '”</span> ' : '') + '<button class="lnk" type="button" data-k="why">' + (e.b.Reason ? 'Change the reason' : 'Say why') + '</button> · <button class="lnk" type="button" data-k="un">Undo</button><div class="mut rjs">' + esc(was) + '</div>';
+        $('[data-k=why]', w).addEventListener('click', form); $('[data-k=un]', w).addEventListener('click', undo);
+      }
+      form(); sent(rejPut(e));
+    });
+    return b;
+  }
+  /* An applied edit that is rejected: its own tracked changes are rejected in Word. Only when the marks found at those words
+     are exactly the ones this edit makes (letter by letter, or the phrase whole), all by one author; anything else is left
+     for the editor to reject by hand. Answers how the paragraph reads then. */
+  var OUT_HAND = 'It is still in the document: reject it there (Review › Reject). ';
+  async function takeOut(find, replace, para) {
+    var can = false; try { can = TEST ? !!TEST.changes : Office.context.requirements.isSetSupported('WordApi', '1.6'); } catch (e) { }
+    var N = unmark(replace || '').plain; if (!can || !N) throw new Error(OUT_HAND);
+    return run(async function (ctx) {
+      var H = await clHits(ctx, para, N); if (H.bad || H.idx.length !== 1) throw new Error(OUT_HAND);
+      var r = H.rs.items[H.idx[0]], p = H.ps[H.idx[0]], L, G;
+      try { L = p.getTrackedChanges(); L.load('items/type,items/text,items/author'); await ctx.sync(); G = L.items.map(function (c) { return c.getRange().compareLocationWith(r); }); await ctx.sync(); } catch (e) { throw new Error(OUT_HAND); }
+      var C = L.items.map(function (c, i) { return { c: c, at: String(G[i].value) }; }).filter(function (x) { return !/^(Before|After|Unrelated)$/.test(x.at); });
+      var f = foldQ(find), n = foldQ(N), O = redline(f, n), want = [[O.map(function (o) { return f.slice(o[0], o[1]); }).join(''), O.map(function (o) { return n.slice(o[2], o[3]); }).join('')], [f, n]];
+      function sum(A, t) { return foldQ(A.filter(function (x) { return x.c.type === t; }).map(function (x) { return x.c.text; }).join('')); }
+      var hit = [/./, /^(?!Adjacent)/, /^(?!AdjacentAfter)/, /^(?!AdjacentBefore)/].map(function (re) { return C.filter(function (x) { return re.test(x.at); }); }).filter(function (A) {
+        var M = A.filter(function (x) { return x.c.type !== 'Formatted'; }); if (!M.length || M.some(function (x) { return x.c.author !== M[0].c.author; })) return false;
+        return want.some(function (w) { return sum(M, 'Deleted') === w[0] && sum(M, 'Added') === w[1]; });
+      })[0];
+      if (!hit) throw new Error(OUT_HAND);
+      var who = hit.filter(function (x) { return x.c.type !== 'Formatted'; })[0].c.author;
+      hit.forEach(function (x) { if (x.c.author === who) x.c.reject(); }); await ctx.sync();
+      var now = canReviewed() ? p.getReviewedText('Current') : null; if (!now) p.load('text'); await ctx.sync();
+      if (now && H.note) now = { value: (await noteTexts(ctx, [p]))[0].t };
+      now = clean(now ? now.value : p.text);
+      if (foldQ(flat(now)).indexOf(foldQ(flat(find))) < 0) status('Look at that place in the document: Word may not have taken the edit out exactly.', true, 0);
+      return now;
+    });
   }
   /* two readings of one paragraph: the same, or the same after edits (most words alike) */
   function clSame(a, b) { a = String(a || '').replace(/\s+/g, ' ').trim(); b = String(b || '').replace(/\s+/g, ' ').trim(); return a === b || (a.length > 40 && likeness(bag(a), bag(b)) > 0.75); }
@@ -3875,6 +4021,7 @@
     if (!L.length) { b.innerHTML = '<p>No AI comments in this document.</p><p class="mut">The AI Check writes its points as comments in its own copy of the amud (in the Claude Check folder). Open that file to step through them here.</p>'; return; }
     var at = 0, list = open1.length ? open1 : L;
     function go(c) { return run(async function (ctx) { var cs = ctx.document.body.getComments(); cs.load('items/id'); await ctx.sync(); var x = cs.items.filter(function (y) { return y.id === c.id; })[0]; if (x) { x.getRange().select(); await ctx.sync(); } }).then(null, function (e) { status(e.message || String(e), true); }); }
+    function resolve(c, on) { return run(async function (ctx) { var cs = ctx.document.body.getComments(); cs.load('items/id'); await ctx.sync(); var x = cs.items.filter(function (y) { return y.id === c.id; })[0]; if (x) { x.resolved = on; await ctx.sync(); } }).then(function () { c.done = on; }); }
     function draw() {
       var c = list[at];
       b.innerHTML = '<div class="row"><button class="btn" type="button" data-k="p">‹ Previous comment</button><span class="mut">' + (at + 1) + ' of ' + list.length + (open1.length ? ' open' : ' (all resolved)') + '</span><button class="btn pri" type="button" data-k="n">Next comment ›</button></div>' +
@@ -3886,7 +4033,16 @@
       $('[data-k=n]', b).addEventListener('click', function () { at++; draw(); go(list[at]); });
       $('[data-k=go]', b).addEventListener('click', function () { go(c); });
       var r = $('[data-k=res]', b);
-      if (r) r.addEventListener('click', function () { run(async function (ctx) { var cs = ctx.document.body.getComments(); cs.load('items/id'); await ctx.sync(); var x = cs.items.filter(function (y) { return y.id === c.id; })[0]; if (x) { x.resolved = true; await ctx.sync(); } }).then(function () { c.done = true; draw(); }, function (e) { status(e.message || String(e), true); }); });
+      if (r) r.addEventListener('click', function () { resolve(c, true).then(draw, function (e) { status(e.message || String(e), true); }); });
+      /* rejected: marked resolved, and into the log; its box is kept while the card is open */
+      var box = $('.hit', b); if (c.rj) box.parentNode.replaceChild(c.rj, box);
+      else if (!c.done) rejUI(box, $('.acts', box), {
+        info: function () { return { who: c.who || 'AI', tool: 'AI comment in the document', find: c.on, replace: c.text }; },
+        set: function (on) {
+          c.rj = on ? box : null; var q = $('[data-k=res]', box); if (q) q.style.display = on ? 'none' : '';
+          resolve(c, on).then(null, function (e) { status('Word did not ' + (on ? 'mark the comment resolved' : 'open the comment again') + ' (' + (e.message || e) + ').', true, 8000); });
+        }
+      });
     }
     draw(); go(list[0]);
   };
@@ -4615,12 +4771,12 @@
       guide: 'How the phrase was rendered, headers, the Transliteration list, Definitions, House Rulings, the Style Guide and how editors usually change it. Hebrew is searched without nikkud.',
       src: 'Pasuk, Rashi and Tosafos (the ones on your words first), Rishonim, Acharonim, Ein Mishpat, Masores HaShas, and how the manuscripts read those words. Open a pasuk for the mefarshim on it (Targum, Rashi, Ibn Ezra, Ramban and more), each with Sefaria’s English (Settings, or the link under the line, hides it). English words work too: the pane takes the Hebrew of their paragraph.',
       hist: 'From the writer’s draft through each editor, the mevaker and the final: what changed at each step, or the first draft against now.',
-      ai: 'The way you would ask a chat: Check for style, Make it clearer, Punctuation only, Simpler words, Right word?, Shorter, Other options. When he suggests changes they are listed under his answer, numbered: Apply, Apply all, or just answer him (“apply 1 and 3”, “yes, but keep…”) and they go in as tracked changes. He works on the paragraph you picked words in. For what the Gemara means, use Sources, the Shtender or Ask Chaim Levy.',
+      ai: 'The way you would ask a chat: Check for style, Make it clearer, Punctuation only, Simpler words, Right word?, Shorter, Other options. When he suggests changes they are listed under his answer, numbered: Apply, Reject, Apply all, or just answer him (“apply 1 and 3”, “yes, but keep…”) and they go in as tracked changes. He works on the paragraph you picked words in. For what the Gemara means, use Sources, the Shtender or Ask Chaim Levy.',
       whole: 'Every change is listed with its number and a Show button, and so are the places he left as they are, with why. Told to change, he puts them in at once; asked to find or suggest, he only lists. You can also just say it in Ask Claude or Ask Chaim Levy.',
       acl: 'The site’s own Ask Chaim Levy, here in the pane: the same answers and searches as the Ask page (every guidelines document, the delivered volumes, the source texts, library files). What you picked goes into the question box; type your question after it. The chat stays while you use other tools; New conversation starts again. + Picked adds what you picked now. When he suggests changes to the paragraph you picked words in, they are listed under his answer: Apply, Apply all, or just tell him to put them in.',
       cmt: 'Pick the words first. The quick buttons add a common note; Ctrl+Enter adds it. It goes in under your own name.',
       sht: 'The Shtender fills the pane under the title; Site ↗ opens it full size in the browser.',
-      cl: 'Aimed at the words you picked. Apply writes one in as a tracked change; Hebrew is never changed. The box under the edits answers him: “apply 1 and 3”, “the second, but keep…”, “why?”.',
+      cl: 'Aimed at the words you picked. Apply writes one in as a tracked change; Hebrew is never changed. Reject turns one down, and you can say why. The box under the edits answers him: “apply 1 and 3”, “the second, but keep…”, “why?”.',
       house: 'Body and side notes. Titles, headers, side notes set in italics, quoted words and source names before a daf are left alone. Tick what to fix; it goes in as tracked changes.',
       ready: 'Comments not resolved (and whose), the AI’s tracked changes still waiting, nikkud Word split off, house spellings and italics, typing slips (two spaces, a space before a stop, *asterisk* italics, placeholders). Then Submit.'
     };
@@ -4628,6 +4784,7 @@
     SECS.forEach(function (tb) { tools.push(['§', tb[1]]); REG().forEach(function (x) { if (x[2] === tb[0]) tools.push([x[1], x[3] + (MORE[x[0]] ? '. ' + MORE[x[0]] : '')]); }); });
     b.innerHTML = '<details class="hs" open><summary>Getting started</summary><ol><li>Open an amud’s file in Word. Its name tells the pane which amud it is (BER17a…), shown under the title.</li><li>Press <b>Sign in</b> once with your Aleh Zayis account. Word remembers it.</li><li><b>Pick words</b> in the document: double-click a word or drag over a phrase. They show at the top of the pane, and one to three words open their Definition.</li><li>Press a button below them. With <i>Follow my selection</i> on (Settings), picking new words runs the open tool again.</li></ol></details>' +
       '<details class="hs" open><summary>The tools</summary><p>The menu has six sections; click one to open it. Above them are the few tools that fit what you picked, and a box that finds any tool by name. An open tool takes the menu’s place: <b>‹ Menu</b> at its top left (or ×) goes back. <b>☆</b> beside a tool keeps it at the top of the menu. A dimmed tool cannot work on what is picked, and says what it needs. <b>×</b> beside your picked words clears them.</p>' + tools.map(function (t) { return t[0] === '§' ? '<h4>' + esc(t[1]) + '</h4>' : '<p><b>' + esc(t[0]) + '</b>: ' + esc(t[1]) + '</p>'; }).join('') + '</details>' +
+      '<details class="hs" open><summary>Rejecting a suggestion</summary><p>Every change Claude or Chaim Levy suggests has a <b>Reject</b> button, and so has an AI comment (it is then marked resolved). Write why, if you like. A change already applied is taken out of the document; when Word cannot do that, the pane says so and you reject it there. He will not suggest it again while Word stays open.</p><p>Rejections and reasons are saved with your name in <a target="_blank" rel="noopener" href="' + esc(SITE + '/Lists/Rejected%20Edits/AllItems.aspx') + '">a log</a>. You see your own; R’ Bressler sees them all. Claude goes over it twice a week to see which of his habits to change. <b>Undo</b> takes a rejection back.</p></details>' +
       '<details class="hs"><summary>Your amud: the bar under the title</summary><p>It shows the amud’s stage and deadline from your desk. <b>Desk</b> opens your own My Desk in the pane, the same as on the site. <b>Submit</b> hands this document in through My Desk’s own form: the amud and the file are filled in for you; check the stage, add a note and press Send. Before it is handed in, the Hebrew guard repairs nikkud marks Word for the web split off (only in the copy handed in). <b>Next ›</b> opens the next amud on your desk, in a new tab.</p></details>' +
       '<details class="hs" open><summary>Your own copy and your shelf</summary><p>Opening an amud from the desk in the pane, or pressing <b>Next ›</b>, makes your own copy of its latest file (or opens the one you already have) and puts it on your shelf, the same shelf as on the site. The original is never touched. When the document open is an original, the line under the title offers <b>Make my copy</b>. <b>Submit</b> from your copy hands it in through My Desk as usual. My work › My shelf lists your copies. Settings can switch both off.</p></details>' +
       '<details class="hs" open><summary>Keyboard shortcuts</summary><p class="mut">Ctrl+Alt+Shift with a letter (on a Mac, ⌘+⌥+⇧). They work in the pane, and in the document once R’ Bressler has put up the add-in’s newest file.</p><table class="keys">' +
@@ -4660,7 +4817,7 @@
     drawWho();
     /* signed in already (Office's own sign-in): no button to press */
     try { await token('sp', false); spOk = true; await token('id', false); } catch (e) { }
-    drawWho();
+    drawWho(); if (spOk) rejFlush();
     /* signed in: read the desk out of sight for the amud bar (its stage and deadline) */
     if (spOk) setTimeout(function () { barRefresh(); }, 1500);
     try {
