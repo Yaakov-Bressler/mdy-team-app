@@ -18,7 +18,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.7.0';
+  var VERSION = '1.7.1';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -2264,6 +2264,8 @@
     /* the same letters with the same nikkud before the same letters with another */
     var pt = String(w).replace(/[^\u05B0-\u05BC\u05C1\u05C2\u05C7\u05D0-\u05EA]/g, '');
     hits.forEach(function (x) { if (x.h.replace(/[^\u05B0-\u05BC\u05C1\u05C2\u05C7\u05D0-\u05EA]/g, '') === pt) x.d -= 0.05; });
+    /* an abbreviation (אד"ך) is hardly ever the word */
+    hits.forEach(function (x) { if (/["״]/.test(x.h) && !/["״]/.test(w)) x.d += 1; });
     hits = hits.map(function (x, i) { x.i = i; return x; }).sort(function (a, c) { return a.d - c.d || a.i - c.i; });
     var top = hits.length ? hits[0].d : 0;
     return hits.filter(function (x) { return x.d <= top + 1.8; }).slice(0, 14);
@@ -2302,7 +2304,7 @@
     return (function walk(x, deep) {
       if (!x) return '';
       var g = x.grammar || {}, st = [g.verbal_stem].concat(g.binyan_form || []).filter(Boolean).join(' ');
-      var h = (st ? '<b class="jst">' + hebSpan(st) + '</b> ' : '') + (x.number ? '<span class="jn">' + esc(String(x.number).replace(/^[—\s]+/, '')) + '</span> ' : '') + (x.definition ? jasText(x.definition) : '');
+      var h = (st ? '<b class="jst">' + hebSpan(st) + '</b> ' : '') + (x.number ? '<span class="jn">' + esc(String(x.number).replace(/^[—\s]+/, '')) + '</span> ' : '') + (x.definition ? jasText(x.definition).replace(/^[\s,;]+/, '') : '');
       return (h ? '<div class="js' + (deep > 1 ? ' in' : '') + '">' + h + '</div>' : '') + (x.senses || []).map(function (y) { return walk(y, deep + 1); }).join('');
     })({ senses: (c || {}).senses }, 0);
   }
@@ -2346,6 +2348,11 @@
     }
     $$('.jr .chip', el).forEach(function (c) { c.addEventListener('click', function () { c.classList.add('on'); put(rest[+c.dataset.i], true); }); });
     await Promise.all(lead.map(function (x) { return put(x); }));
+    /* only a reference to another entry ("v. …") under a headword that is not the word as written: the next nearest too
+       (וְאִדַּכִּי: אדכי is only a reference, דְּכִי is the word) */
+    if (!same && live() && rest.length && $$('.def', list).every(function (d) { return d.textContent.length < 80; })) {
+      await Promise.all(rest.filter(function (x) { return x.d <= rest[0].d + 0.25; }).slice(0, 3).map(function (x) { return put(x); }));
+    }
   }
   TOOLS.jas = function () {
     var b = card('Jastrow', '<button class="x lnk" type="button" data-k="word">All about this word</button>');
