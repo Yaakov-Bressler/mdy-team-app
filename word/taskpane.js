@@ -2212,8 +2212,9 @@
   /* the forms to try, each with how far it is from the word (letters taken off): [form, distance] */
   var JSUF = ['ייהו', 'יהו', 'יהון', 'הון', 'יהם', 'יהן', 'יכם', 'ינו', 'הם', 'הן', 'כם', 'תם', 'תי', 'נו', 'הו', 'הא', 'ים', 'ין', 'ות', 'יה', 'יו', 'יך', 'ם', 'ן', 'ו', 'י', 'ה', 'א', 'ת', 'ך'].map(bare);
   function jasForms(w) {
-    var b = bare(w), out = [], at = {};
-    function add(f, d) { if (f.length < 2) { if (f !== b) return; } else if (f.length === 2 && f !== b) d += 2; if (at[f] == null) { at[f] = out.length; out.push([f, d]); } else if (d < out[at[f]][1]) out[at[f]][1] = d; }
+    /* לָהּ, בֵּיהּ, לְהוּ: the letter itself has the entry */
+    var b = bare(w), out = [], at = {}, P0 = /^[בלכמ](י?ה|י?הו|י?הונ|המ|הנ|ו|י|כ|כמ|כנ|נו|נ)$/.test(b);
+    function add(f, d) { if (f.length < 2) { if (f !== b && !(P0 && f === b[0])) return; } else if (f.length === 2 && f !== b) d += 2; if (at[f] == null) { at[f] = out.length; out.push([f, d]); } else if (d < out[at[f]][1]) out[at[f]][1] = d; }
     var P = [[b, 0]];
     for (var p = b, n = 0; p.length > 2 && n < 4 && 'ובדהלשמכ'.indexOf(p[0]) >= 0;) { p = p.slice(1); n++; P.push([p, n * 0.7]); }
     P.forEach(function (x) {
@@ -2233,6 +2234,7 @@
         var two = f.slice(1).replace(/[וי]/g, ''); if (two.length === 2) { add('נ' + two, d + 1.4); add('י' + two, d + 1.6); }
       }
     });
+    if (P0) add(b[0], 1.5);
     return out.sort(function (a, c) { return a[1] - c[1]; });
   }
   /* another dictionary's headword is of use only if its root letters are in the word (BDB also answers בָּהּ with נָכָה) */
@@ -2258,7 +2260,7 @@
       (L.by[x[0]] || []).forEach(function (h) { add(h, x[1] + (bare(h) === x[0] ? 0 : 0.3)); });
       if (x[0].length > 2) (L.sk[loose(x[0])] || []).forEach(function (h) { add(h, x[1] + 0.5 + 0.6 * Math.max(1, Math.abs(x[0].length - bare(h).length))); });
     });
-    Object.keys(lem).forEach(function (x) { var L = LT[x[0]]; if (L) (L.by[x] || []).forEach(function (h) { add(h, 0.3); }); });
+    Object.keys(lem).forEach(function (x) { var L = LT[x[0]]; if (L) (L.by[x] || []).forEach(function (h) { add(h, 0.25); }); });
     /* the same letters with the same nikkud before the same letters with another */
     var pt = String(w).replace(/[^\u05B0-\u05BC\u05C1\u05C2\u05C7\u05D0-\u05EA]/g, '');
     hits.forEach(function (x) { if (x.h.replace(/[^\u05B0-\u05BC\u05C1\u05C2\u05C7\u05D0-\u05EA]/g, '') === pt) x.d -= 0.05; });
