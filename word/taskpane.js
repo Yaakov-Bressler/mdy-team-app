@@ -19,7 +19,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.9.0';
+  var VERSION = '1.9.1';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -1287,7 +1287,13 @@
       return '<div class="edi" data-i="' + i + '"><div dir="auto"><span class="n">' + (i + 1) + '</span> ' + (v.para && v.para.fn != null ? '<span class="mut">Side note ' + (v.para.fn + 1) + ':</span> ' : '') + '<del>' + hebSpan(v.find) + '</del> → ' + (v.replace ? '<ins>' + mdItal(v.replace) + '</ins>' : '<span class="mut">(taken out)</span>') + '</div>' + (v.why ? '<div class="mut">' + mdLite(esc(v.why)) + '</div>' : '') + '<div class="edw"></div>' +
         '<div class="eda">' + (v.bad ? '' : ok ? '<button class="btn" type="button" data-k="ap">Apply</button>' : '') + (v.para ? '<button class="btn" type="button" data-k="go">Show</button>' : '') + (ok && !v.bad ? '' : '<button class="btn" type="button" data-k="cp">Copy the new text</button>') + '</div></div>';
     }).join('') + '<div class="edf"></div>'), tool = (T === ACL.T ? 'Ask Chaim Levy' : T.who === 'Claude' ? 'Ask Claude' : 'Chaim Levy edits this paragraph') + (max ? ', whole amud' : '');
-    var hd = $('.edh', bx), ft = $('.edf', bx), rows = $$('.edi', bx);
+    var hd = $('.edh', bx), ft = $('.edf', bx), rows = $$('.edi', bx), GONE = 'Those words have been changed since.';
+    /* another edit changed a suggestion's words, or was taken out again and they are back */
+    function there(v, i) {
+      var is = v.para.text.indexOf(v.find) > -1; if ((v.bad && v.bad !== GONE) || is === !v.bad) return;
+      v.bad = is ? '' : GONE; can = V.filter(function (x) { return !x.bad; });
+      rows[i].classList.toggle('in', !is); $('.edw', rows[i]).textContent = v.bad; $$('[data-k=ap],[data-k=go]', rows[i]).forEach(function (x) { x.style.display = is ? '' : 'none'; });
+    }
     function head() {
       var inn = V.filter(function (v) { return v.st === 'in'; }).length, busy = V.some(function (v) { return v.st === 'busy'; }), left = can.filter(function (v) { return v.st !== 'in' && v.st !== 'rej'; }), open = left.length, no = V.filter(function (v) { return v.st === 'rej'; }).length;
       hd.innerHTML = busy ? '<span class="spin"></span> Putting ' + (can.length === 1 ? 'it' : 'them') + ' in…' : inn ? '<b>' + (inn === V.length ? (inn === 1 ? 'In the document' : 'All ' + inn + ' in the document') : inn + ' of ' + V.length + ' in the document') + '</b>, as tracked changes' : no === V.length ? '<b>' + (no === 1 ? 'Rejected' : 'All ' + no + ' rejected') + '</b>' : '<b>' + V.length + ' change' + (V.length === 1 ? '' : 's') + ' for the document</b>';
@@ -1341,7 +1347,7 @@
           if (on) { v.held = v.st; v.st = 'rej'; } else v.st = v.held || '';
           if (a) { a.style.display = on ? 'none' : ''; a.disabled = v.st === 'in'; a.textContent = v.st === 'in' ? 'Applied' : 'Apply'; }
           r.classList.toggle('in', v.st === 'in');
-          if (!on && !v.bad && v.para && !v.st && v.para.text.indexOf(v.find) < 0) { v.bad = 'Those words have been changed since.'; can = can.filter(function (x) { return x !== v; }); $('.edw', r).textContent = v.bad; if (a) a.style.display = 'none'; }
+          if (!on && v.para && !v.st) there(v, i);
           head();
         }
       });
@@ -1349,10 +1355,8 @@
     head();
     T.boxes.push(function (was, now) {
       V.forEach(function (v, i) {
-        if (!v.para || v.bad || v.st || (v.para.text !== was && v.para.text !== now)) return;
-        v.para.text = now; if (now.indexOf(v.find) > -1) return;
-        v.bad = 'Those words have been changed since.'; can = can.filter(function (x) { return x !== v; });
-        rows[i].classList.add('in'); $('.edw', rows[i]).textContent = v.bad; $$('[data-k=ap],[data-k=go]', rows[i]).forEach(function (x) { x.style.display = 'none'; });
+        if (!v.para || (v.bad && v.bad !== GONE) || v.st || (v.para.text !== was && v.para.text !== now)) return;
+        v.para.text = now; there(v, i);
       });
       head();
     });
