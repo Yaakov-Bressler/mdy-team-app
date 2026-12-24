@@ -19,7 +19,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.9.1';
+  var VERSION = '1.9.2';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -236,7 +236,7 @@
   }
   function drawWho() {
     var w = $('#waWho'); if (!w) return;
-    if (fresh('sp') || fresh('id')) { w.textContent = A.name || A.user || 'Signed in'; w.title = A.user || ''; return; }
+    if (fresh('sp') || fresh('id')) { w.textContent = ''; $('#waSet').title = 'Settings · signed in as ' + (A.name || A.user || ''); return; }
     w.innerHTML = '<button type="button">Sign in</button>';
     $('button', w).addEventListener('click', function () { signIn(this); });
   }
@@ -654,18 +654,45 @@
      pulled the selection back into the document. Now a change is first read passively (Office's getSelectedDataAsync, which
      never moves the selection): with only a cursor and nothing picked (typing in the text or in a comment) the add-in leaves
      Word alone; it reads only when words are picked. Word for the web is unchanged. */
-  function onPC() { var p = platform(); return !TEST && !!p && p !== 'OfficeOnline'; }
+  function onPC() { var p = platform(); return (!TEST || TEST.pc) && !!p && p !== 'OfficeOnline'; }
   function passiveSel() {
     return new Promise(function (res) {
       try { Office.context.document.getSelectedDataAsync(Office.CoercionType.Text, function (r) { res(r && r.status === 'succeeded' ? String(r.value == null ? '' : r.value) : null); }); }
       catch (e) { res(null); }
     });
   }
+  /* YB 24 Dec: "I'm having a really hard time selecting text in word". With words picked the reads still ran, also in the
+     middle of a drag that paused for a moment. Now Word on a computer is never read with Word.run because the selection
+     changed: the picked words come from the passive read alone (S.lite). Their paragraph, italics and tracked deletions are
+     read once the mouse is in the pane or a tool that needs them opens (settle), when nobody is dragging in the document. */
+  var PARA_TOOLS = { cl: 1, hist: 1, chk: 1, src: 1 }, settleP = null;
   async function selChanged() {
-    if (onPC()) { var t = await passiveSel(); if (t === null || !t.replace(/\s+/g, '')) return; }
-    pickUp();
+    if (!onPC()) return pickUp();
+    var t = await passiveSel();
+    t = t === null ? '' : clean(t).replace(/\s+/g, ' ').trim();
+    S.away = !t;   /* only a cursor: typing, perhaps in a comment */
+    if (!t || t.length > 2000) return;
+    if (t === S.pick) { S.lite = true; return; }   /* the same words, perhaps in another paragraph */
+    S.pick = S.pickMd = t; S.rich = null; S.at = Date.now(); S.lite = true;
+    drawPicked(); drawActs();
+    if (!PARA_TOOLS[S.tool]) afterPick();
   }
-  function onSelection() { clearTimeout(selT); selT = setTimeout(selChanged, 220); }
+  function settle() {
+    if (!S.lite) return Promise.resolve();
+    if (!settleP) settleP = withTimeout(settleNow(), 4000).then(null, function () { }).then(function () { settleP = null; });
+    return settleP;
+  }
+  async function settleNow() {
+    var was = S.pick, s; try { s = await readSelection(); } catch (e) { return; }
+    if (!S.lite || S.pick !== was) return;   /* something else was picked meanwhile */
+    var t = s.text.replace(/\s+/g, ' ').trim(), q = quick().join();
+    S.lite = false; S.para = s.para;
+    if (t && t.length <= 2000) { S.pick = t; S.rich = s.rich || null; S.pickMd = S.rich ? marked(S.rich, t) : t; drawPicked(); }
+    /* the buttons are drawn again only when they change: one of them may be under the mouse */
+    if (quick().join() !== q) drawActs();
+    if (pref('follow') && FOLLOW[S.tool] && (PARA_TOOLS[S.tool] || S.pick !== was)) FOLLOW[S.tool]();
+  }
+  function onSelection() { clearTimeout(selT); selT = setTimeout(selChanged, onPC() ? 350 : 220); }
   /* force: read it even if it is the same (a shortcut from the document); a click into a paragraph (nothing picked)
      still sets the paragraph, for History and Sources */
   async function pickUp(force) {
@@ -674,12 +701,17 @@
     var t = s.text.replace(/\s+/g, ' ').trim();
     if (!t && s.para && s.para !== S.para) { S.para = s.para; if (pref('follow') && (S.tool === 'hist' || S.tool === 'cl') && FOLLOW[S.tool]) FOLLOW[S.tool](); return; }
     if (t.length < 1 || t.length > 2000 || (t === S.pick && force !== true)) return;
-    S.pick = t; S.para = s.para; S.at = Date.now(); S.rich = s.rich || null; S.pickMd = S.rich ? marked(S.rich, t) : t;
+    S.pick = t; S.lite = false; S.para = s.para; S.at = Date.now(); S.rich = s.rich || null; S.pickMd = S.rich ? marked(S.rich, t) : t;
     drawPicked(); drawActs();
-    if (force !== true && pref('follow') && S.tool && FOLLOW[S.tool]) FOLLOW[S.tool]();
+    if (force !== true) afterPick();
+  }
+  /* new words are picked: the open tool follows, or their Definition opens */
+  function afterPick() {
+    var t = S.pick;
+    if (pref('follow') && S.tool && FOLLOW[S.tool]) FOLLOW[S.tool]();
     /* one to three words: their Definition opens by itself, unless a tool that follows the selection is open. English words
        only from the menu: clicking a line of a list (House spellings, All comments) picks words too, and must not close it */
-    else if (force !== true && pref('wordAuto') && words(t) <= 3 && !(S.tool && FOLLOW[S.tool]) && (isHeb(t) || (!S.tool && /[A-Za-z]{2}/.test(t)))) open(defKind());
+    else if (pref('wordAuto') && words(t) <= 3 && !(S.tool && FOLLOW[S.tool]) && (isHeb(t) || (!S.tool && /[A-Za-z]{2}/.test(t)))) open(defKind());
   }
   function drawPicked() {
     if (!S.pick) {
@@ -699,6 +731,7 @@
   function lookKind() { return !S.pick || (!isHeb(S.pick) && words(S.pick) <= 3) ? 'def' : isHeb(S.pick) ? 'rend' : 'check'; }
   var TOOLS = {}, FOLLOW = {};
   function open(k, arg) {
+    if (S.lite && !/^(def|word|jas|signin|set|help|home|faq)$/.test(k)) { settle().then(function () { if (S.lite) { S.lite = false; S.para = ''; } open(k, arg); }); return; }
     S.tool = k; drawActs(); window.scrollTo(0, 0);
     parkAll(k === 'look' || k === 'check' || k === 'ws' ? 'ws' : k);
     panel.innerHTML = '';
@@ -728,7 +761,7 @@
   }
   /* back to the menu: no tool open (‹ Menu, or the × on a card), and with clearPick no picked words either */
   function closeTool() { S.tool = null; parkAll(null); panel.innerHTML = ''; panel.style.minHeight = ''; drawActs(); window.scrollTo(0, 0); }
-  function clearPick() { S.pick = ''; S.rich = null; S.pickMd = ''; closeTool(); drawPicked(); }
+  function clearPick() { S.pick = ''; S.lite = false; S.rich = null; S.pickMd = ''; closeTool(); drawPicked(); }
 
   /* ---------- FIND (this document) ---------- */
   TOOLS.find = function () {
@@ -832,7 +865,7 @@
   function allPath(u) { try { return decodeURIComponent(new URL(u).pathname); } catch (e) { return String(u || ''); } }
   /* Find in this document, then go to the first place (Find in all amudim's "Go to it" and "Open at this place") */
   async function goToWords(q) {
-    S.pick = q; S.rich = null; S.pickMd = q; drawPicked(); open('find');
+    S.pick = q; S.lite = false; S.rich = null; S.pickMd = q; drawPicked(); open('find');
     for (var n = 0; n < 40; n++) {
       await new Promise(function (r) { setTimeout(r, 150); });
       var h = $('.wa-panel .res .hit'); if (h) { h.click(); return; }
@@ -1010,7 +1043,7 @@
       res.innerHTML = '<section class="wsec" data-s="ours"><h4>Our Definitions list</h4><div class="wb"><p class="mut"><span class="spin"></span></p></div></section>' +
         '<section class="wsec" data-s="dict"><h4>Dictionary <span class="dcs">' + DICT.map(function (d) { return '<button type="button" class="chip" data-d="' + d[0] + '">' + d[1] + '</button>'; }).join('') + '</span></h4><div class="wb"></div></section>' +
         '<div class="row wrap"><button class="btn" type="button" data-g="guide">Search the Guide</button><button class="btn" type="button" data-g="ai">Ask Claude</button></div>';
-      $$('[data-g]', res).forEach(function (x) { x.addEventListener('click', function () { if (!S.pick || defWord(S.pick) !== w) { S.pick = w; S.rich = null; S.pickMd = w; drawPicked(); } open(x.dataset.g); }); });
+      $$('[data-g]', res).forEach(function (x) { x.addEventListener('click', function () { if (!S.pick || defWord(S.pick) !== w) { S.pick = w; S.lite = false; S.rich = null; S.pickMd = w; drawPicked(); } open(x.dataset.g); }); });
       ours(w, live); dict(pref('defDict'), w, live);
       $$('[data-d]', res).forEach(function (x) { x.addEventListener('click', function () { setPref('defDict', x.dataset.d); dict(x.dataset.d, w, live); }); });
     }
@@ -1580,7 +1613,7 @@
   }
   /* Claude's light Markdown (already escaped): **bold**, *italics*, "- " bullets */
   function mdLite(h) {
-    return h.replace(/\*\*([^*\n]+?)\*\*/g, '<b>$1</b>').replace(/(^|[\s(\[“‘"'—–\-;])\*([^*\s][^*\n]*?)\*(?=[\s.,;:!?)\]”’"'—–\-&]|$)/gm, '$1<i>$2</i>')
+    return h.replace(/\*\*((?:[^*\n]|\*(?!\*)[^*\n]+\*(?!\*))+?)\*\*/g, '<b>$1</b>').replace(/(^|[\s(\[“‘"'—–\-;>])\*([^*\s][^*\n]*?)\*(?=[\s.,;:!?)\]”’"'—–\-&<]|$)/gm, '$1<i>$2</i>')
       .replace(/^[ \t]*[-•][ \t]+/gm, '• ').replace(/^#{1,4}[ \t]+(.*)$/gm, '<b>$1</b>');
   }
   /* *italics* in a suggestion, shown as italics */
@@ -3115,7 +3148,7 @@
     var bar = $('#waBar'); if (!bar) return;
     if (info == null && S.doc && S.doc.amud && !spOk) info = 'out';
     var D = S.doc || {}, s = info && info.s, f = info && info.f;
-    var line = D.amud ? (s ? '<b>' + esc(s.stage || '') + '</b>' + (s.due || f.due ? ' · ' + esc(s.due || f.due) : '') + (f.title ? ' · ' + esc(shortT(f.title, 40)) : '') : (info === false ? 'Not on your desk' + (S.trk && S.trk.amud === D.amud && S.trk.stage ? ' · <b>' + esc(S.trk.stage) + '</b>' + (S.trk.since ? ' since ' + esc(new Date(S.trk.since).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })) : '') : '') : info === 'out' ? 'Sign in to see its stage and deadline' : '<span class="spin"></span> reading your desk…')) : 'Open an amud’s file to see its stage and deadline';
+    var line = D.amud ? (s ? '<b>' + esc(s.stage || '') + '</b>' + (/\d/.test(s.due || f.due || '') ? ' · ' + esc(s.due || f.due) : '') : (info === false ? 'Not on your desk' + (S.trk && S.trk.amud === D.amud && S.trk.stage ? ' · <b>' + esc(S.trk.stage) + '</b>' + (S.trk.since ? ' since ' + esc(new Date(S.trk.since).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })) : '') : '') : info === 'out' ? 'Sign in to see its stage and deadline' : '<span class="spin"></span> reading your desk…')) : 'Open an amud’s file to see its stage and deadline';
     bar.innerHTML = '<div class="ab-l" title="' + esc(s ? s.stage + ' · ' + (s.due || f.due || '') + ' · ' + (f.title || '') : '') + '">' + line + '</div><div class="ab-b">' +
       '<button type="button" data-a="desk" title="My Desk in the pane (Ctrl+Alt+Shift+D)">Desk</button>' +
       (D.amud ? '<button type="button" data-a="submit" title="Hand this amud in through My Desk (Ctrl+Alt+Shift+U)">Submit</button>' : '') +
@@ -3604,23 +3637,19 @@
     })['catch'](function () { });
   }
 
-  /* the line above Picked: on an original, the offer to make my copy; on my copy, that it is mine */
+  /* above Picked, on an original: the offer to make my copy. On my copy: the green mark beside the amud's name */
   function drawCopy() {
     var box = $('#waCopy'); if (!box) return;
     var D = S.doc || {};
-    if (!D.path) { box.innerHTML = ''; return; }
-    if (inCopies(D.path)) {
-      box.className = 'wa-copy mine';
-      box.innerHTML = '<span>✎ <b>Your copy.</b> Only you can see it; the original stays as it was.</span><button type="button" class="lnk" data-k="shelf">My shelf</button>';
-    } else {
-      var hid = false; try { hid = sessionStorage.getItem('mdyWAnocopy') === D.path; } catch (e) { }
-      if (S.copyMade) { box.className = 'wa-copy offer'; box.innerHTML = '<span><b>Your copy is open in its own ' + (onWeb() ? 'tab' : 'window') + '.</b> This one is still the original: close it so you don’t edit the original by mistake.</span><button type="button" class="lnk" data-k="shelf">My shelf</button>'; }
-      else if (!pref('copyOffer') || hid || !D.amud || !D.path || /^\/Shared Documents\/Claude\//i.test(D.path)) { box.innerHTML = ''; box.className = 'wa-copy'; return; }
-      else {
+    $('#waMine').hidden = !(D.path && inCopies(D.path));
+    if (!D.path || inCopies(D.path)) { box.innerHTML = ''; box.className = 'wa-copy'; return; }
+    var hid = false; try { hid = sessionStorage.getItem('mdyWAnocopy') === D.path; } catch (e) { }
+    if (S.copyMade) { box.className = 'wa-copy offer'; box.innerHTML = '<span><b>Your copy is open in its own ' + (onWeb() ? 'tab' : 'window') + '.</b> This one is still the original: close it so you don’t edit the original by mistake.</span><button type="button" class="lnk" data-k="shelf">My shelf</button>'; }
+    else if (!pref('copyOffer') || hid || !D.amud || !D.path || /^\/Shared Documents\/Claude\//i.test(D.path)) { box.innerHTML = ''; box.className = 'wa-copy'; return; }
+    else {
       box.className = 'wa-copy offer';
       box.innerHTML = '<span><b>This is the original.</b> Work on your own copy instead: it goes on your shelf, as in the site’s Editing Workshop.</span>' +
         '<span class="cb"><button type="button" class="btn pri" data-k="mk">Make my copy</button><button type="button" class="lnk" data-k="no">Not now</button></span>';
-      }
     }
     $$('[data-k]', box).forEach(function (x) { x.addEventListener('click', function () {
       var k = x.dataset.k;
@@ -4620,13 +4649,16 @@
   }
   /* on the line above an open tool the names are short, so that they stay on one line */
   var SHORT = { src: 'Sources', aic: 'AI comments', cl: 'Chaim Levy edits', ai: 'Ask Claude', sht: 'Daf & Mesivta', guide: 'Guide', fix: 'Replace', rend: 'Renderings', check: 'Check', cmt: 'Comment', all: 'All amudim', acl: 'Chaim Levy', ready: 'Submit check', go: 'Open amud' };
-  function quickBtn(k) { var x = regOf(k), why = lacks(k), nm = SHORT[k] && (S.tool || /^(aic|cl|ai|sht)$/.test(k)) ? SHORT[k] : x[1]; return '<button type="button" data-x="' + k + '"' + (menuId(S.tool) === k ? ' class="on"' : why ? ' class="dim"' : '') + (why ? ' data-why="' + esc(why) + '"' : '') + ' title="' + esc(toolTip(x)) + '">' + esc(nm) + '</button>'; }
+  var MENU_NAME = { check: 'Check passage', cmt: 'Word comment' };   /* one line on a menu button */
+  function quickBtn(k) { var x = regOf(k), why = lacks(k), nm = !S.tool && MENU_NAME[k] || (SHORT[k] && (S.tool || /^(aic|cl|ai|sht)$/.test(k)) ? SHORT[k] : x[1]); return '<button type="button" data-x="' + k + '"' + (menuId(S.tool) === k ? ' class="on"' : why ? ' class="dim"' : '') + (why ? ' data-why="' + esc(why) + '"' : '') + ' title="' + esc(toolTip(x)) + '">' + esc(nm) + '</button>'; }
   function drawActs() {
     $('#wa').classList.toggle('tool', !!S.tool);
     if (S.tool) {
+      if (pref('menuNews')) setPref('menuNews', false);   /* the note about the new menu has done its work */
       acts.className = 'wa-acts bar'; acts.style.top = ($('.wa-top').offsetHeight - 1) + 'px';
-      acts.innerHTML = '<button type="button" class="back" data-x="menu" title="Back to the menu">‹ Menu</button><div class="qk">' + quick().map(quickBtn).join('') + '</div>';
-      wireMenu(acts); return;
+      /* not the open tool itself: its card has its name */
+      acts.innerHTML = '<button type="button" class="back" data-x="menu" title="Back to the menu">‹ Menu</button><div class="qk">' + quick().filter(function (k) { return k !== menuId(S.tool); }).map(quickBtn).join('') + '</div>';
+      wireMenu(acts); fitQuick(); return;
     }
     var pins = (pref('pins') || []).map(function (k) { return k === 'word' || k === 'look' ? 'def' : k; }).filter(function (k, i, a) { return regOf(k) && a.indexOf(k) === i; }), sec = pref('sec');
     acts.className = 'wa-acts';
@@ -4656,6 +4688,12 @@
     inp.value = S.menuQ || ''; list();
     inp.addEventListener('input', list);
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { var f = $('.mb', box); if (f) f.click(); } else if (e.key === 'Escape' && inp.value) { e.preventDefault(); inp.value = ''; list(); } });
+  }
+  /* only the buttons that fit whole on the line; the rest are in the menu */
+  function fitQuick() {
+    var q = $('.wa-acts.bar .qk'); if (!q) return;
+    var B = $$('button', q); B.forEach(function (x) { x.hidden = false; });
+    B.forEach(function (x) { x.hidden = x.offsetLeft + x.offsetWidth > q.clientWidth + 1; });
   }
   function wireMenu(root) {
     $$('[data-x]', root).forEach(function (b) { if (b.__w) return; b.__w = 1; b.addEventListener('click', function () { if (b.dataset.why) return status(b.dataset.why + '.', false, 5000); S.menuQ = ''; act(b.dataset.x, S.pick && b.dataset.x === 'acl' ? 'pick' : undefined); }); });
@@ -4786,11 +4824,11 @@
     };
     var tools = [];
     SECS.forEach(function (tb) { tools.push(['§', tb[1]]); REG().forEach(function (x) { if (x[2] === tb[0]) tools.push([x[1], x[3] + (MORE[x[0]] ? '. ' + MORE[x[0]] : '')]); }); });
-    b.innerHTML = '<details class="hs" open><summary>Getting started</summary><ol><li>Open an amud’s file in Word. Its name tells the pane which amud it is (BER17a…), shown under the title.</li><li>Press <b>Sign in</b> once with your Aleh Zayis account. Word remembers it.</li><li><b>Pick words</b> in the document: double-click a word or drag over a phrase. They show at the top of the pane, and one to three words open their Definition.</li><li>Press a button below them. With <i>Follow my selection</i> on (Settings), picking new words runs the open tool again.</li></ol></details>' +
+    b.innerHTML = '<details class="hs" open><summary>Getting started</summary><ol><li>Open an amud’s file in Word. Its name tells the pane which amud it is (BER17a…), shown at the top.</li><li>Press <b>Sign in</b> once with your Aleh Zayis account. Word remembers it.</li><li><b>Pick words</b> in the document: double-click a word or drag over a phrase. They show at the top of the pane, and one to three words open their Definition.</li><li>Press a button below them. With <i>Follow my selection</i> on (Settings), picking new words runs the open tool again.</li></ol></details>' +
       '<details class="hs" open><summary>The tools</summary><p>The menu has six sections; click one to open it. Above them are the few tools that fit what you picked, and a box that finds any tool by name. An open tool takes the menu’s place: <b>‹ Menu</b> at its top left (or ×) goes back. <b>☆</b> beside a tool keeps it at the top of the menu. A dimmed tool cannot work on what is picked, and says what it needs. <b>×</b> beside your picked words clears them.</p>' + tools.map(function (t) { return t[0] === '§' ? '<h4>' + esc(t[1]) + '</h4>' : '<p><b>' + esc(t[0]) + '</b>: ' + esc(t[1]) + '</p>'; }).join('') + '</details>' +
       '<details class="hs" open><summary>Rejecting a suggestion</summary><p>Every change Claude or Chaim Levy suggests has a <b>Reject</b> button, and so has an AI comment (it is then marked resolved). Write why, if you like. A change already applied is taken out of the document; when Word cannot do that, the pane says so and you reject it there. He will not suggest it again while Word stays open.</p><p>Rejections and reasons are saved with your name in <a target="_blank" rel="noopener" href="' + esc(SITE + '/Lists/Rejected%20Edits/AllItems.aspx') + '">a log</a>. You see your own; R’ Bressler sees them all. Claude goes over it twice a week to see which of his habits to change. <b>Undo</b> takes a rejection back.</p></details>' +
       '<details class="hs"><summary>Your amud: the bar under the title</summary><p>It shows the amud’s stage and deadline from your desk. <b>Desk</b> opens your own My Desk in the pane, the same as on the site. <b>Submit</b> hands this document in through My Desk’s own form: the amud and the file are filled in for you; check the stage, add a note and press Send. Before it is handed in, the Hebrew guard repairs nikkud marks Word for the web split off (only in the copy handed in). <b>Next ›</b> opens the next amud on your desk, in a new tab.</p></details>' +
-      '<details class="hs" open><summary>Your own copy and your shelf</summary><p>Opening an amud from the desk in the pane, or pressing <b>Next ›</b>, makes your own copy of its latest file (or opens the one you already have) and puts it on your shelf, the same shelf as on the site. The original is never touched. When the document open is an original, the line under the title offers <b>Make my copy</b>. <b>Submit</b> from your copy hands it in through My Desk as usual. My work › My shelf lists your copies. Settings can switch both off.</p></details>' +
+      '<details class="hs" open><summary>Your own copy and your shelf</summary><p>Opening an amud from the desk in the pane, or pressing <b>Next ›</b>, makes your own copy of its latest file (or opens the one you already have) and puts it on your shelf, the same shelf as on the site. The original is never touched. When the document open is an original, the pane offers <b>Make my copy</b>; on your own copy, <b>✎ Your copy</b> shows beside the amud (click it for your shelf). <b>Submit</b> from your copy hands it in through My Desk as usual. My work › My shelf lists your copies. Settings can switch both off.</p></details>' +
       '<details class="hs" open><summary>Keyboard shortcuts</summary><p class="mut">Ctrl+Alt+Shift with a letter (on a Mac, ⌘+⌥+⇧). They work in the pane, and in the document once R’ Bressler has put up the add-in’s newest file.</p><table class="keys">' +
       KEYS.map(function (k) { return '<tr><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>' + k[0] + '</kbd></td><td>' + esc(k[2]) + '</td></tr>'; }).join('') + '<tr><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd></td><td>Open this pane (from the document)</td></tr><tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>Send to Claude (in Ask Claude)</td></tr></table></details>' +
       '<details class="hs"><summary>Signing in and your account</summary><p>Use your Aleh Zayis account (…@alehzayismdy.onmicrosoft.com) in Word: the Workshop button is then on the Home tab by itself (in Word in the browser it may sit under the ⋯ at the right end of the ribbon). Signed in to Word with a personal account? Word in the browser can still take it: download <a target="_blank" rel="noopener" href="https://yaakov-bressler.github.io/mdy-team-app/word/manifest.xml">the add-in file</a>, then Home › Add-ins › More Settings › Upload My Add-in and choose it (once per browser).</p><p>The pane only reads or changes what you already can on the site. It reads the document when you pick words or press a button. Claude’s and Chaim Levy’s changes go in only when you press Apply or tell them to, as tracked changes under your name.</p></details>' +
@@ -4804,10 +4842,13 @@
     wireOut();
     sefEnDraw();
     document.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('.sfen-b')) setPref('sefEn', !pref('sefEn')); });
+    document.documentElement.addEventListener('pointerenter', function (e) { if (!e.buttons && !S.away) settle(); });
+    window.addEventListener('resize', fitQuick);
     $('#waSet').addEventListener('click', function () { open('set'); });
     $('#waHelp').addEventListener('click', function () { open('help'); });
+    $('#waMine').addEventListener('click', function () { open('shelf'); });
     S.doc = docInfo();
-    $('#waAmud').textContent = S.doc.amud || S.doc.name || '';
+    $('#waAmud').textContent = S.doc.amud || S.doc.name || 'Editing Workshop';
     $('#waAmud').title = S.doc.name || '';
     drawPicked(); drawActs(); drawWho(); drawBar(null); drawCopy();
     S.tool = null;
