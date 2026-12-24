@@ -19,7 +19,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.8.0';
+  var VERSION = '1.8.1';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -970,11 +970,21 @@
   function dictLook(k, w) {
     var id = k + '|' + w; if (dictC[id]) return dictC[id];
     dictC[id] = (k === 'wk' ? async function () {
-      async function page(x) { var j = await dictGet('https://en.wiktionary.org/api/rest_v1/page/definition/' + encodeURIComponent(x.replace(/ /g, '_'))); return ((j || {}).en || []).map(function (p) { return { pos: p.partOfSpeech, defs: (p.definitions || []).map(function (d) { return plainHtml(d.definition); }).filter(Boolean) }; }).filter(function (p) { return p.defs.length; }); }
+      /* language codes and letters ("Symbol") are left out, and the etymologies' repeated parts of speech are one list */
+      async function page(x) {
+        var j = await dictGet('https://en.wiktionary.org/api/rest_v1/page/definition/' + encodeURIComponent(x.replace(/ /g, '_'))), by = {}, out = [];
+        ((j || {}).en || []).forEach(function (p) {
+          if (/symbol|letter|punctuation/i.test(p.partOfSpeech || '')) return;
+          var D = (p.definitions || []).map(function (d) { return plainHtml(d.definition); }).filter(Boolean); if (!D.length) return;
+          if (!by[p.partOfSpeech]) out.push(by[p.partOfSpeech] = { pos: p.partOfSpeech, defs: [] });
+          by[p.partOfSpeech].defs = by[p.partOfSpeech].defs.concat(D);
+        });
+        return out;
+      }
       var lw = w.toLowerCase().replace(/’/g, "'"), G = await page(lw); if (!G.length && lw !== w) G = await page(w.replace(/’/g, "'"));
-      /* only "plural of …": the word itself too */
-      var F = G.length && G.every(function (p) { return p.defs.every(wikForm); }) ? wikForm(G[0].defs[0]) : '';
-      if (F && F.toLowerCase() !== lw) { var B = await page(F); B.forEach(function (p) { p.of = F; }); G = G.concat(B); }
+      /* only "plural of …", or a verb that is only a form ("means": of mean): the word itself too */
+      var all = G.every(function (p) { return p.defs.every(wikForm); }), f = G.filter(function (p) { return p.defs.every(wikForm) && (all || p.pos === 'Verb'); })[0], F = f ? wikForm(f.defs[0]) : '';
+      if (F && F.toLowerCase() !== lw) { var B = (await page(F)).filter(function (p) { return all || p.pos === 'Verb'; }); B.forEach(function (p) { p.of = F; }); G = G.concat(B); }
       return G;
     } : async function () {
       var key = (await hsList()).mwKey; if (!key) throw new Error('no key');
