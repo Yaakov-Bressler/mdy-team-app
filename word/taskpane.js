@@ -19,7 +19,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.9.2';
+  var VERSION = '1.9.3';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -272,15 +272,33 @@
      out in the word as simply asterisks"): the runs of a range's OOXML as [text, italic] pieces (deleted runs have only
      w:delText, so they drop out by themselves); *marks* for Claude; and writing *marked* text back as real italics ---------- */
   function xmlText(s) { return s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&'); }
-  function ooxmlRuns(x) {
+  /* is a run in italics? pr: its own properties, para: its paragraph's style. What a tracked formatting change remembers of
+     before does not count: italics taken off still stood there as italics (YB 25 Dec: "he doesn't see italics") */
+  function rprItal(pr, para, st) {
+    pr = String(pr || '').replace(/<w:rPrChange\b[\s\S]*?(?:<\/w:rPrChange>|$)/g, '');
+    var i = /<w:i(?:\s+w:val="([^"]*)")?\s*\/>/.exec(pr); if (i) return !/^(0|false|off)$/i.test(i[1] || '');
+    var c = /<w:rStyle\s+w:val="([^"]*)"/.exec(pr); return !!(st && st[para]) !== !!(st && c && st[c[1]]);
+  }
+  /* the styles of a package that are in italics: { id: true } */
+  function italStyles(x) {
+    var own = {}, base = {}, out = {}, m, re = /<w:style\s([^>]*)>([\s\S]*?)<\/w:style>/g, a = x.indexOf('<w:styles'); if (a < 0) return out;
+    x = x.slice(a, x.indexOf('</w:styles>', a));
+    while ((m = re.exec(x))) {
+      var id = /w:styleId="([^"]*)"/.exec(m[1]), b = /<w:basedOn\s+w:val="([^"]*)"/.exec(m[2]); if (!id || !/w:type="(paragraph|character)"/.test(m[1])) continue;
+      var i = /<w:i(?:\s+w:val="([^"]*)")?\s*\/>/.exec(m[2]); own[id[1]] = i ? !/^(0|false|off)$/i.test(i[1] || '') : null; base[id[1]] = b && b[1];
+    }
+    Object.keys(own).forEach(function (k) { var q = k, n = 0; while (q && own[q] === null && n++ < 12) q = base[q]; if (own[q]) out[k] = true; });
+    return out;
+  }
+  function ooxmlRuns(x, st) {   /* st: italStyles of the package, when x is only a part of it */
     /* only the document's body: Word's package goes on with the comments, footnotes and styles parts, whose text would
        spoil the match with the range's text (then no italics at all: seen in Word on the web next to a comment) */
-    x = String(x || ''); var b = x.indexOf('<w:body'), z = x.indexOf('</w:body>'); if (b > -1) x = x.slice(b, z > b ? z : undefined);
-    x = x.replace(/<w:moveFrom\b[\s\S]*?<\/w:moveFrom>/g, '');
-    var out = [], re = /<w:r[ >][\s\S]*?<\/w:r>/g, m;
+    x = String(x || ''); st = st || italStyles(x); var b = x.indexOf('<w:body'), z = x.indexOf('</w:body>'); if (b > -1) x = x.slice(b, z > b ? z : undefined);
+    x = x.replace(/<w:moveFrom\b[\s\S]*?<\/w:moveFrom>/g, '').replace(/<w:([rp]PrChange)\b[\s\S]*?<\/w:\1>/g, '');
+    var out = [], re = /<w:r[ >][\s\S]*?<\/w:r>|<w:pStyle\s+w:val="([^"]*)"|<\/w:p>/g, m, para = '';
     while ((m = re.exec(x))) {
-      var r = m[0], pr = /<w:rPr>([\s\S]*?)<\/w:rPr>/.exec(r), it = false;
-      if (pr) { var i = /<w:i(?:\s+w:val="([^"]*)")?\s*\/>/.exec(pr[1]); it = !!i && !/^(0|false|off)$/i.test(i[1] || ''); }
+      if (!/^<w:r[ >]/.test(m[0])) { para = m[1] || ''; continue; }
+      var r = m[0], pr = /<w:rPr>([\s\S]*?)<\/w:rPr>/.exec(r), it = rprItal(pr && pr[1], para, st);
       var t = '', tr = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:t\s*\/>|<w:tab\/>|<w:(?:br|cr)\/>/g, k;
       while ((k = tr.exec(r))) t += k[1] != null ? xmlText(k[1]) : /tab/.test(k[0]) ? '\t' : /<w:t/.test(k[0]) ? '' : '\n';
       if (!t) continue;
@@ -292,19 +310,26 @@
   function marked(pieces, plain) {
     pieces = fitRuns(pieces, plain);
     if (!pieces) return null;
-    return clean(pieces.map(function (p) { if (!p[1] || !p[0].trim()) return p[0]; var a = /^\s*/.exec(p[0])[0], z = /\s*$/.exec(p[0])[0]; return a + '*' + p[0].trim() + '*' + z; }).join(''));
+    /* one stretch of italics in several runs is one pair of marks, and a comma alone in italics gets none */
+    var J = []; pieces.forEach(function (p, i) {
+      var word = /[\p{L}\p{N}]/u.test(p[0]), n = pieces[i + 1], it = p[1] ? word : !p[0].trim() && !/\n/.test(p[0]) && !!J.length && J[J.length - 1][1] && !!n && n[1] && /[\p{L}\p{N}]/u.test(n[0]);
+      if (J.length && J[J.length - 1][1] === it) J[J.length - 1][0] += p[0]; else J.push([p[0], it]);
+    });
+    return clean(J.map(function (p) { if (!p[1] || !p[0].trim()) return p[0]; var a = /^\s*/.exec(p[0])[0], z = /\s*$/.exec(p[0])[0]; return a + '*' + p[0].trim() + '*' + z; }).join(''));
   }
   /* the runs' italics laid over the text Word gave for the range: the two can differ by a footnote number, a field or
      spacing, so each character of the text takes the italics of the same character in the runs (null when they do not
      match well enough, or nothing is in italics) */
   /* every letter of a package's body with whether a tracked change struck it out; paragraphs are parted by a line break */
-  function ooxmlLetters(x) {
-    x = String(x || ''); var b = x.indexOf('<w:body'), z = x.indexOf('</w:body>'); if (b > -1) x = x.slice(b, z > b ? z : undefined);
-    x = x.replace(/<w:rPrChange\b[\s\S]*?<\/w:rPrChange>/g, '');
-    var full = '', del = [], ital = [], it = false, out = 0, m, re = /<w:rPr>([\s\S]*?)<\/w:rPr>|<w:r[ >]|<w:(?:del|moveFrom)(?:\s[^>]*)?>|<\/w:(?:del|moveFrom)>|<w:(?:t|delText)(?:\s[^>]*)?>([^<]*)<\/w:(?:t|delText)>|<w:tab\/>|<w:(?:br|cr)\/>|<\/w:p>/g;
+  function ooxmlLetters(x, st) {
+    x = String(x || ''); st = st || italStyles(x); var b = x.indexOf('<w:body'), z = x.indexOf('</w:body>'); if (b > -1) x = x.slice(b, z > b ? z : undefined);
+    x = x.replace(/<w:([rp]PrChange)\b[\s\S]*?<\/w:\1>/g, '');
+    var full = '', del = [], ital = [], it = false, para = '', out = 0, m, re = /<w:rPr>([\s\S]*?)<\/w:rPr>|<w:r[ >]|<w:(?:del|moveFrom)(?:\s[^>]*)?>|<\/w:(?:del|moveFrom)>|<w:(?:t|delText)(?:\s[^>]*)?>([^<]*)<\/w:(?:t|delText)>|<w:tab\/>|<w:(?:br|cr)\/>|<w:pStyle\s+w:val="([^"]*)"\s*\/>|<\/w:p>/g;
     while ((m = re.exec(x))) {
-      if (/^<w:r[ >]/.test(m[0])) { it = false; continue; }
-      if (m[1] != null) { var i0 = /<w:i(?:\s+w:val="([^"]*)")?\s*\/>/.exec(m[1]); it = !!i0 && !/^(0|false|off)$/i.test(i0[1] || ''); continue; }
+      if (/^<w:r[ >]/.test(m[0])) { it = rprItal('', para, st); continue; }
+      if (m[1] != null) { it = rprItal(m[1], para, st); continue; }
+      if (m[3] != null) { para = m[3]; continue; }
+      if (m[0] === '</w:p>') para = '';
       var k = m[0], t = m[2] != null ? xmlText(m[2]) : /^<w:tab/.test(k) ? '\t' : /^<w:(br|cr)|^<\/w:p>/.test(k) ? '\n' : '';
       if (!t) { if (/^<\//.test(k)) out = Math.max(0, out - 1); else if (!/\/>$/.test(k) && /^<w:(del|moveFrom)[\s>]/.test(k)) out++; continue; }
       full += t; for (var i = 0; i < t.length; i++) { del.push(out > 0); ital.push(it); }
@@ -340,7 +365,7 @@
     odd = odd.filter(function (i) { return !R[i].ok; }); if (!odd.length) return R;
     try {   /* the document's own package holds every side note */
       var D = ctx.document.body.getOoxml(); await ctx.sync();
-      var all = (String(D.value || '').match(/<w:footnote [\s\S]*?<\/w:footnote>/g) || []).map(ooxmlLetters); noteDiag.push('notes in package: ' + all.length);
+      var st = italStyles(String(D.value || '')), all = (String(D.value || '').match(/<w:footnote [\s\S]*?<\/w:footnote>/g) || []).map(function (f) { return ooxmlLetters(f, st); }); noteDiag.push('notes in package: ' + all.length);
       odd.forEach(function (i) { var h = all.map(function (o) { return fits(o, items[i].text); }).filter(Boolean); if (h.length === 1) R[i] = h[0]; });
       if (R.every(function (x) { return x.ok; })) noteDiag = [];
     } catch (e) { noteDiag.push('package: ' + (e && e.message || e)); }
@@ -356,6 +381,12 @@
   }
   function fitRuns(pieces, plain) {
     if (!pieces || !pieces.length || !pieces.some(function (p) { return p[1] && p[0].trim(); })) return null;
+    var I = italOf(pieces, plain), P = clean(plain), out = []; if (!I) return null;
+    for (var i = 0; i < P.length; i++) if (out.length && out[out.length - 1][1] === I[i]) out[out.length - 1][0] += P[i]; else out.push([P[i], I[i]]);
+    return out.some(function (p) { return p[1] && p[0].trim(); }) ? out : null;
+  }
+  /* the italics of plain, letter by letter; null when the runs are not of this text, so that nothing is known about it */
+  function italOf(pieces, plain) {
     var R = '', I = []; pieces.forEach(function (p) { for (var k = 0; k < p[0].length; k++) { R += p[0][k]; I.push(p[1]); } });
     var P = clean(plain), j = 0, hit = 0, out = [];
     function sp(c) { return /\s/.test(c); }
@@ -367,11 +398,47 @@
         if (f > -1) { j = f; it = I[j]; j++; hit++; }
         else if (j > 0 && I[j - 1] && j < R.length && I[j] && sp(c)) it = true;
       }
-      if (out.length && out[out.length - 1][1] === it) out[out.length - 1][0] += c; else out.push([c, it]);
+      out.push(it);
     }
-    if (!P.length || hit < P.replace(/\s/g, '').length * 0.9 || !out.some(function (p) { return p[1] && p[0].trim(); })) return null;
+    return P.length && hit >= P.replace(/\s/g, '').length * 0.9 ? out : null;
+  }
+  /* a paragraph a chat is given: q.md, its text with *italics*; q.it, its italics letter by letter (null: not known, and
+     then the chat is told so, instead of being shown a text that looks as if it had none) */
+  function withItal(q, pieces) {
+    q.it = pieces ? italOf(pieces, q.text) : null; q.md = q.it && marked(pieces, q.text) || q.text; return q;
+  }
+  /* all of its English in italics, as a side note is */
+  function allItal(q) { return !!q.it && q.it.length === q.text.length && /[A-Za-z]/.test(q.text) && !q.it.some(function (x, i) { return !x && /[A-Za-z]/.test(q.text[i]); }); }
+  /* the runs of paragraphs, read for their italics; null for one that Word does not give out */
+  async function runsOf(ctx, P) {
+    var out = P.map(function () { return null; }), X;
+    try { X = P.map(function (p) { return p.getOoxml(); }); await ctx.sync(); X.forEach(function (o, i) { out[i] = ooxmlRuns(o.value); }); }
+    catch (e) {   /* Word on the web refuses a side note, and then all that were asked for with it: one by one */
+      for (var i = 0; i < P.length; i++) try { var o = P[i].getOoxml(); await ctx.sync(); out[i] = ooxmlRuns(o.value); } catch (x) {
+        try { var N = (await noteTexts(ctx, [P[i]], true))[0]; if (N.ok && N.ital) out[i] = N.t.split('').map(function (c, k) { return [c, N.ital[k]]; }); } catch (y) { }
+      }
+    }
     return out;
   }
+  /* a suggested change against the italics that stand there now. at: where find is in q.text; job: whether it is about
+     italics (false: a job that is not, where a word merely handed back without its asterisks changes nothing).
+     Answers { replace, fmt }: fmt says it when only the italics change; null when nothing changes at all */
+  function italFix(q, find, at, replace, job) {
+    var u = unmark(replace), cur = q.it && q.it.length === q.text.length ? q.it.slice(at, at + find.length) : null, W = [], i;
+    if (u.plain !== find && u.plain !== foldQ(find)) {
+      /* new words in a side note that is all in italics are in italics too, whether or not they were marked */
+      if (cur && allItal(q) && u.plain.trim() && !/[*\n]/.test(u.plain)) replace = /^\s*/.exec(u.plain)[0] + '*' + u.plain.trim() + '*' + /\s*$/.exec(u.plain)[0];
+      return { replace: replace, fmt: '' };
+    }
+    if (!cur) return u.has ? { replace: replace, fmt: 'italics' } : null;
+    for (i = 0; i < find.length; i++) W.push(false); u.ital.forEach(function (x) { for (var k = 0; k < x[1].length; k++) W[x[0] + k] = true; });
+    var on = 0, off = 0; for (i = 0; i < find.length; i++) if (/[\p{L}\p{N}]/u.test(find[i]) && W[i] !== cur[i]) { if (W[i]) on++; else off++; }
+    if (!on && !off || job === false && off) return null;
+    return { replace: replace, fmt: off && on ? 'italics changed' : off ? 'italics off' : 'in italics' };
+  }
+  /* a change as the editor sees it, and as the chat is told of it */
+  function chgHtml(v) { return v.fmt ? '<ins>' + mdItal(v.replace) + '</ins> <span class="mut">(' + v.fmt + ')</span>' : '<del>' + hebSpan(v.find) + '</del> → ' + (v.replace ? '<ins>' + mdItal(v.replace) + '</ins>' : '<span class="mut">(taken out)</span>'); }
+  function chgSay(v) { return v.fmt ? '“' + v.replace + '” (' + v.fmt + ')' : '“' + v.find + '” → “' + unmark(v.replace || '').plain + '”'; }
   function richHtml(pieces) { return pieces.map(function (p) { return p[1] ? '<em>' + hebSpan(p[0]) + '</em>' : hebSpan(p[0]); }).join(''); }
   /* "*text*" -> the text, and where its italic stretches are */
   function unmark(s) {
@@ -382,16 +449,17 @@
   }
   function hasMarks(s) { return unmark(s).has; }
   /* the paragraph with *italics*, read when Claude or Chaim Levy needs it */
-  async function paraMarked() {
+  async function paraMarked() { return (await paraRead()).md; }
+  async function paraRead() {
     try {
       return await run(async function (ctx) {
         var s = ctx.document.getSelection(); s.load('text'); await ctx.sync();
-        var p = await selParagraph(ctx, s, s.text), ox = p.getOoxml(), t = canReviewed() ? p.getReviewedText('Current') : null; if (!t) p.load('text');
+        var p = await selParagraph(ctx, s, s.text), t = canReviewed() ? p.getReviewedText('Current') : null; if (!t) p.load('text');
         await ctx.sync();
         var plain = clean(t ? t.value : p.text); if (t && await inNote(ctx, p)) plain = clean((await noteTexts(ctx, [p]))[0].t);
-        return marked(ooxmlRuns(ox.value), plain) || plain;
+        return withItal({ text: plain }, (await runsOf(ctx, [p]))[0]);
       });
-    } catch (e) { return S.para; }
+    } catch (e) { return { text: S.para, md: S.para, it: null }; }
   }
   /* ---------- an edit written with the least redlining (YB 23 Dec: "make the accept edits from claude or chaim levy in the
      addon use minimal redlining at the character level"): only the letters that change are struck out and put in, so
@@ -546,8 +614,8 @@
   }
   /* write md (with *italics*) over range r: the text, then its italics exactly as marked; when nothing is marked and the
      old text was not italic, Word's own formatting stays as it is */
-  async function writeMarked(ctx, r, md, wasItal) {
-    var u = unmark(md), nr = r.insertText(u.plain, 'Replace');
+  async function writeMarked(ctx, r, md, wasItal, same) {
+    var u = unmark(md), nr = same ? r : r.insertText(u.plain, 'Replace');   /* same: only the italics change, so the words stay */
     if (!u.has && !wasItal) return nr;
     try {
       nr.font.italic = false; await italOn(ctx, nr, u.plain, u.ital);
@@ -1237,7 +1305,7 @@
       T.paras.forEach(function (q) {
         var hit = body.filter(function (x) { return x.t === q.text; })[0], bs = 0.75, g;
         if (!hit) { g = bag(q.text); body.forEach(function (x) { var l = x.t ? likeness(bag(x.t), g) : 0; if (l > bs) { bs = l; hit = x; } }); }
-        if (hit) { q.text = hit.t; q.md = hit.t; at.push([q, hit.p]); }
+        if (hit) { q.text = q.md = hit.t; q.it = null; at.push([q, hit.p]); }
       });
       (sps || []).forEach(function (x) {
         var have = T.paras.filter(function (q) { return q.text === x.t; })[0];
@@ -1245,13 +1313,12 @@
         /* a bare cursor is only where the editor happens to be: it counts while nothing was picked yet */
         if (!x.picked && T.paras.length) return;
         if (x.picked) T.paras = T.paras.filter(function (q) { return q.picked; });
-        var q = { text: x.t, md: x.t, picked: x.picked }; T.paras.push(q); at.push([q, x.p]);
+        var q = { text: x.t, md: x.t, it: null, picked: x.picked }; T.paras.push(q); at.push([q, x.p]);
       });
       T.paras = T.paras.slice(-4);
-      var ox = at.map(function (a) { return a[1].getOoxml(); }); await ctx.sync();
-      at.forEach(function (a, i) { a[0].md = marked(ooxmlRuns(ox[i].value), a[0].text) || a[0].text; });
+      var ru = await runsOf(ctx, at.map(function (a) { return a[1]; })); at.forEach(function (a, i) { withItal(a[0], ru[i]); });
     })]).then(null, function () { })
-      .then(function () { if (!T.paras.length && S.para) T.paras = [{ text: S.para, md: S.para, picked: !!S.pick }]; });
+      .then(function () { if (!T.paras.length && S.para) T.paras = [{ text: S.para, md: S.para, it: null, picked: !!S.pick }]; });
   }
   function flat(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
   /* what a chat is told about changing the document */
@@ -1260,6 +1327,7 @@
     '- "apply" is true ONLY when the editor’s message tells you to put changes in ("apply them", "yes, go ahead", "do 1 and 3", "the second, but keep ‘thus’"). Then say in one short line what you are putting in. Otherwise it is false, and the editor gets an Apply button. A question, or "suggest", is not a request to apply.\n' +
     '- The editor sees the changes numbered in the order of the block, and may answer by number. To put in changes of your latest list just as they are, do not repeat them: {"apply":true,"numbers":[1,3]} (every number you mean, also for "all" or "all but 2"). Give "edits" only for new or altered ones; both may stand in one block.\n' +
     '- "find": copied exactly from the paragraph, without asterisks, English only, found once in it, at most 12 words. "replace": the same stretch as it should read, with every italic word in *asterisks*. One edit for each change, at most 12. No Hebrew letters and no line breaks in either.\n' +
+    '- Italics: you see them in the paragraph, marked *like this*; words without asterisks there are not in italics. To put words in italics, or to take them out, give the same words in "find" and in "replace", in "replace" with asterisks only on what should be in italics.\n' +
     '- Where you offer alternatives for the same words and the editor has not chosen, leave those words out of the block.\n' +
     '- Asked for something all through the document or amud, or wherever a word or usage comes up (not only in the paragraph given)? You are not shown the whole document, but the add-in will take you through it: answer with one short line and the block {"whole":"the job, complete in itself, in the editor’s own terms"}, with no edits.\n' +
     '- Asked to change one place that is not in the paragraph given? Ask the editor to pick a few words there and say it again.\n' +
@@ -1274,7 +1342,7 @@
     T.paras.slice().reverse().forEach(function (q) {
       var lab = q.picked ? 'PARAGRAPH' : 'PARAGRAPH WHERE THE CURSOR IS (the message may have nothing to do with it)', t;
       if (flat(said).indexOf(flat(q.md)) > -1) t = lab + ': the one given in the message above.';
-      else t = lab + ', as it reads now (italics marked *like this*):\n' + q.md;
+      else t = lab + ', as it reads now (' + (!q.it ? 'its italics could not be read: say so if they matter' : allItal(q) ? 'all of it in italics' : hasMarks(q.md) ? 'italics marked *like this*' : 'none of it in italics') + '):\n' + q.md;
       if (t.length > left) return;
       left -= t.length; out = '\n\n' + t + out;
     });
@@ -1291,7 +1359,7 @@
     return { text: (raw.slice(0, m.index) + raw.slice(m.index + m[0].length)).trim(), block: o };
   }
   /* each change with its paragraph, or why it cannot go in. Quotes and hard spaces the model straightened still match. */
-  function talkVet(T, edits, max) {
+  function talkVet(T, edits, max, ital) {   /* ital false: a job that has nothing to do with italics */
     function q(s) { return s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\u00a0/g, ' '); }
     return edits.slice(0, max || 15).map(function (e) {
       var v = { find: String(e && e.find || ''), replace: String(e && e.replace || ''), why: String(e && e.why || '').replace(/\s*\[g:[^\]]*\]/g, ''), para: null, bad: '' };
@@ -1299,7 +1367,7 @@
       function look(f) {
         var n = 0; f = q(f);
         /* the change's own paragraph when it is known; else the talk's, and those of the list before (an altered change) */
-        (e.para ? [e.para] : T.paras.concat((T.last && T.last.paras || []).filter(function (p) { return T.paras.indexOf(p) < 0; }))).forEach(function (p) { var t = q(p.text), i = t.indexOf(f), c = 0, k = i; while (k > -1) { c++; k = t.indexOf(f, k + 1); } if (c && !n) { v.para = p; v.find = p.text.slice(i, i + f.length); } n += c; });
+        (e.para ? [e.para] : T.paras.concat((T.last && T.last.paras || []).filter(function (p) { return T.paras.indexOf(p) < 0; }))).forEach(function (p) { var t = q(p.text), i = t.indexOf(f), c = 0, k = i; while (k > -1) { c++; k = t.indexOf(f, k + 1); } if (c && !n) { v.para = p; v.at = i; v.find = p.text.slice(i, i + f.length); } n += c; });
         return n;
       }
       var n = look(v.find); if (!n && hasMarks(v.find)) n = look(unmark(v.find).plain);
@@ -1308,16 +1376,16 @@
       else if (!n) v.bad = 'Those words are not in the paragraph as it reads now.';
       else if (n > 1) v.bad = 'Those words are there more than once: make it by hand, or ask for more words around it.';
       else if (v.find.length > 240) v.bad = 'Too long to put in at once: ask for it in smaller changes.';
-      else if (v.find === v.replace) return null;
+      else { var x = italFix(v.para, v.find, v.at, v.replace, ital); if (!x) return null; v.replace = x.replace; v.fmt = x.fmt; }
       return v;
     }).filter(Boolean);
   }
   var talkQ = Promise.resolve();   /* one change at a time, whichever chat it comes from */
   function talkBox(T, block, max) {
-    var V = talkVet(T, block.edits, max), ok = canTrack(), can = V.filter(function (v) { return !v.bad; });
+    var V = talkVet(T, block.edits, max, block.ital), ok = canTrack(), can = V.filter(function (v) { return !v.bad; });
     if (!V.length) return null;
     var bx = el('div', 'edb', '<div class="edh"></div>' + V.map(function (v, i) {
-      return '<div class="edi" data-i="' + i + '"><div dir="auto"><span class="n">' + (i + 1) + '</span> ' + (v.para && v.para.fn != null ? '<span class="mut">Side note ' + (v.para.fn + 1) + ':</span> ' : '') + '<del>' + hebSpan(v.find) + '</del> → ' + (v.replace ? '<ins>' + mdItal(v.replace) + '</ins>' : '<span class="mut">(taken out)</span>') + '</div>' + (v.why ? '<div class="mut">' + mdLite(esc(v.why)) + '</div>' : '') + '<div class="edw"></div>' +
+      return '<div class="edi" data-i="' + i + '"><div dir="auto"><span class="n">' + (i + 1) + '</span> ' + (v.para && v.para.fn != null ? '<span class="mut">Side note ' + (v.para.fn + 1) + ':</span> ' : '') + chgHtml(v) + '</div>' + (v.why ? '<div class="mut">' + mdLite(esc(v.why)) + '</div>' : '') + '<div class="edw"></div>' +
         '<div class="eda">' + (v.bad ? '' : ok ? '<button class="btn" type="button" data-k="ap">Apply</button>' : '') + (v.para ? '<button class="btn" type="button" data-k="go">Show</button>' : '') + (ok && !v.bad ? '' : '<button class="btn" type="button" data-k="cp">Copy the new text</button>') + '</div></div>';
     }).join('') + '<div class="edf"></div>'), tool = (T === ACL.T ? 'Ask Chaim Levy' : T.who === 'Claude' ? 'Ask Claude' : 'Chaim Levy edits this paragraph') + (max ? ', whole amud' : '');
     var hd = $('.edh', bx), ft = $('.edf', bx), rows = $$('.edi', bx), GONE = 'Those words have been changed since.';
@@ -1342,13 +1410,13 @@
       if (v.st === 'in') return Promise.resolve();
       w.textContent = '';
       var was = v.para.text;
-      return applyEdit({ find: v.find, replace: v.replace, why: T.who === 'Chaim Levy' ? v.why : '' }, was).then(function (now) {
+      return applyEdit({ find: v.find, replace: v.replace, fmt: v.fmt, why: T.who === 'Chaim Levy' ? v.why : '' }, was).then(function (now) {
         v.st = 'in'; r.classList.add('in'); if (now) { v.para.text = now; if (S.para === was) S.para = now; T.boxes.forEach(function (f) { f(was, now); }); }
         if (ap) { ap.textContent = 'Applied'; ap.disabled = true; }
-        T.done.push('Put in as a tracked change: “' + v.find + '” → “' + unmark(v.replace).plain + '”.');
+        T.done.push('Put in as a tracked change: ' + chgSay(v) + '.');
       }, function (er) {
         v.st = ''; v.err = w.textContent = er.message || String(er); if (ap) { ap.textContent = 'Apply'; ap.disabled = false; }
-        T.done.push('NOT put in: “' + v.find + '” → “' + unmark(v.replace).plain + '” (' + (er.message || er) + ').');
+        T.done.push('NOT put in: ' + chgSay(v) + ' (' + (er.message || er) + ').');
       });
     }
     function put(L) {
@@ -1423,12 +1491,31 @@
   /* every paragraph and side note with English in it, as it reads now, with its italics */
   async function wholeParts() {
     var L = await docPieces(), D = null, by = {}, out = []; try { D = await hsDoc(); } catch (e) { }
-    if (D) D.parts.forEach(function (p) { var k = p.fn != null ? 'n' + p.fn : 't' + flat(clean(p.runs.map(function (r) { return r[0]; }).join(''))); if (!by[k]) by[k] = p.runs; });
+    /* texts that come up again ("The Gemara asks:") each take their own */
+    function key(x) { return x.fn != null ? 'n' + x.fn : 't' + flat(clean(x.text)); }
+    if (D) D.parts.forEach(function (p) { p.text = p.runs.map(function (r) { return r[0]; }).join(''); var k = key(p); (by[k] = by[k] || []).push(p); });
+    L = L.filter(function (x) { x.text = clean(x.text); return /[A-Za-z]{2}/.test(x.text); });
+    L.forEach(function (x) { x.part = (by[key(x)] || []).shift() || null; if (x.part) x.part.used = true; });
+    /* Word can read a paragraph with tracked changes a letter or two differently from its XML ("If oOne speaks"): its
+       italics were lost then. Such a paragraph takes the one most like it that is left. */
     L.forEach(function (x) {
-      var t = clean(x.text); if (!/[A-Za-z]{2}/.test(t)) return;
-      var ru = by[x.fn != null ? 'n' + x.fn : 't' + flat(t)], md = ru && marked(ru, t) || t;
-      if (x.fn == null) { out.push({ text: t, md: md, kind: x.kind }); return; }
-      var a = t.split('\n'), b = md.split('\n'); a.forEach(function (y, i) { if (/[A-Za-z]{2}/.test(y)) out.push({ text: y.trim(), md: (a.length === b.length ? b[i] : y).trim(), kind: x.kind, fn: x.fn }); });
+      if (x.part || x.fn != null || !D) return; var g = bag(x.text), bs = 0.75;
+      D.parts.forEach(function (p) { if (p.used || p.fn != null || !p.text.trim()) return; var l = likeness(bag(p.text), g); if (l > bs) { bs = l; x.part = p; } }); if (x.part) x.part.used = true;
+    });
+    L.forEach(function (x) { withItal(x, x.part && x.part.runs); });
+    var N = L.filter(function (x) { return x.fn != null && !x.it; });
+    if (N.length && canReviewed()) try {   /* side notes that Word does not give out one by one: from the document's package */
+      await run(async function (ctx) {
+        var f = ctx.document.body.footnotes; f.load('items'); await ctx.sync();
+        (await noteTexts(ctx, N.map(function (x) { return f.items[x.fn].body; }), true)).forEach(function (v, i) { if (v.ok && v.ital) withItal(N[i], v.t.split('').map(function (c, k) { return [c, v.ital[k]]; })); });
+      });
+    } catch (e) { }
+    L.forEach(function (x) {
+      if (x.fn == null) { out.push({ text: x.text, md: x.md, it: x.it, kind: x.kind, head: !!(x.part && x.part.head) }); return; }
+      var at = 0; x.text.split('\n').forEach(function (y) {
+        var from = at + /^\s*/.exec(y)[0].length, t = y.trim(); at += y.length + 1; if (!/[A-Za-z]{2}/.test(t)) return;
+        out.push(withItal({ text: t, kind: x.kind, fn: x.fn }, x.it && t.split('').map(function (c, k) { return [c, x.it[from + k]]; })));
+      });
     });
     return out;
   }
@@ -1451,13 +1538,14 @@
       if (!L.length) { host.innerHTML = '<div class="edask">' + (W.length ? 'Not in this document, body or side notes: ' + W.map(function (w) { return '“' + esc(w) + '”'; }).join(', ') + '.' : 'There is no English in this document to go through.') + '</div>'; remember('[The add-in went through the document: nothing to change.]'); return; }
       L.forEach(function (p, i) { p.n = i + 1; });
       var B = [], cur = [], size = 0;
-      L.forEach(function (p) { var z = unpointedMd(p.md).length + 20; if (cur.length && size + z > 4800) { B.push(cur); cur = []; size = 0; } cur.push(p); size += z; }); if (cur.length) B.push(cur);
+      L.forEach(function (p) { var z = unpointedMd(p.md).length + 20; if (cur.length && size + z > 4500) { B.push(cur); cur = []; size = 0; } cur.push(p); size += z; }); if (cur.length) B.push(cur);
       var got = [], left = [], missed = [], doneN = 0;
+      function tag(p) { var a = [p.kind === 'Side note' ? 'side note' : p.head ? 'title or header' : '', !p.it ? 'italics could not be read' : allItal(p) ? 'all in italics' : ''].filter(Boolean).join(', '); return a && ' (' + a + ')'; }
       function tell() { say('Going through ' + (W.length ? total + ' place' + (total === 1 ? '' : 's') : 'the amud') + (B.length > 1 ? ', part ' + Math.min(doneN + 1, B.length) + ' of ' + B.length : '') + '…'); }
       async function batch(b, deep) {
         var txt = 'You are ' + T.who + ', helping an Aleh Zayis Gemara editor with the ENGLISH of an interlinear Gemara elucidation in Word. The editor asked for this job through the whole document:\n“' + job.slice(0, 1500) + '”\n\nBelow are the numbered passages to do it in. Do exactly that job and nothing else, in every place where it applies, and fit each change to its own sentence: grammar, tense, agreement, meaning. Never change the Hebrew, the sources or what the Gemara means.\n' +
-          'Answer ONLY with JSON: {"edits":[{"n":3,"find":"words as they are now","replace":"words as they should be","why":""}],"left":[{"n":5,"find":"words","why":"why it should stay"}]}\n"n": the passage. "find": copied exactly from it, without asterisks, English only, found once in it, 2 to 12 words. "replace": the same stretch as it should read, every italic word in *asterisks*. "why": at most 8 words, and only where the editor may wonder. "left": places the job seems to cover but where the change would be wrong.\n\n' +
-          b.map(function (p) { return '[' + p.n + ']' + (p.kind === 'Side note' ? ' (side note)' : '') + ' ' + unpointedMd(p.md); }).join('\n\n');
+          'Answer ONLY with JSON: {"edits":[{"n":3,"find":"words as they are now","replace":"words as they should be","why":""}],"left":[{"n":5,"find":"words","why":"why it should stay"}]}\n"n": the passage. "find": copied exactly from it, without asterisks, English only, found once in it, 2 to 12 words. "replace": the same stretch as it should read, every italic word in *asterisks*. Italics are marked *like this* in the passages, and words without asterisks are not in italics; to put words in italics or take them out, give the same words in "find" and "replace", in "replace" with asterisks only on what should be in italics. "why": at most 8 words, and only where the editor may wonder. "left": places the job seems to cover but where the change would be wrong.\n\n' +
+          b.map(function (p) { return '[' + p.n + ']' + tag(p) + ' ' + unpointedMd(p.md); }).join('\n\n');
         var j = null; try { j = jsonIn(await relay([{ role: 'user', content: txt }], 'ask')); } catch (e) { if (e.signIn) throw e; j = null; }
         if (j && Array.isArray(j.edits)) { j.edits.forEach(function (e) { e.para = b.filter(function (p) { return p.n === +e.n; })[0]; if (e.para) got.push(e); }); (Array.isArray(j.left) ? j.left : []).forEach(function (e) { e.para = b.filter(function (p) { return p.n === +e.n; })[0]; if (e.para) left.push(e); }); }
         /* cut off or unreadable (many changes at once): in halves */
@@ -1474,7 +1562,7 @@
         places(p.text).forEach(function (x) { if (!cov.some(function (c) { return c[0] > -1 && c[0] < x[1] && c[1] > x[0]; })) left.push({ para: p, find: p.text.slice(Math.max(0, p.text.lastIndexOf(' ', Math.max(0, x[0] - 25)) + 1), x[1]), why: 'not dealt with: look at this one' }); });
       });
       host.innerHTML = '';
-      var order = plan.apply === true, many = got.length > 40, bx = got.length ? talkBox(T, { apply: order && !many, edits: got }, 200) : null;
+      var order = plan.apply === true, many = got.length > 40, bx = got.length ? talkBox(T, { apply: order && !many, edits: got, ital: /\bital|\broman\b/i.test(job) }, 200) : null;
       host.appendChild(el('div', 'edask', 'Went through ' + (W.length ? total + ' place' + (total === 1 ? '' : 's') + ' with ' + W.filter(function (w) { return L.some(function (p) { return fold(p.text).indexOf(w) > -1; }); }).map(function (w) { return '“' + esc(w) + '”'; }).join(', ') : L.length + ' paragraphs and side notes') + '.' + (bx ? order && many ? ' That is a lot of changes, so look them over before you press Apply all.' : '' : ' <b>Nothing to change.</b>')));
       if (bx) host.appendChild(bx);
       function list(t, A, why) {
@@ -1485,7 +1573,7 @@
       }
       list('Left as they are', left);
       list('Could not be read, so not done: ask again', missed, ' ');
-      remember('[The add-in went through the whole document for this. ' + (bx ? 'The list the editor sees:\n' + bx.changes.map(function (v, i) { return (i + 1) + '. “' + v.find + '” → “' + v.replace + '”' + (v.bad ? ' (cannot go in: ' + v.bad + ')' : ''); }).join('\n').slice(0, 5000) : 'Nothing to change.') + (left.length ? '\nLeft as they are:\n' + left.map(function (e) { return '“' + e.find + '”: ' + (e.why || ''); }).join('\n').slice(0, 1200) : '') + ']');
+      remember('[The add-in went through the whole document for this. ' + (bx ? 'The list the editor sees:\n' + bx.changes.map(function (v, i) { return (i + 1) + '. ' + (v.fmt ? chgSay(v) : '“' + v.find + '” → “' + v.replace + '”') + (v.bad ? ' (cannot go in: ' + v.bad + ')' : ''); }).join('\n').slice(0, 5000) : 'Nothing to change.') + (left.length ? '\nLeft as they are:\n' + left.map(function (e) { return '“' + e.find + '”: ' + (e.why || ''); }).join('\n').slice(0, 1200) : '') + ']');
     } catch (e) { host.innerHTML = '<div class="edask edw">It did not finish (' + esc(e.message || e) + '). Nothing was changed: ask again.</div>'; }
   }
   function unpointedMd(s) { return String(s).replace(MARKS_ALL, ''); }
@@ -1642,10 +1730,10 @@
     focus = focus && para.replace(/\s+/g, ' ').indexOf(focus.replace(/\s+/g, ' ').trim()) > -1 ? focus.trim() : '';
     if (!(await need(['id'], b, function () { clRun(b, para, focus, st); }))) return;
     b.innerHTML = '<p class="mut"><span class="spin"></span> Chaim Levy is reading the paragraph…</p>';
-    var pmd = await paraMarked();
+    var pr = await paraRead(), pmd = pr.md;
     /* the selection may have moved since: the italics are only used when they are of this very paragraph */
-    if (unmark(pmd).plain.replace(/\s+/g, ' ').trim() !== para.replace(/\s+/g, ' ').trim()) pmd = para;
-    var itNote = pmd !== para && hasMarks(pmd) ? 'Italics in the paragraph are marked *like this*. In "find", copy the text WITHOUT the asterisks. In "replace", mark every italic word with *asterisks*, including italics you keep. ' : 'In "replace", mark italics with *asterisks*. ';
+    if (unmark(pmd).plain.replace(/\s+/g, ' ').trim() !== para.replace(/\s+/g, ' ').trim()) { pmd = para; pr.it = null; }
+    var itNote = pmd !== para && hasMarks(pmd) ? 'Italics in the paragraph are marked *like this*. In "find", copy the text WITHOUT the asterisks. In "replace", mark every italic word with *asterisks*, including italics you keep. ' : (pr.it ? 'Nothing in the paragraph is in italics now. ' : '') + 'In "replace", mark italics with *asterisks*. ';
     var no = rejNote([para], 1200).trim(), prompt = 'You are Chaim Levy, the Aleh Zayis Gemara editor. Suggest edits to this paragraph from ' + (S.doc && S.doc.amud || 'an amud') + ' by the house rules (English only; never change any Hebrew). ' +
       (focus && focus !== para ? 'The editor selected these words; look at them first and at what is near them: "' + focus + '". ' : '') +
       itNote + (no ? no + '\n' : '') + 'Answer ONLY with JSON: {"edits":[{"find":"exact text from the paragraph, unique, at most 12 words","replace":"the new text","why":"short reason"}]} and at most 8 edits; {"edits":[]} if it is fine.\n\nPARAGRAPH:\n' + (hasMarks(pmd) ? pmd : para);
@@ -1653,20 +1741,20 @@
     try { txt = await relay([{ role: 'user', content: prompt }], 'ask'); }
     catch (e) { b.innerHTML = '<p style="color:var(--bad)">Chaim Levy could not answer (' + esc(e.message || e) + ').</p>'; return; }
     var m = /\{[\s\S]*\}/.exec(txt), E = [];
-    try { E = (JSON.parse(m ? m[0] : '{}').edits || []).map(function (e) { if (e && e.find && para.indexOf(e.find) < 0 && para.indexOf(unmark(e.find).plain) > -1) e.find = unmark(e.find).plain; return e; }).filter(function (e) { return e && e.find && para.indexOf(e.find) > -1 && para.indexOf(e.find) === para.lastIndexOf(e.find) && (e.find !== unmark(e.replace || '').plain || hasMarks(e.replace || '')) && !HEB.test(e.find + (e.replace || '')); }); } catch (e) { }
+    try { E = (JSON.parse(m ? m[0] : '{}').edits || []).map(function (e) { if (e && e.find && para.indexOf(e.find) < 0 && para.indexOf(unmark(e.find).plain) > -1) e.find = unmark(e.find).plain; return e; }).filter(function (e) { return e && e.find && para.indexOf(e.find) > -1 && para.indexOf(e.find) === para.lastIndexOf(e.find) && !HEB.test(e.find + (e.replace || '')); }).filter(function (e) { var x = italFix({ text: para, it: pr.it }, e.find, para.indexOf(e.find), String(e.replace || '')); if (x) { e.replace = x.replace; if (x.fmt) e.fmt = x.fmt; } return !!x; }); } catch (e) { }
     var T = newTalk('Chaim Levy'); T.paras = [st.P]; T.head = [{ role: 'user', content: prompt }, { role: 'assistant', content: JSON.stringify({ edits: E }) }];
     T.last = { paras: [st.P], put: async function (nums) { var hs = $$('.hit', b), out = []; for (var i = 0; i < nums.length; i++) { var h = hs[nums[i] - 1], ok = h && await one(h, E[nums[i] - 1]); out.push({ n: nums[i], ok: !!ok, why: !h ? 'there is no such number' : h.classList.contains('rej') ? 'you rejected it (Undo under it brings it back)' : 'its words are not in the paragraph any more' }); } return out; } };
     if (!E.length) { b.innerHTML = '<p>Chaim Levy has nothing to change in this paragraph.</p>'; clReply(b, T); return; }
     var ok = canTrack();
     b.innerHTML = '<p class="mut" style="margin-top:0">' + (ok ? '<b>Apply</b> writes the edit into the document as a tracked change' + (pref('clComment') ? ', with his reason as a comment' : '') + '. Accept or reject it in Word as usual.' : 'This version of Word cannot write tracked changes from an add-in: copy the new text instead.') + '</p>' +
-      E.map(function (e, i) { return '<div class="hit" data-i="' + i + '"><div dir="auto"><span class="n">' + (i + 1) + '</span> <del>' + hebSpan(e.find) + '</del> → <ins>' + mdItal(e.replace || '') + '</ins></div><div class="mut">' + mdLite(esc(String(e.why || '').replace(/\s*\[g:[^\]]*\]/g, ''))) + '</div>' +
+      E.map(function (e, i) { return '<div class="hit" data-i="' + i + '"><div dir="auto"><span class="n">' + (i + 1) + '</span> ' + chgHtml(e) + '</div><div class="mut">' + mdLite(esc(String(e.why || '').replace(/\s*\[g:[^\]]*\]/g, ''))) + '</div>' +
         '<div class="acts"><button class="btn pri" type="button" data-k="ap"' + (ok ? '' : ' disabled') + '>Apply</button><button class="btn" type="button" data-k="go">Show</button><button class="btn" type="button" data-k="cp">Copy the new text</button></div></div>'; }).join('') +
       (E.length > 1 && ok ? '<div class="row"><button class="btn" type="button" data-k="all">Apply all</button></div>' : '');
     function one(h, e) {
       var ap = $('[data-k=ap]', h);
       if (ap.disabled) return Promise.resolve(!!h.dataset.ok);
       ap.disabled = true; ap.textContent = 'Applying…';
-      return applyEdit(e, st.at).then(function (now) { if (now) { st.at = now; S.para = now; } ap.textContent = 'Applied'; h.style.opacity = .6; h.dataset.ok = '1'; T.done.push('Put in as a tracked change: “' + e.find + '” → “' + unmark(e.replace || '').plain + '”.'); }, function (er) { ap.textContent = 'Not applied'; T.done.push('NOT put in: “' + e.find + '” (' + (er.message || er) + ').'); h.appendChild(el('div', 'mut', esc(er.message || er))); }).then(function () { return !!h.dataset.ok; });
+      return applyEdit(e, st.at).then(function (now) { if (now) { st.at = now; S.para = now; } ap.textContent = 'Applied'; h.style.opacity = .6; h.dataset.ok = '1'; T.done.push('Put in as a tracked change: ' + chgSay(e) + '.'); }, function (er) { ap.textContent = 'Not applied'; T.done.push('NOT put in: “' + e.find + '” (' + (er.message || er) + ').'); h.appendChild(el('div', 'mut', esc(er.message || er))); }).then(function () { return !!h.dataset.ok; });
     }
     $$('.hit', b).forEach(function (h) {
       var e = E[+h.dataset.i];
@@ -1907,7 +1995,7 @@
       var least = null; try { var h0 = H.span || { host: r, text: r.text, at: 0, r: r }; h0.note = !!H.note; h0.p = p; least = await leastReady(ctx, h0, e.find, e.replace || '', it); } catch (x) { least = null; }
       var prev = doc.changeTrackingMode, off = !prev || /^off$/i.test(prev);
       if (off) doc.changeTrackingMode = 'TrackAll';
-      var put = least ? await least() : '', nr = least ? r : await writeMarked(ctx, r, e.replace || '', wasItal);
+      var put = least ? await least() : '', nr = least ? r : await writeMarked(ctx, r, e.replace || '', wasItal, !!e.fmt);
       if (pref('clComment') && e.why) { try { nr.insertComment('Chaim Levy: ' + String(e.why).replace(/\s*\[g:[^\]]*\]/g, '')); } catch (x) { } }
       var p2 = least ? p : nr.paragraphs.getFirst(), now = was ? p2.getReviewedText('Current') : null; await ctx.sync();
       if (now) {
@@ -4284,11 +4372,11 @@
       if (fns) { try { fx = fns.items.map(function (f) { return f.body.getOoxml(); }); await ctx.sync(); } catch (e) { fx = []; } }
       /* the body with its closing tag: the Hebrew check parses it as XML, and an unclosed <w:body> made it fail every time
          (so it always said "Hebrew is whole") */
-      var x = String(ox.value || ''), a = x.indexOf('<w:body'), z = x.indexOf('</w:body>');
+      var x = String(ox.value || ''), st = italStyles(x), a = x.indexOf('<w:body'), z = x.indexOf('</w:body>');
       if (a > -1) x = x.slice(a, z > a ? z + 9 : undefined);
       var P = x.match(/<w:p(?:\s[^>]*)?\/>|<w:p[ >][\s\S]*?<\/w:p>/g) || [], out = [];
-      P.forEach(function (px, i) { var runs = ooxmlRuns(px); out.push({ p: i, kind: 'Text', runs: runs, head: isHeading(px, runs) }); });
-      fx.forEach(function (f, i) { var v = String(f.value || ''), b = v.indexOf('<w:body'), e = v.indexOf('</w:body>'); if (b > -1) v = v.slice(b, e > b ? e : undefined); out.push({ fn: i, kind: 'Side note', runs: ooxmlRuns(v), head: false }); });
+      P.forEach(function (px, i) { var runs = ooxmlRuns(px, st); out.push({ p: i, kind: 'Text', runs: runs, head: isHeading(px, runs) }); });
+      fx.forEach(function (f, i) { var v = String(f.value || ''), b = v.indexOf('<w:body'), e = v.indexOf('</w:body>'); if (b > -1) v = v.slice(b, e > b ? e : undefined); out.push({ fn: i, kind: 'Side note', runs: ooxmlRuns(v, st), head: false }); });
       return { body: x, parts: out };
     });
   }
@@ -4872,7 +4960,7 @@
     pickUp();
     pendingGoTo();
   }
-  window.MDYWordAddin = { version: VERSION, _t: { ooxmlRuns: ooxmlRuns, marked: marked, fitRuns: fitRuns, tabOf: tabOf, defFind: defFind, wikForm: wikForm, parseName: parseName, docInfo: docInfo, phraseSearch: phraseSearch, fold: fold, foldMap: foldMap, clean: clean, isHeb: isHeb, wdiff: wdiff, guardRepair: guardRepair, guardFind: guardFind, locate: locate, bareToks: bareToks, docxEntries: docxEntries, likeness: function (a, b) { return likeness(bag(a), bag(b)); }, deskRead: deskRead, nextSheet: nextSheet, parseAmud: parseAmud, unpointed: unpointed } };
+  window.MDYWordAddin = { version: VERSION, _t: { ooxmlRuns: ooxmlRuns, italStyles: italStyles, italOf: italOf, italFix: italFix, talkVet: talkVet, wholeParts: wholeParts, talkRead: talkRead, talkNote: talkNote, marked: marked, fitRuns: fitRuns, tabOf: tabOf, defFind: defFind, wikForm: wikForm, parseName: parseName, docInfo: docInfo, phraseSearch: phraseSearch, fold: fold, foldMap: foldMap, clean: clean, isHeb: isHeb, wdiff: wdiff, guardRepair: guardRepair, guardFind: guardFind, locate: locate, bareToks: bareToks, docxEntries: docxEntries, likeness: function (a, b) { return likeness(bag(a), bag(b)); }, deskRead: deskRead, nextSheet: nextSheet, parseAmud: parseAmud, unpointed: unpointed } };
   /* a tool that fails out of sight (an error no card shows) says so in the status line instead of spinning */
   window.addEventListener('unhandledrejection', function (e) { var r = e.reason || {}; status('Something went wrong: ' + (r.message || r), true, 15000); });
   window.addEventListener('error', function (e) { if (e && e.message) status('Something went wrong: ' + e.message, true, 15000); });
