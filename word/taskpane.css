@@ -329,3 +329,18 @@ ol.home li { margin-bottom: 4px; }
 .rjw { margin-top: 5px; padding: 6px 8px; border-left: 3px solid var(--bad); background: #faf6f5; border-radius: 0 7px 7px 0; font-size: 12.5px; }
 .rjw textarea { display: block; width: 100%; margin: 3px 0 4px; }
 .rjw .rjs:empty { display: none; }
+
+/* the microphone by the question boxes (1.10): red while it listens, with a ring that follows the voice */
+.mic { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.mic svg { flex: none; display: block; }
+.mic .mt:empty { display: none; }
+.mic .mt { font: 600 12px/1 "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.btn.mic { min-height: 28px; }
+.mic.rec, .mic.rec:hover, .mic.rec:focus, .wa-acl .mdyAsk .tb .mic.rec { background: var(--bad); border-color: var(--bad); color: #fff; box-shadow: 0 0 0 calc(var(--lv, 0) * 5px) rgba(179,38,30,.28); }
+.mic.busy svg { visibility: hidden; }
+.mic.busy { position: relative; }
+.mic.busy:after { content: ""; position: absolute; width: 12px; height: 12px; border: 2px solid var(--b); border-top-color: var(--n); border-radius: 50%; animation: micturn .8s linear infinite; }
+@keyframes micturn { to { transform: rotate(360deg); } }
+.wa-acl .mdyAsk .tb .mic { display: inline-flex; }
+.wa-acl .mdyAsk .tb .mic.rec { width: auto; padding: 0 8px; }
+.micre { background: var(--p); border: 1px solid var(--g); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }

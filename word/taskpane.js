@@ -19,7 +19,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.9.3';
+  var VERSION = '1.10.0';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -1636,6 +1636,7 @@
       '<div class="row"><button class="btn' + (whole ? ' pri' : '') + '" type="button" data-k="whole">Do this in the whole amud</button></div>' +
       '<p class="mut">The quick asks work on the words you picked (or the whole paragraph when nothing is picked). <b>Apply</b> under an answer puts his changes in as tracked changes, or just answer him: “apply 1 and 3”, “yes, but keep…”. <b>Do this in the whole amud</b> carries out an instruction wherever it applies, body and side notes. Claude sees what you send and the paragraph you are in, and for the whole amud its text.</p>';
     var ta = $('textarea', b), log = $('.chat', b), busy = false;
+    $('[data-k=send]', b).after(micBtn(function () { return ta; }));
     if (!S.talk) S.talk = newTalk('Claude');
     if (whole) ta.placeholder = 'What should Claude do in this amud? For example: Replace “aware” with “know” wherever it comes up, adjusted for the context of each place.';
     else if (S.pick && S.talk.from !== S.pick) ta.value = '“' + (S.pickMd || S.pick) + '”\n\n';
@@ -1780,6 +1781,7 @@
   function clReply(b, T) {
     var w = el('div', 'clre', '<div class="chat"></div><textarea rows="2" placeholder="Answer Chaim Levy: “apply 1 and 3”, “the second, but keep…”, “why?” (Ctrl+Enter sends)"></textarea><div class="row"><button class="btn pri" type="button">Send</button></div>');
     var log = $('.chat', w), ta = $('textarea', w), go = $('button', w), busy = false; b.appendChild(w);
+    go.after(micBtn(function () { return ta; }));
     T.send = async function (text) {
       text = String(text || '').trim(); if (!text || busy) return;
       busy = go.disabled = true; talkDraw(T, log); if (ta.value.trim() === text) ta.value = '';
@@ -2926,6 +2928,7 @@
       }
       if (!$('.mdyAsk .ed', host)) throw new Error('the site’s Ask page did not draw');
       aclWatch(host);
+      var tb = $('.mdyAsk .tb', host); if (tb) tb.appendChild(micBtn(aclEd, 'mic'));
       return host;
     })();
     aclP['catch'](function () { aclP = null; });
@@ -3047,6 +3050,155 @@
     e.preventDefault(); e.stopPropagation();
     open('acl', q ? { q: q } : null);
   }, true);
+
+  /* ---------- SPEAKING INSTEAD OF TYPING (YB 27 Dec 2026: "allow a speech to text option in claude and chaim levy in the
+     add-in") ----------
+     A microphone by the question boxes. Press, speak, press again: the words are written into the box, where they can be
+     put right before they are sent (never sent by themselves). Word's own page cannot turn speech into text, so the
+     recording goes to our relay (/transcribe, Whisper on Cloudflare), which knows the words of a Gemara and keeps nothing.
+     The microphone is on only while the button is red: it is let go on Stop, on Esc, after two minutes, and when the tool
+     or the pane is closed. */
+  var MIC_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>';
+  var MIC_MAX = 120, MIC = null;   /* the recording going on: { btn, box, rec, stream, ... } */
+  var WINH = ' On Windows you can also click in the box and press the Windows key + H.';
+  function micBtn(boxOf, cls) {
+    var x = el('button', cls || 'btn mic', MIC_SVG + '<span class="mt"></span>'); x.type = 'button'; micLook(x, '');
+    x.addEventListener('mousedown', function (e) { e.preventDefault(); });   /* the cursor stays where it was in the box */
+    x.addEventListener('click', function () { if (MIC && MIC.btn === x) { if (MIC.rec) micStop(false); return; } micStart(x, boxOf); });
+    return x;
+  }
+  function micLook(x, how) {
+    x.classList.toggle('rec', how === 'rec'); x.classList.toggle('busy', how === 'busy'); x.disabled = how === 'busy';
+    $('.mt', x).textContent = how === 'rec' ? '0:00' : ''; x.style.removeProperty('--lv');
+    x.title = how === 'rec' ? 'Stop, and write it out (Esc drops it)' : how === 'busy' ? 'Writing it out…' : 'Speak instead of typing';
+    x.setAttribute('aria-label', x.title); x.setAttribute('aria-pressed', String(how === 'rec'));
+  }
+  function micWhy(e) {
+    var n = e && e.name || '';
+    if (/NotAllowed|Security/.test(n) || /denied/i.test(e && e.message || '')) return onPC() ? 'Word was not allowed to use the microphone. In Windows: Settings › Privacy & security › Microphone, and let desktop apps use it; then try again.' : 'The microphone was not allowed. Press the button again and choose Allow.';
+    if (/NotFound|Overconstrained/.test(n)) return 'No microphone was found on this computer.';
+    if (/NotReadable|Abort/.test(n)) return 'The microphone did not start. Another program may be using it.';
+    return e && e.message || String(e);
+  }
+  async function micStart(x, boxOf) {
+    if (MIC) { if (!MIC.rec) return status('One moment: the last recording is still being written out.', false, 4000); micStop(true); }
+    var box = boxOf(); if (!box) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) return status('This Word does not let the pane use a microphone.' + WINH, true, 12000);
+    var m = MIC = { btn: x, box: box, parts: [], peak: 0, t0: 0 };
+    try {
+      /* Word on the web keeps the microphone from add-ins until its own question is answered; the first Allow counts only
+         once the pane has been loaded again */
+      if (platform() === 'OfficeOnline' && Office.devicePermission && Office.devicePermission.requestPermissions) {
+        if (await Office.devicePermission.requestPermissions([Office.DevicePermissionType && Office.DevicePermissionType.microphone || 'microphone'])) { MIC = null; return micReopen(x, box); }
+      }
+      m.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      if (MIC !== m || !micSeen(x)) { micFree(m); return; }   /* closed while Word was asking */
+      var type = ['audio/webm;codecs=opus', 'audio/mp4'].filter(function (t) { return MediaRecorder.isTypeSupported(t); })[0];
+      m.rec = new MediaRecorder(m.stream, type ? { mimeType: type, audioBitsPerSecond: 32000 } : {});
+      m.rec.ondataavailable = function (e) { if (e.data && e.data.size) m.parts.push(e.data); };
+      m.rec.onstop = function () { micDone(m); };
+      try { var AC = window.AudioContext || window.webkitAudioContext; m.ac = new AC(); m.an = m.ac.createAnalyser(); m.an.fftSize = 1024; m.buf = new Float32Array(1024); m.ac.createMediaStreamSource(m.stream).connect(m.an); } catch (e) { m.an = null; }
+      m.rec.start(); m.t0 = Date.now(); micLook(x, 'rec');
+      status('Listening. Press the red button when you are done; Esc drops it.', false, 0);
+      m.tick = setInterval(function () { micTick(m); }, 150);
+    } catch (e) { micFree(m); micLook(x, ''); status(micWhy(e) + (onPC() ? WINH : ''), true, 15000); }
+  }
+  function micSeen(x) { return x.isConnected && x.offsetParent !== null && !document.hidden; }
+  function micTick(m) {
+    if (!micSeen(m.btn)) return micStop(true);
+    var s = Math.floor((Date.now() - m.t0) / 1000), t = $('.mt', m.btn), v = Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2);
+    if (t.textContent !== v) t.textContent = v;
+    if (m.an) {
+      m.an.getFloatTimeDomainData(m.buf); var p = 0; for (var i = 0; i < m.buf.length; i++) p = Math.max(p, Math.abs(m.buf[i]));
+      m.heard = m.heard || m.ac.state === 'running'; m.peak = Math.max(m.peak, p); m.btn.style.setProperty('--lv', Math.min(1, p * 4).toFixed(2));
+    }
+    if (s >= MIC_MAX) micStop(false);
+  }
+  /* the recording ends; drop: nothing is made of it */
+  function micStop(drop) {
+    var m = MIC; if (!m) return;
+    m.drop = drop; clearInterval(m.tick); m.secs = (Date.now() - m.t0) / 1000;
+    if (drop) { status(''); micLook(m.btn, ''); MIC = null; } else micLook(m.btn, 'busy');
+    try { if (m.rec && m.rec.state !== 'inactive') m.rec.stop(); } catch (e) { }
+    micFree(m, true);
+  }
+  function micFree(m, keep) {
+    try { if (m.stream) m.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { }
+    try { if (m.ac && m.ac.state !== 'closed') m.ac.close(); } catch (e) { }
+    if (!keep && MIC === m) MIC = null;
+  }
+  async function micDone(m) {
+    if (m.drop) return;
+    clearInterval(m.tick); micFree(m, true); micLook(m.btn, 'busy');   /* also when the microphone went away by itself */
+    try {
+      if (m.secs < 0.5) throw new Error('That was too short. Press once, speak, and press again when you are done.');
+      if (m.heard && m.peak < 0.008) throw new Error('Nothing was heard. Check that the right microphone is on, and not muted.');
+      status('Writing it out…', false, 0);
+      var text = await micText(new Blob(m.parts, { type: m.rec.mimeType || 'audio/webm' }));
+      if (!text) throw new Error('No words were heard in that. Try again, a little closer to the microphone.');
+      micPut(m.box, text); status('Written out. Check it, then send.', false, 5000);
+    } catch (e) { status(e.message || String(e), true, 12000); }
+    micLook(m.btn, ''); if (MIC === m) MIC = null;
+  }
+  /* names and terms in front of the editor, so they are spelled as they stand there */
+  function micHint() {
+    var L = ((S.pick && !isHeb(S.pick) ? S.pick : '') + ' ' + ((S.para || '').match(/\b[A-Z][A-Za-z’'\-]{2,}(?: [A-Z][A-Za-z’'\-]{2,})*/g) || []).join(', ')).replace(MARKS_ALL, '').trim(), seen = {};
+    return L.split(/,\s*/).filter(function (w) { return w && !seen[w] && (seen[w] = 1); }).join(', ').slice(0, 200);
+  }
+  function b64(blob) { return new Promise(function (ok, no) { var f = new FileReader(); f.onload = function () { ok(String(f.result).replace(/^[^,]*,/, '')); }; f.onerror = function () { no(f.error); }; f.readAsDataURL(blob); }); }
+  async function micText(blob) {
+    var hint = micHint(), wav = false, again = false;
+    for (;;) {
+      var t = await token('id', false, again);
+      var r = await (window.__mdyOrigFetch || fetch)(RELAY_BASE + '/transcribe', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: JSON.stringify({ audio: await b64(blob), hint: hint }) });
+      if (r.status === 401 && !again) { again = true; continue; }
+      var j = await r.json().catch(function () { return {}; });
+      if (r.ok && typeof j.text === 'string') return j.text.trim();
+      if (j.audio && !wav) { wav = true; blob = await micWav(blob); continue; }   /* a recording it could not read: once more as plain sound */
+      throw new Error(j.error || ('The recording could not be written out (' + r.status + ').'));
+    }
+  }
+  async function micWav(blob) {
+    var AC = window.OfflineAudioContext || window.webkitOfflineAudioContext, d = await new AC(1, 1, 16000).decodeAudioData(await blob.arrayBuffer());
+    var off = new AC(1, Math.max(1, Math.ceil(d.duration * 16000)), 16000), src = off.createBufferSource(); src.buffer = d; src.connect(off.destination); src.start();
+    var f = (await off.startRendering()).getChannelData(0), v = new DataView(new ArrayBuffer(44 + f.length * 2));
+    function w(at, t) { for (var i = 0; i < t.length; i++) v.setUint8(at + i, t.charCodeAt(i)); }
+    w(0, 'RIFF'); v.setUint32(4, 36 + f.length * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, f.length * 2, true);
+    for (var i = 0; i < f.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, f[i])) * 32767, true);
+    return new Blob([v], { type: 'audio/wav' });
+  }
+  /* into the box at the cursor (at the end when the cursor is elsewhere), as typing would: it can be undone */
+  function micPut(box, text) {
+    var ta = box.tagName === 'TEXTAREA', here = document.activeElement === box, before, after;
+    if (ta) { box.focus(); if (!here) box.selectionStart = box.selectionEnd = box.value.length; before = box.value.slice(0, box.selectionStart); after = box.value.slice(box.selectionEnd); }
+    else {
+      if (!here) aclCaret(box);
+      var g = window.getSelection().getRangeAt(0), a = document.createRange(); a.selectNodeContents(box); a.setEnd(g.startContainer, g.startOffset); before = a.toString();
+      a.selectNodeContents(box); a.setStart(g.endContainer, g.endOffset); after = a.toString();
+    }
+    var t = (/\S$/.test(before) ? ' ' : '') + text + (/^\S/.test(after) ? ' ' : '');
+    if (!document.execCommand('insertText', false, t)) { if (ta) box.setRangeText(t, box.selectionStart, box.selectionEnd, 'end'); else { box.appendChild(document.createTextNode(t)); aclCaret(box); } box.dispatchEvent(new Event('input', { bubbles: true })); }
+  }
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && MIC && MIC.rec && MIC.btn.classList.contains('rec')) { e.preventDefault(); e.stopPropagation(); micStop(true); status('Dropped.', false, 2500); } }, true);
+  document.addEventListener('visibilitychange', function () { if (document.hidden && MIC && MIC.btn.classList.contains('rec')) micStop(true); });
+  /* Word on the web, the first time: load the pane again, and come back to the same box with what was in it */
+  function micReopen(x, box) {
+    var had = $('.micre', panel); if (had) had.remove();
+    var n = el('div', 'micre', '<b>The microphone is allowed.</b> Word needs to open this pane again once; a conversation that is open here starts over. <button class="btn pri" type="button">Open it again</button>');
+    panel.insertBefore(n, panel.firstChild); try { n.scrollIntoView({ block: 'nearest' }); } catch (e) { }
+    $('button', n).addEventListener('click', function () { save('micBack', { tool: S.tool === 'whole' ? 'ai' : S.tool, text: box.tagName === 'TEXTAREA' ? box.value : box.innerText, at: Date.now() }); location.reload(); });
+  }
+  function micBack() {
+    var j = store().micBack; if (!j) return; save('micBack', null);
+    if (Date.now() - j.at > 120000 || !/^(ai|acl)$/.test(j.tool)) return;
+    open(j.tool); var n = 0, iv = setInterval(function () {
+      var box = j.tool === 'ai' ? $('textarea', panel) : aclEd(); if (!box && ++n < 60) return;
+      clearInterval(iv); if (!box) return;
+      if (j.text.trim()) { if (j.tool === 'ai') box.value = j.text; else box.textContent = j.text; }
+      status('The microphone is ready. Press it and speak.', false, 8000);
+    }, 500);
+  }
 
   /* ---------- HISTORY: this paragraph in every file of the amud, stage by stage, with what changed each time ---------- */
   var STAGE_RANK = { writers: 1, editors: 2, mevakrim: 3, 'final editing': 4, proofreading: 5, final: 6 };
@@ -4914,6 +5066,7 @@
     SECS.forEach(function (tb) { tools.push(['§', tb[1]]); REG().forEach(function (x) { if (x[2] === tb[0]) tools.push([x[1], x[3] + (MORE[x[0]] ? '. ' + MORE[x[0]] : '')]); }); });
     b.innerHTML = '<details class="hs" open><summary>Getting started</summary><ol><li>Open an amud’s file in Word. Its name tells the pane which amud it is (BER17a…), shown at the top.</li><li>Press <b>Sign in</b> once with your Aleh Zayis account. Word remembers it.</li><li><b>Pick words</b> in the document: double-click a word or drag over a phrase. They show at the top of the pane, and one to three words open their Definition.</li><li>Press a button below them. With <i>Follow my selection</i> on (Settings), picking new words runs the open tool again.</li></ol></details>' +
       '<details class="hs" open><summary>The tools</summary><p>The menu has six sections; click one to open it. Above them are the few tools that fit what you picked, and a box that finds any tool by name. An open tool takes the menu’s place: <b>‹ Menu</b> at its top left (or ×) goes back. <b>☆</b> beside a tool keeps it at the top of the menu. A dimmed tool cannot work on what is picked, and says what it needs. <b>×</b> beside your picked words clears them.</p>' + tools.map(function (t) { return t[0] === '§' ? '<h4>' + esc(t[1]) + '</h4>' : '<p><b>' + esc(t[0]) + '</b>: ' + esc(t[1]) + '</p>'; }).join('') + '</details>' +
+      '<details class="hs" open><summary>Speaking instead of typing</summary><p>Ask Claude, Ask Chaim Levy and the answer box under Chaim Levy’s edits have a microphone. Press it and speak in English (Gemara terms are fine); it turns red and counts. Press again and your words are written into the box: read them over, then send. Esc drops the recording, and it stops by itself after two minutes. The first time, Word asks whether the add-in may use the microphone. The recording is used only to write out the words; it is not kept.</p></details>' +
       '<details class="hs" open><summary>Rejecting a suggestion</summary><p>Every change Claude or Chaim Levy suggests has a <b>Reject</b> button, and so has an AI comment (it is then marked resolved). Write why, if you like. A change already applied is taken out of the document; when Word cannot do that, the pane says so and you reject it there. He will not suggest it again while Word stays open.</p><p>Rejections and reasons are saved with your name in <a target="_blank" rel="noopener" href="' + esc(SITE + '/Lists/Rejected%20Edits/AllItems.aspx') + '">a log</a>. You see your own; R’ Bressler sees them all. Claude goes over it twice a week to see which of his habits to change. <b>Undo</b> takes a rejection back.</p></details>' +
       '<details class="hs"><summary>Your amud: the bar under the title</summary><p>It shows the amud’s stage and deadline from your desk. <b>Desk</b> opens your own My Desk in the pane, the same as on the site. <b>Submit</b> hands this document in through My Desk’s own form: the amud and the file are filled in for you; check the stage, add a note and press Send. Before it is handed in, the Hebrew guard repairs nikkud marks Word for the web split off (only in the copy handed in). <b>Next ›</b> opens the next amud on your desk, in a new tab.</p></details>' +
       '<details class="hs" open><summary>Your own copy and your shelf</summary><p>Opening an amud from the desk in the pane, or pressing <b>Next ›</b>, makes your own copy of its latest file (or opens the one you already have) and puts it on your shelf, the same shelf as on the site. The original is never touched. When the document open is an original, the pane offers <b>Make my copy</b>; on your own copy, <b>✎ Your copy</b> shows beside the amud (click it for your shelf). <b>Submit</b> from your copy hands it in through My Desk as usual. My work › My shelf lists your copies. Settings can switch both off.</p></details>' +
@@ -4959,6 +5112,7 @@
     } catch (e) { }
     pickUp();
     pendingGoTo();
+    micBack();
   }
   window.MDYWordAddin = { version: VERSION, _t: { ooxmlRuns: ooxmlRuns, italStyles: italStyles, italOf: italOf, italFix: italFix, talkVet: talkVet, wholeParts: wholeParts, talkRead: talkRead, talkNote: talkNote, marked: marked, fitRuns: fitRuns, tabOf: tabOf, defFind: defFind, wikForm: wikForm, parseName: parseName, docInfo: docInfo, phraseSearch: phraseSearch, fold: fold, foldMap: foldMap, clean: clean, isHeb: isHeb, wdiff: wdiff, guardRepair: guardRepair, guardFind: guardFind, locate: locate, bareToks: bareToks, docxEntries: docxEntries, likeness: function (a, b) { return likeness(bag(a), bag(b)); }, deskRead: deskRead, nextSheet: nextSheet, parseAmud: parseAmud, unpointed: unpointed } };
   /* a tool that fails out of sight (an error no card shows) says so in the status line instead of spinning */
