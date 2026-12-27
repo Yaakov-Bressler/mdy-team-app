@@ -152,7 +152,6 @@ kbd { font: 600 10.5px/1 "Segoe UI", system-ui, sans-serif; border: 1px solid #c
 .dsimg { overflow: auto; }
 .dsimg img { cursor: zoom-in; }
 .dsimg.big img { width: 220%; max-width: none; cursor: zoom-out; }
-.clmoved { background: #fff6e0; border: 1px solid #f0d58a; border-radius: 8px; padding: 6px 8px; margin: 0 0 8px; font-size: 12.5px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 
 /* 1.4: Before you submit rows, House style hits, Start here */
 .rdl { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
@@ -166,8 +165,7 @@ kbd { font: 600 10.5px/1 "Segoe UI", system-ui, sans-serif; border: 1px solid #c
 ol.home { padding-left: 18px; margin: 4px 0 8px; }
 ol.home li { margin-bottom: 4px; }
 
-/* 1.4.2: Ask Claude is for the English */
-.enonly { margin: 0 0 6px; padding: 5px 8px; border-left: 3px solid var(--g); background: var(--p); font-size: 12px; }
+/* a line of quick buttons */
 .enq { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
 
 /* 1.4.3: the site bundle's floating extras (Chaim Levy's corner avatar, the Chaya help button) sat over the pane's own
@@ -238,7 +236,7 @@ ol.home li { margin-bottom: 4px; }
 .pmef h5 { margin: 0 0 4px; font-size: 12px; color: var(--n); }
 .pmef details.src.pm summary { font-size: 12.5px; }
 
-/* 1.6.0: the changes a chat suggests, under its answer; answering Chaim Levy under his edits */
+/* 1.6.0: the changes a chat suggests, under its answer; and answering him */
 .edb { margin-top: 8px; border: 1px solid var(--g); border-radius: 9px; background: #fff; padding: 7px 9px; font-size: 13px; line-height: 1.45; white-space: normal; color: #1a1a1a; }
 .edb .edh { font-size: 12.5px; color: var(--n); }
 .edb .edi { border-top: 1px solid #eef0f3; padding: 6px 0; margin-top: 5px; word-break: break-word; }
@@ -253,8 +251,6 @@ ol.home li { margin-bottom: 4px; }
 .edx, .edx .edl { white-space: normal; }
 .edask.edw, .edask .edw { color: var(--bad); }
 .edask { margin-top: 5px; font-size: 12.5px; }
-.clre { border-top: 1px solid var(--b); margin-top: 8px; padding-top: 8px; }
-.clre textarea { width: 100%; box-sizing: border-box; }
 /* Jastrow (1.7.0) */
 .wsec h4 .lnk { text-transform: none; letter-spacing: 0; font-weight: 400; }
 .jas .def { font-size: 13px; line-height: 1.45; }
@@ -344,3 +340,16 @@ ol.home li { margin-bottom: 4px; }
 .wa-acl .mdyAsk .tb .mic { display: inline-flex; }
 .wa-acl .mdyAsk .tb .mic.rec { width: auto; padding: 0 8px; }
 .micre { background: var(--p); border: 1px solid var(--g); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }
+
+/* one assistant (1.11): the tick box and the quick asks over Chaim Levy's question box */
+.aclx { margin: 0 2px 6px; }
+.aclq { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.aclq[hidden] { display: none; }
+.aclq .chip { padding: 2px 9px; }
+.aclq .chip.on { background: var(--n); color: #fff; border-color: var(--n); }
+.aclo { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; }
+.aclo label { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; color: var(--n); cursor: pointer; }
+.aclo input { margin: 0; }
+.aclo .lnk { white-space: nowrap; }
+/* the English Workshop's own Ask room is this same chat */
+.wa-ws .w-tabs [data-t=ask], .wa-ws [data-more] { display: none !important; }

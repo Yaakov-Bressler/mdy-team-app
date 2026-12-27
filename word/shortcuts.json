@@ -38,12 +38,12 @@
     {
       "id": "azg_ai",
       "type": "ExecuteFunction",
-      "name": "AZG Workshop: Ask Claude"
+      "name": "AZG Workshop: Ask Chaim Levy"
     },
     {
       "id": "azg_cl",
       "type": "ExecuteFunction",
-      "name": "AZG Workshop: Chaim Levy’s edits"
+      "name": "AZG Workshop: Chaim Levy: suggest edits to this paragraph"
     },
     {
       "id": "azg_sht",
