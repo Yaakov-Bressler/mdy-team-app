@@ -19,7 +19,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.12.0';
+  var VERSION = '1.13.0';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -1346,11 +1346,14 @@
     '- The editor sees the changes numbered in the order of the block, and may answer by number. To put in changes of your latest list just as they are, do not repeat them: {"apply":true,"numbers":[1,3]} (every number you mean, also for "all" or "all but 2"). Give "edits" only for new or altered ones; both may stand in one block.\n' +
     '- "find": copied exactly from the paragraph, without asterisks, English only, found once in it, at most 12 words. "replace": the same stretch as it should read, with every italic word in *asterisks*. One edit for each change, at most 12. No Hebrew letters and no line breaks in either.\n' +
     '- Italics: you see them in the paragraph, marked *like this*; words without asterisks there are not in italics. To put words in italics, or to take them out, give the same words in "find" and in "replace", in "replace" with asterisks only on what should be in italics.\n' +
-    '- Where you offer alternatives for the same words and the editor has not chosen, leave those words out of the block.\n' +
+    '- "options": two to four wordings for the SAME words, for the editor to choose from, your own choice first: {"options":[{"find":"…","replace":"…","why":"…"}]}, with the rules of "edits". Each gets a “Use this one” button. Use it whenever you would offer more than one wording, and never put one of them in "edits" as well. "edits" and "options" may stand in one block. Where Hebrew stands in the middle of the words, give your one best wording as "edits" instead.\n' +
+    '- "next": up to three short things the editor may well want to say next, as they would say them, at most seven words each, fitting this very answer: {"next":["Check the whole amud for this","Shorter, please"]}. Each is a button that sends those words. Leave out what you have already done or answered, and leave "next" out when nothing fits.\n' +
     '- Asked for something all through the document or amud, or wherever a word or usage comes up (not only in the paragraph given)? You are not shown the whole document, but the add-in will take you through it: answer with one short line and the block {"whole":"the job, complete in itself, in the editor’s own terms"}, with no edits.\n' +
     '- Asked to change one place that is not in the paragraph given? Ask the editor to pick a few words there and say it again.\n' +
     '- A change the note says the editor rejected: do not suggest it again.\n' +
-    '- No change to recommend: no block. Never mention the block, and never say that a change is already in: the add-in reports that. Do not make a Word file for this unless the editor asks for a file.';
+    '- No change to recommend: no edits and no options. Never mention the block, and never say that a change is already in: the add-in reports that. Do not make a Word file for this unless the editor asks for a file.\n' +
+    'HOW TO TALK HERE. You are working side by side with the editor, in a narrow pane. Be brief: what you suggest first, then the reason in a sentence or two, without headings. Do not write out in your answer a wording that is in the block: the editor sees it right under the answer. “Why?” gets the full reason with the rules behind it, and a search or a list is as long as it has to be.\n' +
+    'The editor decides. When they do not like a wording, or say what they are after, give it to them, ready to put in: options, not a defence of what stands. If a house rule or the pshat speaks against it, say so in one sentence and offer the nearest wording that keeps to it.';
   /* the note that goes with a message; said = the message itself (a paragraph pasted in it is not sent twice) */
   function talkNote(T, said, room, how) {
     var D = S.doc || {}, head = '[NOTE FROM THE WORD ADD-IN, not typed by the editor.' + (D.amud ? ' Open in Word: ' + D.amud + (D.name ? ' (' + D.name + ')' : '') + '.' : ''), out = '';
@@ -1370,17 +1373,18 @@
   /* an answer without its block, and the block */
   function talkSplit(raw) {
     raw = String(raw || '');
-    var m = /```[ \t]*azg-edits[^\n{]*\n?([\s\S]*?)(?:```|$)/i.exec(raw) || /```(?:json)?\s*(\{\s*"(?:apply|edits|numbers|whole)"[\s\S]*?)(?:```|$)/i.exec(raw), o = null;
+    var m = /```[ \t]*azg-edits[^\n{]*\n?([\s\S]*?)(?:```|$)/i.exec(raw) || /```(?:json)?\s*(\{\s*"(?:apply|edits|numbers|whole|options|next)"[\s\S]*?)(?:```|$)/i.exec(raw), o = null;
     if (!m) return { text: raw.trim(), block: null };
-    try { var j = JSON.parse(m[1].trim()); if (j && typeof j === 'object') o = { apply: j.apply === true, edits: Array.isArray(j.edits) ? j.edits : [], numbers: Array.isArray(j.numbers) ? j.numbers.map(Number).filter(function (n) { return n > 0; }) : [], whole: String(j.whole || '').trim() };
-      if (o && !o.edits.length && !o.numbers.length && !o.whole) o = null; } catch (e) { }
+    try { var j = JSON.parse(m[1].trim()); if (j && typeof j === 'object') o = { apply: j.apply === true, edits: Array.isArray(j.edits) ? j.edits : [], numbers: Array.isArray(j.numbers) ? j.numbers.map(Number).filter(function (n) { return n > 0; }) : [], whole: String(j.whole || '').trim(),
+        options: Array.isArray(j.options) ? j.options.slice(0, 5) : [], next: (Array.isArray(j.next) ? j.next : []).map(function (t) { return typeof t === 'string' ? t.replace(/\s+/g, ' ').trim() : ''; }).filter(function (t) { return t && t.length <= 70; }).slice(0, 3) };
+      if (o && !o.edits.length && !o.numbers.length && !o.whole && !o.options.length && !o.next.length) o = null; } catch (e) { }
     return { text: (raw.slice(0, m.index) + raw.slice(m.index + m[0].length)).trim(), block: o };
   }
   /* each change with its paragraph, or why it cannot go in. Quotes and hard spaces the model straightened still match. */
   function talkVet(T, edits, max, ital) {   /* ital false: a job that has nothing to do with italics */
     function q(s) { return s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\u00a0/g, ' '); }
     return edits.slice(0, max || 15).map(function (e) {
-      var v = { find: String(e && e.find || ''), replace: String(e && e.replace || ''), why: String(e && e.why || '').replace(/\s*\[g:[^\]]*\]/g, ''), para: null, bad: '' };
+      var v = { alt: !!(e && e.alt), find: String(e && e.find || ''), replace: String(e && e.replace || ''), why: String(e && e.why || '').replace(/\s*\[g:[^\]]*\]/g, ''), para: null, bad: '' };
       if (!v.find.trim()) return null;
       function look(f) {
         var n = 0; f = q(f);
@@ -1398,13 +1402,25 @@
       return v;
     }).filter(Boolean);
   }
+  function apT(v) { return v.alt ? 'Use this one' : 'Apply'; }
   var talkQ = Promise.resolve();   /* one change at a time, whichever chat it comes from */
   function talkBox(T, block, max) {
-    var V = talkVet(T, block.edits, max, block.ital), ok = canTrack(), can = V.filter(function (v) { return !v.bad; });
+    var V = talkVet(T, block.edits, max, block.ital), ok = canTrack(), can = V.filter(function (v) { return !v.bad; }), alts = V.filter(function (v) { return v.alt; }).length;
     if (!V.length) return null;
+    V.forEach(function (v) { v.orig = v.find; });
+    /* one of the wordings is in the document (now = its words), or out again (now = what stood there): the others go in its place */
+    function swap(v, now) {
+      V.forEach(function (x, i) {
+        if (x === v || !x.alt || !v.alt || x.para !== v.para || x.orig !== v.orig || x.st === 'rej') return;
+        x.find = now; if (x.st === 'in') { x.st = ''; rows[i].classList.remove('in'); }
+        var b = $('[data-k=ap]', rows[i]); if (b) { b.disabled = false; b.textContent = now === x.orig ? apT(x) : 'Use this one instead'; }
+      });
+    }
+    /* wordings to choose from: never put in together */
+    function many() { return can.filter(function (v) { return !v.alt; }); }
     var bx = el('div', 'edb', '<div class="edh"></div>' + V.map(function (v, i) {
       return '<div class="edi" data-i="' + i + '"><div dir="auto"><span class="n">' + (i + 1) + '</span> ' + (v.para && v.para.fn != null ? '<span class="mut">Side note ' + (v.para.fn + 1) + ':</span> ' : '') + chgHtml(v) + '</div>' + (v.why ? '<div class="mut">' + mdLite(esc(v.why)) + '</div>' : '') + '<div class="edw"></div>' +
-        '<div class="eda">' + (v.bad ? '' : ok ? '<button class="btn" type="button" data-k="ap">Apply</button>' : '') + (v.para ? '<button class="btn" type="button" data-k="go">Show</button>' : '') + (ok && !v.bad ? '' : '<button class="btn" type="button" data-k="cp">Copy the new text</button>') + '</div></div>';
+        '<div class="eda">' + (v.bad ? '' : ok ? '<button class="btn" type="button" data-k="ap">' + apT(v) + '</button>' : '') + (v.para ? '<button class="btn" type="button" data-k="go">Show</button>' : '') + (ok && !v.bad ? '' : '<button class="btn" type="button" data-k="cp">Copy the new text</button>') + '</div></div>';
     }).join('') + '<div class="edf"></div>'), tool = (T.en ? 'Chaim Levy, English only' : 'Ask Chaim Levy') + (max ? ', whole amud' : '');
     var hd = $('.edh', bx), ft = $('.edf', bx), rows = $$('.edi', bx), GONE = 'Those words have been changed since.';
     /* another edit changed a suggestion's words, or was taken out again and they are back */
@@ -1415,13 +1431,14 @@
     }
     function head() {
       var inn = V.filter(function (v) { return v.st === 'in'; }).length, busy = V.some(function (v) { return v.st === 'busy'; }), left = can.filter(function (v) { return v.st !== 'in' && v.st !== 'rej'; }), open = left.length, no = V.filter(function (v) { return v.st === 'rej'; }).length;
-      hd.innerHTML = busy ? '<span class="spin"></span> Putting ' + (can.length === 1 ? 'it' : 'them') + ' in…' : inn ? '<b>' + (inn === V.length ? (inn === 1 ? 'In the document' : 'All ' + inn + ' in the document') : inn + ' of ' + V.length + ' in the document') + '</b>, as tracked changes' : no === V.length ? '<b>' + (no === 1 ? 'Rejected' : 'All ' + no + ' rejected') + '</b>' : '<b>' + V.length + ' change' + (V.length === 1 ? '' : 's') + ' for the document</b>';
+      hd.innerHTML = busy ? '<span class="spin"></span> Putting ' + (V.filter(function (v) { return v.st === 'busy'; }).length === 1 ? 'it' : 'them') + ' in…' : inn ? '<b>' + (alts === V.length ? 'In the document' : inn === V.length ? (inn === 1 ? 'In the document' : 'All ' + inn + ' in the document') : inn + ' of ' + V.length + ' in the document') + '</b>, as ' + (inn === 1 ? 'a tracked change' : 'tracked changes') : no === V.length ? '<b>' + (no === 1 ? 'Rejected' : 'All ' + no + ' rejected') + '</b>' : '<b>' + (alts === V.length ? (alts === 1 ? 'A wording' : alts + ' wordings to choose from') : (V.length - alts) + ' change' + (V.length - alts === 1 ? '' : 's') + ' for the document' + (alts ? ', and ' + alts + ' wordings to choose from' : '')) + '</b>';
       if (no && no < V.length && !busy) hd.innerHTML += ', ' + no + ' rejected';
       ft.innerHTML = '';
       if (!ok) { ft.innerHTML = '<p class="mut">This Word cannot write tracked changes from an add-in: copy the new text instead.</p>'; return; }
       if (busy || !open) return;
-      if (can.length > 1) { var all = el('button', 'btn pri', inn || no ? 'Apply the rest' : 'Apply all ' + (can.length === V.length ? '' : can.length)); all.type = 'button'; all.addEventListener('click', function () { put(can); }); ft.appendChild(all); }
-      ft.appendChild(el('p', 'mut', 'Or just answer: “' + (can.length > 1 ? 'apply ' + (V.indexOf(left[0]) + 1) + (open > 2 ? ' and ' + (V.indexOf(left[open - 1]) + 1) : '') : 'apply it') + '”, “yes, but keep…”, “why?”'));
+      if (alts && inn && !left.some(function (v) { return !v.alt; })) return;
+      var M = many(); if (M.length > 1 && M.some(function (v) { return v.st !== 'in' && v.st !== 'rej'; })) { var all = el('button', 'btn pri', inn || no ? 'Apply the rest' : 'Apply all ' + (M.length === V.length ? '' : M.length)); all.type = 'button'; all.addEventListener('click', function () { put(M); }); ft.appendChild(all); }
+      ft.appendChild(el('p', 'mut', 'Or just answer: “' + (alts === V.length && alts > 1 ? 'the ' + (left.length > 1 && V.indexOf(left[1]) === 1 ? 'second' : 'first') + ', but keep…”, “something softer”, “why?”' : can.length > 1 ? 'apply ' + (V.indexOf(left[0]) + 1) + (open > 2 ? ' and ' + (V.indexOf(left[open - 1]) + 1) : '') + '”, “yes, but keep…”, “why?”' : 'apply it”, “yes, but keep…”, “why?”')));
     }
     function one(v) {
       var r = rows[V.indexOf(v)], ap = $('[data-k=ap]', r), w = $('.edw', r);
@@ -1429,11 +1446,11 @@
       w.textContent = '';
       var was = v.para.text;
       return applyEdit({ find: v.find, replace: v.replace, fmt: v.fmt, why: v.why }, was).then(function (now) {
-        v.st = 'in'; r.classList.add('in'); if (now) { v.para.text = now; if (S.para === was) S.para = now; T.boxes.forEach(function (f) { f(was, now); }); }
+        v.st = 'in'; r.classList.add('in'); swap(v, unmark(v.replace).plain); if (now) { v.para.text = now; if (S.para === was) S.para = now; T.boxes.forEach(function (f) { f(was, now); }); }
         if (ap) { ap.textContent = 'Applied'; ap.disabled = true; }
         T.done.push('Put in as a tracked change: ' + chgSay(v) + '.');
       }, function (er) {
-        v.st = ''; v.err = w.textContent = er.message || String(er); if (ap) { ap.textContent = 'Apply'; ap.disabled = false; }
+        v.st = ''; v.err = w.textContent = er.message || String(er); if (ap) { ap.textContent = apT(v); ap.disabled = false; }
         T.done.push('NOT put in: ' + chgSay(v) + ' (' + (er.message || er) + ').');
       });
     }
@@ -1450,21 +1467,21 @@
       if (c) c.addEventListener('click', function () { copy(unmark(v.replace).plain, this); });
       rejUI(r, $('.eda', r), {
         busy: function () { return v.st === 'busy'; },
-        info: function () { return { who: T.who, tool: tool, find: v.find, replace: v.replace, why: v.why, para: v.para && v.para.text }; },
+        info: function () { return { who: T.who, tool: tool, find: v.orig, replace: v.replace, why: v.why, para: v.para && v.para.text }; },
         out: function () {
           if (v.st !== 'in') return '';
           /* in the queue of the edits: two at once would read each other's half-done paragraph */
           v.st = 'busy'; head();
           var p = talkQ.then(async function () {
             var was = v.para.text;
-            try { var now = await takeOut(v.find, v.replace, was); v.para.text = now; if (S.para === was) S.para = now; v.st = ''; T.boxes.forEach(function (f) { f(was, now); }); return ''; }
+            try { var now = await takeOut(v.orig, v.replace, was); v.find = v.orig; swap(v, v.orig); v.para.text = now; if (S.para === was) S.para = now; v.st = ''; T.boxes.forEach(function (f) { f(was, now); }); return ''; }
             catch (e) { v.st = 'in'; findIn(v.para.text, unmark(v.replace).plain || v.find, true).then(null, function () { }); return e.message || String(e); }
           });
           talkQ = p.then(null, function () { }); return p;
         },
         set: function (on) {
           if (on) { v.held = v.st; v.st = 'rej'; } else v.st = v.held || '';
-          if (a) { a.style.display = on ? 'none' : ''; a.disabled = v.st === 'in'; a.textContent = v.st === 'in' ? 'Applied' : 'Apply'; }
+          if (a) { a.style.display = on ? 'none' : ''; a.disabled = v.st === 'in'; a.textContent = v.st === 'in' ? 'Applied' : apT(v); }
           r.classList.toggle('in', v.st === 'in');
           if (!on && v.para && !v.st) there(v, i);
           head();
@@ -1481,7 +1498,7 @@
     });
     if (block.apply && ok) {
       V.forEach(function (v) { if (v.bad) T.done.push('NOT put in: “' + v.find + '” (' + v.bad + ')'); });
-      put(can);
+      put(many());
     }
     T.last = {
       paras: V.map(function (v) { return v.para; }).filter(function (p, i, A) { return p && A.indexOf(p) === i; }),
@@ -1503,7 +1520,7 @@
       });
     }
     if (block.whole) { var h = el('div'); w.appendChild(h); talkWhole(T, block.whole, h, remember); }
-    else if (block.edits.length) { var bx = talkBox(T, block); if (bx) w.appendChild(bx); }
+    else if (block.edits.length || block.options.length) { var bx = talkBox(T, { apply: block.apply, edits: block.edits.concat(block.options.map(function (o) { return Object.assign({}, o, { alt: true }); })) }); if (bx) w.appendChild(bx); }
     return w.childNodes.length ? w : null;
   }
   /* every paragraph and side note with English in it, as it reads now, with its italics */
@@ -1545,7 +1562,7 @@
     function say(h) { host.innerHTML = '<div class="edask"><span class="spin"></span> ' + h + '</div>'; }
     try {
       say('Reading the amud…');
-      var R = await Promise.all([wholeParts(), relay([{ role: 'user', content: 'An editor of an English elucidation of the Gemara, working in Word, asks for this job through the whole document:\n“' + job.slice(0, 3000) + '”\n\nAnswer ONLY with JSON: {"words":[],"apply":true}\n"words": when the job concerns only places that have certain English words, those words, every form of them that may stand in the text (for “aware”: "aware", "unaware", "awareness"), in lower case; [] when every paragraph has to be read for it. "apply": true when the editor tells you to make the changes; false when they only ask to find, list, check or suggest.' }], 'ask')]);
+      var R = await Promise.all([wholeParts(), job === CHECK_JOB ? '{"words":[],"apply":false}' : relay([{ role: 'user', content: 'An editor of an English elucidation of the Gemara, working in Word, asks for this job through the whole document:\n“' + job.slice(0, 3000) + '”\n\nAnswer ONLY with JSON: {"words":[],"apply":true}\n"words": when the job concerns only places that have certain English words, those words, every form of them that may stand in the text (for “aware”: "aware", "unaware", "awareness"), in lower case; [] when every paragraph has to be read for it. "apply": true when the editor tells you to make the changes; false when they only ask to find, list, check or suggest.' }], 'ask')]);
       var all = R[0], plan = jsonIn(R[1]) || {}, W = (Array.isArray(plan.words) ? plan.words : []).map(function (w) { return fold(w).trim(); }).filter(function (w) { return /[a-z]/.test(w); });
       function places(t) { /* [from, to] of each of the words in t, whole words */
         var out = [], fm = foldMap(t);
@@ -1604,6 +1621,7 @@
      for punctuation", "is this the right preposition", "i don't like either: other options") */
   var EN_ASKS = [
     ['edit', 'Suggest edits', 'Suggest edits to this, by the house rules: every change you would make, and only what is worth changing.', 'Edits to the paragraph you are in, one by one, to Apply or Reject'],
+    ['check', 'Check the whole amud', 'Check the whole amud and suggest the edits it needs.', 'He reads the whole document, body, headers, side notes and Lessons, and lists the edits he suggests. Nothing changes until you press Apply'],
     ['style', 'Check for style', 'Check this for style and suggest a better wording where it needs one. Keep it plain: no fancy words.'],
     ['clear', 'Make it clearer', 'This is confusing. Rewrite it so it reads clearly, keeping the meaning exactly.'],
     ['punct', 'Punctuation only', 'Review this only for punctuation. Change nothing else.'],
@@ -1611,8 +1629,11 @@
     ['word', 'Right word?', 'Is this the right word (or preposition) here? Give the best choice and one or two alternatives, with a short reason.'],
     ['short', 'Shorter', 'Say this in fewer words without losing anything.'],
     ['more', 'Other options', 'I don’t like these. Give me two or three different options.', 'Another two or three wordings instead of his last ones'],
-    ['whole', 'Whole amud…', '', 'An instruction for the whole document, body and side notes']
+    ['whole', 'Change the whole amud…', '', 'An instruction for the whole document, body and side notes']
   ];
+  /* the check of the whole amud: the button, or "check the whole amud" typed. A check for one thing ("… for honor and dignity") is a job of its own. */
+  var CHECK_SAID = /^(?:please )?(?:(?:can|could|would|will) you (?:please )?)?(?:check|review|edit|proofread|read|go over|go through|look over|look through)(?: through| over)? (?:the |this |my )?(?:whole|entire|full) (?:amud|document|file)(?: and suggest (?:the )?edits(?: it needs)?| please)?[.?! ]*$/i;
+  var CHECK_JOB = 'Check the whole amud as the final edit does, and suggest the edits it needs: body, headers, side notes and Lessons. Sentences that do not read well or are not clear, words that are not right or not the house’s, grammar and punctuation. Leave what is sound as it is. This is a check: only suggest.';
   /* what he is told when he works on the English only (the tick box, or a quick ask) */
   var EN_BRIEF = 'You are Chaim Levy, the Aleh Zayis Gemara team’s AI editor (an AI that runs on Claude; say so if asked), working in Microsoft Word with an editor. In this request you help with the ENGLISH of an interlinear Gemara elucidation (Hebrew/Aramaic phrase — English) and nothing else: clarity, flow, word choice, grammar, punctuation and style by the house rules. Never change the Hebrew or Aramaic, and never change what the Gemara means. Prefer plain, natural words to fancy ones. Italics are marked *like this*; keep them, and mark italics in what you suggest. When you suggest new wording, put it first, then a short reason or two; give two or three options when it is a matter of taste. When you go over a passage with several separate changes, number them. If you are asked what the Gemara means, about a halachah or a source, say in one line that this answer is for the English only, and that you can answer it when “English writing only” is not ticked (never send the editor to “Ask Chaim Levy”: that is you).';
   /* Claude's light Markdown (already escaped): **bold**, *italics*, "- " bullets */
@@ -2787,7 +2808,7 @@
       var o = null, said = '', t;
       try { o = JSON.parse(init.body); said = await aclOut(o.messages); init = Object.assign({}, init, { body: JSON.stringify(o) }); } catch (e) { o = null; }
       if (o && ACL.way !== 'all') {
-        try { t = ACL.way === 'whole' ? 'Going through the whole amud.\n```azg-edits\n' + JSON.stringify({ whole: said }) + '\n```' : await aclEnglish(o.messages); }
+        try { t = ACL.way === 'whole' ? 'Going through the whole amud.\n```azg-edits\n' + JSON.stringify({ whole: ACL.check ? CHECK_JOB : said }) + '\n```' : await aclEnglish(o.messages); }
         catch (e) {
           if (!e.status && !e.signIn) throw e;   /* the connection dropped: the page tries again by itself */
           return new Response(JSON.stringify({ error: e.message || String(e) }), { status: e.status || 401, headers: { 'Content-Type': 'application/json' } });
@@ -2819,6 +2840,7 @@
       /* "apply 1 and 3" after a list of English changes: the same way the list came */
       var en = !!pref('enOnly') || !!job.en || !!(i > 0 && was && was.en && was.last && said.length <= 120 && !/\?/.test(said) && /^(apply|yes|ok|okay|sure|go ahead|put|take|the (first|second|third|last)|all|\d)\b/i.test(said));
       if (ACL.whole) { job = { whole: true }; ACL.whole = false; aclBar(); }
+      ACL.check = CHECK_SAID.test(said.trim()); if (ACL.check) job = { whole: true };
       ACL.job = null;
       if (i === 0 || !ACL.T) { ACL.T = newTalk('Chaim Levy'); ACL.T.at = new Date().toTimeString().slice(0, 5); }
       /* a file or picture, or a very long passage, only fits the other way: then he is told it is for the English */
@@ -2883,9 +2905,16 @@
         if (n.classList.contains('hello')) { ACL.T = null; ACL.key = ''; ACL.raw = {}; ACL.next = ACL.job = null; ACL.whole = false; ACL.added = []; ACL.open = true; aclBar(); return; }
         if (n.classList.contains('row')) { ACL.open = false; aclBar(); }   /* the conversation takes the room */
         var a = n.classList.contains('row') && $('.m.a', n), N = ACL.next, T = ACL.T; if (!a || !N || !T) return;
-        ACL.next = null; aclCards(a); $$('.edask', log).forEach(function (x) { x.remove(); });
+        ACL.next = null; aclCards(a); $$('.aclask,.aclnx', log).forEach(function (x) { x.remove(); });
         var bx = N.block ? talkAct(T, N.block, function (t) { ACL.raw[N.text] = N.text + '\n\n' + t; }) : null;
-        if (!bx && talkWants(T, a.textContent)) { bx = el('div', 'edask', '<button class="lnk" type="button">Apply this to the document</button>'); $('button', bx).addEventListener('click', function () { aclSay(TALK_APPLY, { en: T.en }); }); }
+        if (!bx && talkWants(T, a.textContent)) { bx = el('div', 'edask aclask', '<button class="lnk" type="button">Apply this to the document</button>'); $('button', bx).addEventListener('click', function () { aclSay(TALK_APPLY, { en: T.en }); }); }
+        var nx = N.block ? N.block.next : [];
+        if (!nx.length && N.block && !N.block.apply && (N.block.edits.length || N.block.options.length)) nx = ['Give me other options', 'Check the whole amud for this'];
+        if (nx.length) {
+          var nb = el('div', 'aclnx', nx.map(function (t) { return '<button type="button" class="chip" dir="auto">' + esc(t) + '</button>'; }).join(''));
+          $$('button', nb).forEach(function (x, i) { x.addEventListener('mousedown', function (e) { e.preventDefault(); }); x.addEventListener('click', function () { aclSay(nx[i], { en: T.en }); }); });
+          a.parentNode.insertBefore(nb, a.nextSibling);
+        }
         if (bx) a.parentNode.insertBefore(bx, a.nextSibling);
       }); });
     }).observe(log, { childList: true });
@@ -2914,7 +2943,10 @@
   async function aclQuick(id) {
     var q = EN_ASKS.filter(function (a) { return a[0] === id; })[0], ed = aclEd(), go = $('.mdyAsk .go', BOX.acl); if (!q || !ed || !go) return;
     if (go.disabled) return status('Chaim Levy is still answering.', false, 4000);
+    if (id === 'check') return aclSay(q[2], {});
     if (id === 'whole') {
+      /* something is typed already: that is the instruction */
+      if (ed.textContent.replace(/\s/g, '') && !aclLead(ed)) { ACL.whole = true; return go.click(); }
       if (ACL.whole) { ACL.whole = false; return aclBar(); }
       if (aclLead(ed)) ed.innerHTML = '';
       ACL.whole = ACL.open = true; aclBar(); aclCaret(ed); return;
@@ -2944,7 +2976,7 @@
   function aclBar() {
     var b = BOX.acl, w = b && $('.aclx', b), ed = aclEd(); if (!w) return;
     if (ed && !ACL.ph) ACL.ph = ed.getAttribute('data-ph') || '';
-    $('.aclq', w).hidden = !ACL.open; $('[data-k=qk]', w).textContent = ACL.open ? 'Hide quick asks' : 'Quick asks'; $('[data-k=qk]', w).setAttribute('aria-expanded', String(!!ACL.open));
+    $('.aclq', w).classList.toggle('few', !ACL.open); $('[data-k=qk]', w).textContent = ACL.open ? 'Fewer quick asks' : 'More quick asks'; $('[data-k=qk]', w).setAttribute('aria-expanded', String(!!ACL.open));
     $('[data-k=en]', w).checked = !!pref('enOnly');
     var h = $('[data-q=whole]', w); h.classList.toggle('on', ACL.whole); h.setAttribute('aria-pressed', String(ACL.whole));
     if (ed) ed.setAttribute('data-ph', ACL.whole ? 'What should he do in the whole amud? For example: Replace “aware” with “know”, adjusted for each place.' : pref('enOnly') ? 'Ask about the English: a sentence, a word, a passage…' : ACL.ph);
@@ -5029,7 +5061,7 @@
       guide: 'How the phrase was rendered, headers, the Transliteration list, Definitions, House Rulings, the Style Guide and how editors usually change it. Hebrew is searched without nikkud.',
       src: 'Pasuk, Rashi and Tosafos (the ones on your words first), Rishonim, Acharonim, Ein Mishpat, Masores HaShas, and how the manuscripts read those words. Open a pasuk for the mefarshim on it (Targum, Rashi, Ibn Ezra, Ramban and more), each with Sefaria’s English (Settings, or the link under the line, hides it). English words work too: the pane takes the Hebrew of their paragraph.',
       hist: 'From the writer’s draft through each editor, the mevaker and the final: what changed at each step, or the first draft against now.',
-      acl: 'The same Chaim Levy as on the site’s Ask page: every guidelines document, the delivered volumes, the source texts, library files. For the writing there are quick asks over the question box: Suggest edits, Check for style, Make it clearer, Punctuation only, Simpler words, Right word?, Shorter, Other options. They work on the words you picked, or on the paragraph. Tick “English writing only” and everything you ask is taken as help with the English alone, and answered faster; the tick stays until you take it off. Whole amud… carries out an instruction in the whole document, body and side notes: every change is listed with a Show button, and so are the places he left as they are, with why. What he suggests is listed under his answer, numbered: Apply, Reject, Apply all, or just answer him (“apply 1 and 3”, “yes, but keep…”). What you picked goes into the question box; type your question after it. + Add paragraph puts in the whole paragraph your cursor is in, with nothing selected; + Add picked words adds what you picked now. The chat stays while you use other tools; New conversation starts again.',
+      acl: 'The same Chaim Levy as on the site’s Ask page: every guidelines document, the delivered volumes, the source texts, library files. For the writing there are quick asks over the question box: Suggest edits, Check for style, Make it clearer, Punctuation only, Simpler words, Right word?, Shorter, Other options. They work on the words you picked, or on the paragraph. Check the whole amud reads the whole document and lists the edits he suggests, each with Apply and Reject. Tick “English writing only” and everything you ask is taken as help with the English alone, and answered faster; the tick stays until you take it off. Change the whole amud… carries out an instruction in the whole document, body and side notes: every change is listed with a Show button, and so are the places he left as they are, with why. What he suggests is listed under his answer, numbered: Apply, Reject, Apply all, or just answer him (“apply 1 and 3”, “yes, but keep…”). When he offers several wordings, press Use this one under the one you want. The buttons under his last answer are things to say next. What you picked goes into the question box; type your question after it. + Add paragraph puts in the whole paragraph your cursor is in, with nothing selected; + Add picked words adds what you picked now. The chat stays while you use other tools; New conversation starts again.',
       cmt: 'Pick the words first. The quick buttons add a common note; Ctrl+Enter adds it. It goes in under your own name.',
       sht: 'The Shtender fills the pane under the title; Site ↗ opens it full size in the browser.',
       cl: 'It opens his chat and asks for them; a few picked words are looked at first. Hebrew is never changed.',

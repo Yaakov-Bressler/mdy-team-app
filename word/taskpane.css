@@ -344,7 +344,9 @@ ol.home li { margin-bottom: 4px; }
 /* one assistant (1.11): the tick box and the quick asks over Chaim Levy's question box */
 .aclx { margin: 0 2px 6px; }
 .aclq { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
-.aclq[hidden] { display: none; }
+.aclq.few .chip:not([data-q=edit]):not([data-q=check]) { display: none; }
+.aclnx { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.aclnx .chip { padding: 3px 10px; white-space: normal; text-align: left; }
 .aclq .chip { padding: 2px 9px; }
 .aclq .chip.on { background: var(--n); color: #fff; border-color: var(--n); }
 .aclo { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; }
