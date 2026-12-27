@@ -198,39 +198,54 @@ ol.home li { margin-bottom: 4px; }
 .row.wrap { flex-wrap: wrap; }
 .trd summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--n); margin: 4px 0; }
 /* 1.5.0 Ask Chaim Levy: the site's Ask page (MDY Lookup 'ask' mode) in the pane, made to fit a narrow column */
-.wa-acl { background: #fff; border: 1px solid #dde1e6; border-radius: 10px; overflow: hidden; }
-.wa-acl .mdyAsk { max-width: none; }
-.wa-acl .mdyAsk .hero { border-radius: 0; padding: 6px 10px; gap: 8px; flex-wrap: nowrap !important; }
-.wa-acl .mdyAsk .who { display: none; }
-.wa-acl .mdyAsk .new { margin-left: auto !important; }
-.wa-acl .mdyAsk .hero:after, .wa-acl .mdyAsk .tagline, .wa-acl .mdyAsk .srcs, .wa-acl .mdyAsk .tb .lbl, .wa-acl .mdyAsk .hint .keys { display: none; }
-.wa-acl .mdyAsk .av { width: 30px; height: 30px; }
-.wa-acl .mdyAsk .av .bot { font-size: 8px; padding: 2px 3px; right: -4px; }
-.wa-acl .mdyAsk h2 { font-size: 17px; gap: 6px; }
-.wa-acl .mdyAsk h2 .tag { font-size: 8.5px; padding: 3px 6px; }
-.wa-acl .mdyAsk .new { font-size: 12px; padding: 5px 9px 5px 7px; }
-.wa-acl .mdyAsk .body { border: 0; border-radius: 0; box-shadow: none; }
-.wa-acl .mdyAsk .log { padding: 10px 8px 4px; min-height: 200px; max-height: calc(100vh - 260px); }
-.wa-acl .mdyAsk .row { gap: 6px; margin-bottom: 12px; }
-.wa-acl .mdyAsk .mini { width: 24px; height: 24px; margin-top: 18px; }
-.wa-acl .mdyAsk .col { max-width: calc(100% - 30px); }
+/* Chaim Levy's chat: the site's page, redrawn for the pane. No second header, no pictures, answers across the full width */
+.wa-chat { padding: 0; overflow: hidden; }
+.wa-chat h3 { margin: 0; padding: 7px 10px; border-bottom: 1px solid #e6e8ec; gap: 8px; white-space: nowrap; }
+.wa-chat h3 .lnk { font-size: 12.5px; font-weight: 600; }
+.wa-chat h3 .cx { margin-left: 0; }
+.aclai { font-size: 10px; font-weight: 700; letter-spacing: .4px; color: #7a5a1c; background: #f6ead2; border-radius: 5px; padding: 1px 5px; margin-left: -2px; }
+.wa-acl { background: #fff; }
+.wa-acl .mdyAsk { max-width: none; --navy: var(--n); --ink: #1a1a1a; --muted: var(--m); --line: #e0e3e8; font: inherit; }
+.wa-acl .mdyAsk .hero, .wa-acl .mdyAsk .srcs, .wa-acl .mdyAsk .mini, .wa-acl .mdyAsk .name, .wa-acl .mdyAsk .hint, .wa-acl .mdyAsk .tb .lbl, .wa-acl .mdyAsk .tb [data-c], .wa-acl .mdyAsk .hello > h3, .wa-acl .mdyAsk .hello > p { display: none; }
+.wa-acl .mdyAsk .body { border: 0; border-radius: 0; box-shadow: none; background: #fff; }
+.wa-acl .mdyAsk .log { padding: 10px 10px 4px; min-height: 90px; max-height: calc(100vh - 260px); scrollbar-width: thin; }
+.wa-acl .mdyAsk .row { gap: 0; margin: 0 0 12px; }
+.wa-acl .mdyAsk .col { max-width: 100%; }
 .wa-acl .mdyAsk .m { font-size: 13.5px; line-height: 1.5; }
-.wa-acl .mdyAsk .m.u { max-width: 92%; padding: 7px 11px; }
-.wa-acl .mdyAsk .m.a { padding: 9px 11px; }
-.wa-acl .mdyAsk .m.a th, .wa-acl .mdyAsk .m.a td { padding: 5px 7px; }
-.wa-acl .mdyAsk .hello h3 { font-size: 16px; }
-.wa-acl .mdyAsk .hello p { font-size: 12.5px; margin-bottom: 10px; }
-.wa-acl .mdyAsk .tries { grid-template-columns: 1fr; gap: 6px; }
-.wa-acl .mdyAsk .tries button { padding: 8px 10px; gap: 8px; }
-.wa-acl .mdyAsk .tries .ic { width: 26px; height: 26px; }
-.wa-acl .mdyAsk .tries strong { font-size: 12.5px; }
-.wa-acl .mdyAsk .tries small { font-size: 11.5px; }
-.wa-acl .mdyAsk .composer { padding: 8px; border-radius: 0; }
-.wa-acl .mdyAsk .ed { font-size: 13.5px; padding: 8px 10px 2px; max-height: 160px; }
-.wa-acl .mdyAsk .hint { font-size: 11px; margin-top: 5px; }
-.wa-acl .mdyAsk .hint .note { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; cursor: help; }
-.wa-acl .mdyAsk .hint .note:hover { white-space: normal; }
-.wa-acl .mdyAsk .hint .note svg { vertical-align: -2px; margin-right: 4px; }
+.wa-acl .mdyAsk .m.u { max-width: 92%; padding: 6px 10px; background: #e9eef5; color: #14233a; border-radius: 10px 10px 3px 10px; box-shadow: none; }
+.wa-acl .mdyAsk .m.a { padding: 0; border: 0; border-radius: 0; box-shadow: none; }
+.wa-acl .mdyAsk .m.a p { margin: 0 0 7px; }
+.wa-acl .mdyAsk .m.a h4 { font: 700 13.5px/1.35 inherit; font-family: inherit; margin: 10px 0 4px; }
+.wa-acl .mdyAsk .m.a ul, .wa-acl .mdyAsk .m.a ol { margin: 3px 0 8px; padding-left: 18px; }
+.wa-acl .mdyAsk .m.a blockquote { margin: 5px 0 8px; padding: 5px 9px; }
+.wa-acl .mdyAsk .m.a table { font-size: 12.5px; }
+.wa-acl .mdyAsk .m.a th, .wa-acl .mdyAsk .m.a td { padding: 4px 6px; }
+.wa-acl .mdyAsk .st { padding: 6px 10px; border-radius: 9px; font-size: 12.5px; gap: 8px; }
+.wa-acl .mdyAsk .tools { margin: 3px 0 0 -6px; }
+.wa-acl .mdyAsk .tools button { font-size: 11.5px; padding: 1px 6px; }
+.wa-acl .mdyAsk .hello { text-align: left; padding: 0 0 6px; }
+.wa-acl .mdyAsk .hello .aclt { margin: 0 0 6px; max-width: none; line-height: 1.4; font-size: 12.5px; color: var(--m); }
+.aclt b { color: var(--n); }
+.aclg { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 14px; }
+.aclg .chip { padding: 3px 10px; }
+.wa-acl .mdyAsk .tries { display: block; }
+.wa-acl .mdyAsk .tries button { width: 100%; padding: 4px 0; gap: 0; border: 0; border-radius: 0; background: none; box-shadow: none; transform: none; }
+.wa-acl .mdyAsk .tries button:hover strong, .wa-acl .mdyAsk .tries button:focus strong { text-decoration: underline; }
+.wa-acl .mdyAsk .tries .ic, .wa-acl .mdyAsk .tries small, .wa-acl .mdyAsk .tries button:nth-child(n+4) { display: none; }
+.wa-acl .mdyAsk .tries strong { font-size: 13px; font-weight: 400; margin: 0; color: #1d4f91; }
+.wa-acl .mdyAsk .composer { padding: 7px 8px 6px; border-radius: 0; background: #f7f8fa; }
+.wa-acl .mdyAsk .box { border-color: #c9ccd2; border-radius: 9px; }
+.wa-acl .mdyAsk .box:focus-within { border-color: var(--n); box-shadow: none; }
+.wa-acl .mdyAsk .ed { font-size: 13.5px; line-height: 1.45; padding: 7px 10px 2px; min-height: 34px; max-height: 120px; scrollbar-width: thin; }
+.wa-acl .mdyAsk .bar { gap: 4px; padding: 2px 4px 4px 5px; }
+.wa-acl .mdyAsk .tb { gap: 1px; min-width: 0; flex-wrap: wrap; }
+.wa-acl .mdyAsk .tb .acli { width: auto; height: 26px; padding: 0 6px; font: 600 12px/1 "Segoe UI", system-ui, sans-serif; color: var(--n); white-space: nowrap; }
+.wa-acl .mdyAsk .tb .acli:disabled { opacity: .5; }
+.wa-acl .mdyAsk .tb .mic { height: 26px; }
+.wa-acl .mdyAsk .clip { width: 28px; height: 28px; border: 0; background: none; margin: 0 2px 0 0; border-radius: 7px; }
+.wa-acl .mdyAsk .clip:hover { background: #ece9e2; }
+.wa-acl .mdyAsk .go { width: 30px; height: 30px; border-radius: 8px; background: var(--n); }
+.wa-acl .mdyAsk .clip svg, .wa-acl .mdyAsk .go svg { width: 16px; height: 16px; }
 /* 1.5.0 mefarshim on a pasuk (Sources on this line › Pasuk) */
 .pmef { margin-top: 8px; border-top: 1px dashed #e2d7bf; padding-top: 6px; }
 .pmef h5 { margin: 0 0 4px; font-size: 12px; color: var(--n); }
@@ -342,20 +357,24 @@ ol.home li { margin-bottom: 4px; }
 .micre { background: var(--p); border: 1px solid var(--g); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }
 
 /* one assistant (1.11): the tick box and the quick asks over Chaim Levy's question box */
-.aclx { margin: 0 2px 6px; }
-.aclq { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
-.aclq.few .chip:not([data-q=edit]):not([data-q=check]) { display: none; }
+.aclx { margin: 0 0 6px; }
+.aclx[hidden] { display: none; }
+/* the browser must not move the pane when the row over the question box opens and the conversation gives way */
+.wa-card.wa-chat { overflow-anchor: none; }
+.aclq { display: flex; flex-wrap: wrap; gap: 5px; }
+.aclq .chip { padding: 2px 9px; }
+.aclq.few .chip:not([data-q=edit]):not([data-q=check]):not(.aclm) { display: none; }
+.aclq.few { flex-wrap: nowrap; }
+.aclq.few .chip { padding: 2px 8px; font-size: 11.5px; white-space: nowrap; }
+@media (max-width: 325px) { .aclq.few { gap: 3px; } .aclq.few .chip { padding: 2px 6px; font-size: 10.5px; } .aclq.few .aclm { padding: 2px 3px; } }
+.aclq .aclm { border-color: transparent; background: none; }
+.aclg .chip.on { background: var(--n); color: #fff; border-color: var(--n); }
 .aclnx { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
 .aclnx .chip { padding: 3px 10px; white-space: normal; text-align: left; }
-.aclq .chip { padding: 2px 9px; }
 .aclq .chip.on { background: var(--n); color: #fff; border-color: var(--n); }
-.aclo { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; }
-.aclo label { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; color: var(--n); cursor: pointer; }
+.aclo { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 5px 2px 0; font-size: 12px; white-space: nowrap; }
+.aclo label { display: inline-flex; align-items: center; gap: 5px; color: var(--n); cursor: pointer; }
 .aclo input { margin: 0; }
-.aclo .lnk { white-space: nowrap; }
-.acla { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
-.acla .chip { padding: 2px 9px; }
-.acla .chip:disabled { opacity: .5; }
-.wa-acl .mdyAsk .composer .ed { max-height: 130px; }
+.aclo .mut { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
 /* the English Workshop's own Ask room is this same chat */
 .wa-ws .w-tabs [data-t=ask], .wa-ws [data-more] { display: none !important; }

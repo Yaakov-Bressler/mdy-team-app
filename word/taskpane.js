@@ -19,7 +19,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.13.0';
+  var VERSION = '1.14.0';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -2760,7 +2760,7 @@
      every guidelines document (9 since BUILD 2026-12-21-27d7944), the delivered volumes and their headers, the
      transliteration and definitions lists, the source texts, live library files, Word files back with tracked changes.
      Its SharePoint reads go with the person's own sign-in (desk.js) and its relay calls with their Microsoft sign-in
-     (site-pages.js). The conversation stays while other tools are used; New conversation starts again.
+     (site-pages.js). The conversation stays while other tools are used; New chat starts again.
      What is picked goes into the question box (not sent): "Berachos 45a: “…” " and the editor types the question. ---------- */
   var aclP = null;
   function aclMount(box) {
@@ -2846,7 +2846,7 @@
       /* a file or picture, or a very long passage, only fits the other way: then he is told it is for the English */
       var fits = typeof M[i].content === 'string' && said.length <= EN_ROOM;
       ACL.way = job.whole ? 'whole' : en && fits ? 'en' : 'all'; ACL.T.en = en || !!job.whole;
-      /* a paragraph put in with + Add paragraph is what the message is about, wherever the cursor is by now: his changes go into it */
+      /* a paragraph put in with + Paragraph is what the message is about, wherever the cursor is by now: his changes go into it */
       var flatSaid = aclPlain(said), add = ACL.added.filter(function (q) { return flatSaid.indexOf(aclPlain(q.text)) > -1; }); ACL.added = [];
       if (ACL.way !== 'whole') {
         if (add.length) ACL.T.paras = ACL.T.paras.filter(function (q) { return q.picked && !add.some(function (a) { return a.text === q.text; }); }).concat(add);
@@ -2902,10 +2902,12 @@
     new MutationObserver(function (ms) {
       ms.forEach(function (m) { Array.prototype.forEach.call(m.addedNodes, function (n) {
         if (n.nodeType !== 1) return;
-        if (n.classList.contains('hello')) { ACL.T = null; ACL.key = ''; ACL.raw = {}; ACL.next = ACL.job = null; ACL.whole = false; ACL.added = []; ACL.open = true; aclBar(); return; }
+        if (n.classList.contains('hello')) { ACL.T = null; ACL.key = ''; ACL.raw = {}; ACL.next = ACL.job = null; ACL.whole = false; ACL.added = []; ACL.open = false; aclHello(n); aclBar(); return; }
         if (n.classList.contains('row')) { ACL.open = false; aclBar(); }   /* the conversation takes the room */
         var a = n.classList.contains('row') && $('.m.a', n), N = ACL.next, T = ACL.T; if (!a || !N || !T) return;
-        ACL.next = null; aclCards(a); $$('.aclask,.aclnx', log).forEach(function (x) { x.remove(); });
+        ACL.next = null; aclCards(a);
+        /* an English line that opens with a Hebrew word reads from the left */
+        $$('[dir=auto]', a).forEach(function (x) { var t = x.textContent; if ((t.match(/[A-Za-z]/g) || []).length > (t.match(/[\u05d0-\u05ea]/g) || []).length) x.dir = 'ltr'; }); $$('.aclask,.aclnx', log).forEach(function (x) { x.remove(); });
         var bx = N.block ? talkAct(T, N.block, function (t) { ACL.raw[N.text] = N.text + '\n\n' + t; }) : null;
         if (!bx && talkWants(T, a.textContent)) { bx = el('div', 'edask aclask', '<button class="lnk" type="button">Apply this to the document</button>'); $('button', bx).addEventListener('click', function () { aclSay(TALK_APPLY, { en: T.en }); }); }
         var nx = N.block ? N.block.next : [];
@@ -2949,7 +2951,7 @@
       if (ed.textContent.replace(/\s/g, '') && !aclLead(ed)) { ACL.whole = true; return go.click(); }
       if (ACL.whole) { ACL.whole = false; return aclBar(); }
       if (aclLead(ed)) ed.innerHTML = '';
-      ACL.whole = ACL.open = true; aclBar(); aclCaret(ed); return;
+      ACL.whole = true; aclBar(); aclCaret(ed); return;
     }
     if (id === 'more') { if (!$('.mdyAsk .m.a', BOX.acl)) return status('Ask something first, then ask for other options.', false, 5000); return aclSay(q[2], { en: true }); }
     var add = aclLead(ed) ? ACL.added.filter(function (a) { return aclPlain(ed.textContent).indexOf(aclPlain(a.text)) > -1; }) : [];
@@ -2959,27 +2961,48 @@
     if (!t) return status('Pick the words (or click into the paragraph) first.', false, 6000);
     aclSay(q[2] + (few ? ' Look first at “' + pk + '”.' : '') + '\n\n' + t, { en: true });
   }
-  /* the line over the question box: the tick box, and the quick asks (open while the conversation is empty) */
+  /* the chat in the pane's own dress (YB 27 Dec: "make the interface for Chaim Levy in the add-in more appropriate for how it
+     looks in the actual page in the add-in"): the site's page is made for a wide screen. Here an empty conversation is a short
+     list of what he can do; once it runs, two quick asks stay over the box and the rest are behind More. */
+  function aclChips(box, ids) {
+    box.innerHTML = ids.map(function (id) { var q = EN_ASKS.filter(function (a) { return a[0] === id; })[0]; return '<button type="button" class="chip" data-q="' + id + '" title="' + esc(q[3] || q[2]) + '">' + esc(q[1]) + '</button>'; }).join('');
+    $$('[data-q]', box).forEach(function (x) { x.addEventListener('mousedown', function (e) { e.preventDefault(); }); x.addEventListener('click', function () { aclQuick(x.dataset.q); }); });
+    return box;
+  }
+  function aclHello(h) {
+    if (!h || $('.aclh', h)) return;
+    var one = aclChips(el('div', 'aclg'), ['edit', 'style', 'clear', 'plain', 'short', 'punct', 'word']), all = aclChips(el('div', 'aclg'), ['check', 'whole']), w = el('div', 'aclh');
+    w.appendChild(el('p', 'aclt', '<b>This paragraph</b>, or the words you picked')); w.appendChild(one);
+    w.appendChild(el('p', 'aclt', '<b>The whole amud</b>')); w.appendChild(all);
+    w.appendChild(el('p', 'aclt', '<b>Or ask him anything</b>, for example'));
+    h.insertBefore(w, h.firstChild);
+  }
   function aclTools(host) {
-    var c = $('.mdyAsk .composer', host); if (!c) return;
-    var w = el('div', 'aclx', '<div class="aclq" role="group" aria-label="Quick asks">' + EN_ASKS.map(function (q) { return '<button type="button" class="chip" data-q="' + q[0] + '" title="' + esc(q[3] || q[2]) + '">' + esc(q[1]) + '</button>'; }).join('') + '</div>' +
-      '<div class="aclo"><label title="Ticked: he helps only with the wording, grammar and style, and answers faster. Not ticked: also the Gemara, the house documents and the past volumes."><input type="checkbox" data-k="en"> English writing only</label><button type="button" class="lnk" data-k="qk"></button></div>' +
-      '<div class="acla"><button type="button" class="chip" data-k="pa" title="Put the paragraph your cursor is in into the question; nothing has to be selected">+ Add paragraph</button><button type="button" class="chip" data-k="pk" title="Put the words you picked into the question">+ Add picked words</button></div>');
-    c.insertBefore(w, c.firstChild);
-    $('[data-k=en]', w).addEventListener('change', function () { setPref('enOnly', this.checked); aclBar(); });
-    $('[data-k=qk]', w).addEventListener('click', function () { ACL.open = !ACL.open; aclBar(); });
-    $$('[data-q]', w).forEach(function (x) { x.addEventListener('mousedown', function (e) { e.preventDefault(); }); x.addEventListener('click', function () { aclQuick(x.dataset.q); }); });
-    $('[data-k=pk]', w).addEventListener('click', function () { if (!aclPut(true)) status('Pick words in the document first.', false, 4000); });
-    $('[data-k=pa]', w).addEventListener('click', function () { var x = this; if (x.disabled) return; x.disabled = true; aclAddPara().then(null, function () { }).then(function () { x.disabled = false; }); });
-    ACL.open = true; aclBar();
+    var c = $('.mdyAsk .composer', host), f = c && $('form', c), tb = c && $('.tb', c), note = c && $('.hint .note', c); if (!f || !tb) return;
+    var q = el('div', 'aclx', '<div class="aclq" role="group" aria-label="Quick asks"></div>'), qk = el('button', 'chip aclm'); qk.type = 'button'; qk.dataset.k = 'qk';
+    aclChips($('.aclq', q), ['edit', 'check', 'style', 'clear', 'plain', 'short', 'punct', 'word', 'more', 'whole']).appendChild(qk);
+    c.insertBefore(q, f);
+    qk.addEventListener('click', function () { ACL.open = !ACL.open; aclBar(); });
+    var pa = el('button', 'acli', '+ Paragraph'), pk = el('button', 'acli', '+ Picked'); pa.type = pk.type = 'button'; pa.dataset.k = 'pa'; pk.dataset.k = 'pk';
+    pa.title = 'Add the paragraph your cursor is in to the question; nothing has to be selected'; pk.title = 'Add the words you picked to the question';
+    [pk, pa].forEach(function (x) { x.addEventListener('mousedown', function (e) { e.preventDefault(); }); tb.insertBefore(x, tb.firstChild); });
+    pk.addEventListener('click', function () { if (!aclPut(true)) status('Pick words in the document first.', false, 4000); });
+    pa.addEventListener('click', function () { if (pa.disabled) return; pa.disabled = true; aclAddPara().then(null, function () { }).then(function () { pa.disabled = false; }); });
+    var o = el('div', 'aclo', '<label title="Ticked: he helps only with the wording, grammar and style, and answers faster. Not ticked: also the Gemara, the house documents and the past volumes."><input type="checkbox" data-k="en"> English writing only</label><span class="mut" title="' + esc(note ? note.textContent.trim() : '') + '">AI: check his answers</span>');
+    c.appendChild(o);
+    $('[data-k=en]', o).addEventListener('change', function () { setPref('enOnly', this.checked); aclBar(); });
+    aclHello($('.hello', host)); ACL.open = false; aclBar();
+    /* the question box grows as it is typed in: the conversation gives way, so the arrow stays in sight */
+    if (window.ResizeObserver) { var hgt = 0; new ResizeObserver(function () { var n = c.offsetHeight, b = BOX.acl; if (!n || n === hgt) return; hgt = n; if (S.tool === 'acl' && b && b.isConnected) window.requestAnimationFrame(function () { aclFit(b); }); }).observe(c); }
   }
   function aclBar() {
-    var b = BOX.acl, w = b && $('.aclx', b), ed = aclEd(); if (!w) return;
+    var b = BOX.acl, c = b && $('.mdyAsk .composer', b), w = c && $('.aclx', c), ed = aclEd(); if (!w) return;
     if (ed && !ACL.ph) ACL.ph = ed.getAttribute('data-ph') || '';
-    $('.aclq', w).classList.toggle('few', !ACL.open); $('[data-k=qk]', w).textContent = ACL.open ? 'Fewer quick asks' : 'More quick asks'; $('[data-k=qk]', w).setAttribute('aria-expanded', String(!!ACL.open));
-    $('[data-k=en]', w).checked = !!pref('enOnly');
-    var h = $('[data-q=whole]', w); h.classList.toggle('on', ACL.whole); h.setAttribute('aria-pressed', String(ACL.whole));
-    if (ed) ed.setAttribute('data-ph', ACL.whole ? 'What should he do in the whole amud? For example: Replace “aware” with “know”, adjusted for each place.' : pref('enOnly') ? 'Ask about the English: a sentence, a word, a passage…' : ACL.ph);
+    w.hidden = !!$('.mdyAsk .hello', b); $('.aclq', w).classList.toggle('few', !ACL.open);
+    var k = $('[data-k=qk]', w); k.textContent = ACL.open ? 'Fewer' : 'More…'; k.title = ACL.open ? 'Show only the first two' : 'More quick asks'; k.setAttribute('aria-expanded', String(!!ACL.open));
+    $('[data-k=en]', c).checked = !!pref('enOnly');
+    $$('[data-q=whole]', b).forEach(function (h) { h.classList.toggle('on', ACL.whole); h.setAttribute('aria-pressed', String(ACL.whole)); });
+    if (ed) ed.setAttribute('data-ph', ACL.whole ? 'What should he do in the whole amud? For example: Replace “aware” with “know”, adjusted for each place.' : pref('enOnly') ? 'Ask about the English…' : 'Ask Chaim Levy…');
     if (S.tool === 'acl' && b.isConnected && b.offsetParent) aclFit(b);
   }
   function aclEd() { var b = BOX.acl; return b && $('.mdyAsk .ed', b); }
@@ -2993,7 +3016,7 @@
       if (Math.abs(top - hb - 4) > 2) { panel.style.minHeight = Math.max(0, window.innerHeight - hb) + 'px'; window.scrollBy(0, top - hb - 4); }
       var below = cardEl.getBoundingClientRect().bottom - log.getBoundingClientRect().bottom;
       /* the question box and its arrow stay in sight, also in a low window with a long paragraph in the box */
-      var h = Math.max(ACL.open ? 70 : 120, Math.floor(window.innerHeight - log.getBoundingClientRect().top - below - 6));
+      var h = Math.max(90, Math.floor(window.innerHeight - log.getBoundingClientRect().top - below - 6));
       log.style.minHeight = log.style.maxHeight = h + 'px';
     } catch (e) { }
   }
@@ -3037,7 +3060,9 @@
     if (go) setTimeout(function () { go.click(); }, 0);
   }
   TOOLS.acl = async function (arg) {
-    var b = card(toolName('acl'), '<a class="x lnk" target="_blank" rel="noopener" href="' + esc(SITE + '/SitePages/Ask-Chaim-Levy.aspx') + '">Site ↗</a>');
+    var b = card(toolName('acl'), '<span class="aclai" title="Chaim Levy is an AI, not a person on the team">AI</span><button class="x lnk" type="button" data-k="new" title="Start a new conversation">New chat</button><a class="lnk" target="_blank" rel="noopener" title="Open his page on the site" href="' + esc(SITE + '/SitePages/Ask-Chaim-Levy.aspx') + '">Site ↗</a>');
+    b.parentNode.classList.add('wa-chat');
+    $('[data-k=new]', b.parentNode).addEventListener('click', function () { var n = BOX.acl && $('.mdyAsk .new', BOX.acl); if (n) n.click(); });
     if (!(await need(['sp', 'id'], b, function () { open('acl', arg); }))) return;
     var box = BOX.acl || (BOX.acl = el('div', 'wa-acl'));
     b.parentNode.replaceChild(box, b);
@@ -4346,7 +4371,7 @@
       }).join('');
     }
     async function brief() {
-      var D = S.doc || {}, t = ['NOT MY DESK: the caller is in the Editing Workshop add-in inside Microsoft Word (the site’s workshop tools in a side pane).', 'This is NOT the site’s Editing Workshop page: there is no “Site tools” rail here. Point to the pane’s own menu first, then the site. The pane: bar at the top (Desk, Submit, Next ›); under it the words picked in the document; then the menu: a few buttons that fit what is picked, a box that finds any tool by name, and six sections: ' + SECS.map(function (tb) { return tb[1] + ' (' + REG().filter(function (x) { return x[2] === tb[0]; }).map(function (x) { return x[1]; }).join(', ') + ')'; }).join(', ') + '. An open tool takes the menu’s place; ‹ Menu at its top left goes back. ☆ beside a tool keeps it at the top of the menu. Definition opens by itself when one to three words are picked (Settings can switch that off). Ask Chaim Levy is the one AI assistant in the pane, for the English, the Gemara and house style; its tick box “English writing only” keeps it to the writing, and its quick asks include Suggest edits and Whole amud.', 'Caller: ' + (A.name || A.user || 'unknown') + '.', 'Open document: ' + (D.name || 'none') + (D.amud ? ' (' + D.amud + ')' : '') + (D.path && inCopies(D.path) ? ', their own Workshop copy' : D.path ? ', the original file on the site' : '') + '.'];
+      var D = S.doc || {}, t = ['NOT MY DESK: the caller is in the Editing Workshop add-in inside Microsoft Word (the site’s workshop tools in a side pane).', 'This is NOT the site’s Editing Workshop page: there is no “Site tools” rail here. Point to the pane’s own menu first, then the site. The pane: bar at the top (Desk, Submit, Next ›); under it the words picked in the document; then the menu: a few buttons that fit what is picked, a box that finds any tool by name, and six sections: ' + SECS.map(function (tb) { return tb[1] + ' (' + REG().filter(function (x) { return x[2] === tb[0]; }).map(function (x) { return x[1]; }).join(', ') + ')'; }).join(', ') + '. An open tool takes the menu’s place; ‹ Menu at its top left goes back. ☆ beside a tool keeps it at the top of the menu. Definition opens by itself when one to three words are picked (Settings can switch that off). Ask Chaim Levy is the one AI assistant in the pane, for the English, the Gemara and house style; its tick box “English writing only” keeps it to the writing, and its quick asks include Suggest edits, Check the whole amud and Change the whole amud…: all of them are listed while the chat is empty, and later behind More… over the question box. In the box: + Paragraph and + Picked. New chat is in his title line.', 'Caller: ' + (A.name || A.user || 'unknown') + '.', 'Open document: ' + (D.name || 'none') + (D.amud ? ' (' + D.amud + ')' : '') + (D.path && inCopies(D.path) ? ', their own Workshop copy' : D.path ? ', the original file on the site' : '') + '.'];
       if (S.sheet && S.sheet.s) t.push('On their desk: ' + S.sheet.s.amud + ' at ' + S.sheet.s.stage + (S.sheet.s.due || S.sheet.f.due ? ', ' + (S.sheet.s.due || S.sheet.f.due) : '') + (S.sheet.f.title ? ' (' + S.sheet.f.title + ')' : '') + '.');
       try { if (deskInfoP) { var F = await withTimeout(deskInfoP, 1500); F.forEach(function (f) { if (f.also) return; t.push('Desk folder: ' + f.title + (f.due ? ', ' + f.due : '') + ': ' + f.sheets.map(function (s) { return s.amud + ' (' + s.stage + ')'; }).join(', ')); }); } } catch (e) { }
       return t.join('\n').slice(0, 15000);
@@ -5061,7 +5086,7 @@
       guide: 'How the phrase was rendered, headers, the Transliteration list, Definitions, House Rulings, the Style Guide and how editors usually change it. Hebrew is searched without nikkud.',
       src: 'Pasuk, Rashi and Tosafos (the ones on your words first), Rishonim, Acharonim, Ein Mishpat, Masores HaShas, and how the manuscripts read those words. Open a pasuk for the mefarshim on it (Targum, Rashi, Ibn Ezra, Ramban and more), each with Sefaria’s English (Settings, or the link under the line, hides it). English words work too: the pane takes the Hebrew of their paragraph.',
       hist: 'From the writer’s draft through each editor, the mevaker and the final: what changed at each step, or the first draft against now.',
-      acl: 'The same Chaim Levy as on the site’s Ask page: every guidelines document, the delivered volumes, the source texts, library files. For the writing there are quick asks over the question box: Suggest edits, Check for style, Make it clearer, Punctuation only, Simpler words, Right word?, Shorter, Other options. They work on the words you picked, or on the paragraph. Check the whole amud reads the whole document and lists the edits he suggests, each with Apply and Reject. Tick “English writing only” and everything you ask is taken as help with the English alone, and answered faster; the tick stays until you take it off. Change the whole amud… carries out an instruction in the whole document, body and side notes: every change is listed with a Show button, and so are the places he left as they are, with why. What he suggests is listed under his answer, numbered: Apply, Reject, Apply all, or just answer him (“apply 1 and 3”, “yes, but keep…”). When he offers several wordings, press Use this one under the one you want. The buttons under his last answer are things to say next. What you picked goes into the question box; type your question after it. + Add paragraph puts in the whole paragraph your cursor is in, with nothing selected; + Add picked words adds what you picked now. The chat stays while you use other tools; New conversation starts again.',
+      acl: 'The same Chaim Levy as on the site’s Ask page: every guidelines document, the delivered volumes, the source texts, library files. For the writing there are quick asks (listed while the chat is empty; later two stay over the question box and the rest are under More…): Suggest edits, Check for style, Make it clearer, Punctuation only, Simpler words, Right word?, Shorter, Other options. They work on the words you picked, or on the paragraph. Check the whole amud reads the whole document and lists the edits he suggests, each with Apply and Reject. Tick “English writing only” and everything you ask is taken as help with the English alone, and answered faster; the tick stays until you take it off. Change the whole amud… carries out an instruction in the whole document, body and side notes: every change is listed with a Show button, and so are the places he left as they are, with why. What he suggests is listed under his answer, numbered: Apply, Reject, Apply all, or just answer him (“apply 1 and 3”, “yes, but keep…”). When he offers several wordings, press Use this one under the one you want. The buttons under his last answer are things to say next. What you picked goes into the question box; type your question after it. + Paragraph puts in the whole paragraph your cursor is in, with nothing selected; + Picked adds what you picked now. The chat stays while you use other tools; New chat starts again.',
       cmt: 'Pick the words first. The quick buttons add a common note; Ctrl+Enter adds it. It goes in under your own name.',
       sht: 'The Shtender fills the pane under the title; Site ↗ opens it full size in the browser.',
       cl: 'It opens his chat and asks for them; a few picked words are looked at first. Hebrew is never changed.',
