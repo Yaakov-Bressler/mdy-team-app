@@ -19,7 +19,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.15.0';
+  var VERSION = '1.16.0';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -37,7 +37,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function store() { try { return JSON.parse(localStorage.getItem(LS) || '{}'); } catch (e) { return {}; } }
   function save(k, v) { try { var s = store(); s[k] = v; localStorage.setItem(LS, JSON.stringify(s)); } catch (e) { } }
-  var PREF_DEF = { wordAuto: true, follow: true, clComment: false, copyOpen: true, copyOffer: true, nikkudWarn: true, pins: [], sec: '', menuNews: true, defDict: 'wk', outOnTop: true, sefEn: true, enOnly: false };
+  var PREF_DEF = { wordAuto: true, follow: true, clComment: false, copyOpen: true, copyOffer: true, nikkudWarn: true, pins: [], sec: '', menuNews: true, defDict: 'wk', outOnTop: true, sefEn: true };
   function pref(k) { var p = store().prefs || {}; return k in p ? p[k] : PREF_DEF[k]; }
   function setPref(k, v) { var p = store().prefs || {}; p[k] = v; save('prefs', p); if (k === 'sefEn') sefEnDraw(); }
   /* Sefaria's English on or off (YB 24 Dec: "add an option to not see sefaria's english"): everything that shows it has the
@@ -2840,7 +2840,7 @@
               (grammar cards, word lists, transliterations). No searching, so it is quick.
        whole  an instruction for the whole amud: straight to talkWhole
      It is one conversation all the same: each way sees what was said before. */
-  var ACL = { T: null, key: '', note: '', way: 'all', raw: {}, next: null, job: null, whole: false, added: [] };
+  var ACL = { T: null, key: '', note: '', way: 'all', raw: {}, next: null, job: null, whole: false, added: [], en: false };   /* en: the tick, for this conversation only (YB, 27 Dec 2026) */
   function aclWrap() {
     if (ACL.on) return; ACL.on = true;
     var inner = window.fetch;
@@ -2880,7 +2880,7 @@
     if (key !== ACL.key) {
       var job = ACL.job || {}, was = ACL.T;
       /* "apply 1 and 3" after a list of English changes: the same way the list came */
-      var en = !!pref('enOnly') || !!job.en || !!(i > 0 && was && was.en && was.last && said.length <= 120 && !/\?/.test(said) && /^(apply|yes|ok|okay|sure|go ahead|put|take|the (first|second|third|last)|all|\d)\b/i.test(said));
+      var en = ACL.en || !!job.en || !!(i > 0 && was && was.en && was.last && said.length <= 120 && !/\?/.test(said) && /^(apply|yes|ok|okay|sure|go ahead|put|take|the (first|second|third|last)|all|\d)\b/i.test(said));
       if (ACL.whole) { job = { whole: true }; ACL.whole = false; aclBar(); }
       ACL.check = CHECK_SAID.test(said.trim()); if (ACL.check) job = { whole: true };
       ACL.job = null;
@@ -2944,7 +2944,7 @@
     new MutationObserver(function (ms) {
       ms.forEach(function (m) { Array.prototype.forEach.call(m.addedNodes, function (n) {
         if (n.nodeType !== 1) return;
-        if (n.classList.contains('hello')) { ACL.T = null; ACL.key = ''; ACL.raw = {}; ACL.next = ACL.job = null; ACL.whole = false; ACL.added = []; ACL.open = false; aclHello(n); aclBar(); return; }
+        if (n.classList.contains('hello')) { ACL.T = null; ACL.key = ''; ACL.raw = {}; ACL.next = ACL.job = null; ACL.whole = ACL.en = false; ACL.added = []; ACL.open = false; aclHello(n); aclBar(); return; }
         if (n.classList.contains('row')) { ACL.open = false; aclBar(); }   /* the conversation takes the room */
         var a = n.classList.contains('row') && $('.m.a', n), N = ACL.next, T = ACL.T; if (!a || !N || !T) return;
         ACL.next = null; aclCards(a);
@@ -3033,7 +3033,7 @@
     pa.addEventListener('click', function () { if (pa.disabled) return; pa.disabled = true; aclAddPara().then(null, function () { }).then(function () { pa.disabled = false; }); });
     var o = el('div', 'aclo', '<label title="Ticked: he helps only with the wording, grammar and style, and answers faster. Not ticked: also the Gemara, the house documents and the past volumes."><input type="checkbox" data-k="en"> English writing only</label><span class="mut" title="' + esc(note ? note.textContent.trim() : '') + '">AI: check his answers</span>');
     c.appendChild(o);
-    $('[data-k=en]', o).addEventListener('change', function () { setPref('enOnly', this.checked); aclBar(); });
+    $('[data-k=en]', o).addEventListener('change', function () { ACL.en = this.checked; aclBar(); });
     aclHello($('.hello', host)); ACL.open = false; aclBar();
     /* the question box grows as it is typed in: the conversation gives way, so the arrow stays in sight */
     if (window.ResizeObserver) { var hgt = 0; new ResizeObserver(function () { var n = c.offsetHeight, b = BOX.acl; if (!n || n === hgt) return; hgt = n; if (S.tool === 'acl' && b && b.isConnected) window.requestAnimationFrame(function () { aclFit(b); }); }).observe(c); }
@@ -3043,9 +3043,9 @@
     if (ed && !ACL.ph) ACL.ph = ed.getAttribute('data-ph') || '';
     w.hidden = !!$('.mdyAsk .hello', b); $('.aclq', w).classList.toggle('few', !ACL.open);
     var k = $('[data-k=qk]', w); k.textContent = ACL.open ? 'Fewer' : 'More…'; k.title = ACL.open ? 'Show only the first two' : 'More quick asks'; k.setAttribute('aria-expanded', String(!!ACL.open));
-    $('[data-k=en]', c).checked = !!pref('enOnly');
+    $('[data-k=en]', c).checked = ACL.en;
     $$('[data-q=whole]', b).forEach(function (h) { h.classList.toggle('on', ACL.whole); h.setAttribute('aria-pressed', String(ACL.whole)); });
-    if (ed) ed.setAttribute('data-ph', ACL.whole ? 'What should he do in the whole amud? For example: Replace “aware” with “know”, adjusted for each place.' : pref('enOnly') ? 'Ask about the English…' : 'Ask Chaim Levy…');
+    if (ed) ed.setAttribute('data-ph', ACL.whole ? 'What should he do in the whole amud? For example: Replace “aware” with “know”, adjusted for each place.' : ACL.en ? 'Ask about the English…' : 'Ask Chaim Levy…');
     if (S.tool === 'acl' && b.isConnected && b.offsetParent) aclFit(b);
   }
   function aclEd() { var b = BOX.acl; return b && $('.mdyAsk .ed', b); }
@@ -5129,7 +5129,7 @@
       guide: 'How the phrase was rendered, headers, the Transliteration list, Definitions, House Rulings, the Style Guide and how editors usually change it. Hebrew is searched without nikkud.',
       src: 'Pasuk, Rashi and Tosafos (the ones on your words first), Rishonim, Acharonim, Ein Mishpat, Masores HaShas, and how the manuscripts read those words. Open a pasuk for the mefarshim on it (Targum, Rashi, Ibn Ezra, Ramban and more), each with Sefaria’s English (Settings, or the link under the line, hides it). English words work too: the pane takes the Hebrew of their paragraph.',
       hist: 'From the writer’s draft through each editor, the mevaker and the final: what changed at each step, or the first draft against now.',
-      acl: 'The same Chaim Levy as on the site’s Ask page: every guidelines document, the delivered volumes, the source texts, library files. For the writing there are quick asks (listed while the chat is empty; later two stay over the question box and the rest are under More…): Suggest edits, Check for style, Make it clearer, Punctuation only, Simpler words, Right word?, Shorter, Other options. They work on the words you picked, or on the paragraph. Check the whole amud reads the whole document and lists the edits he suggests, each with Apply and Reject. Tick “English writing only” and everything you ask is taken as help with the English alone, and answered faster; the tick stays until you take it off. Change the whole amud… carries out an instruction in the whole document, body and side notes: every change is listed with a Show button, and so are the places he left as they are, with why. What he suggests is listed under his answer, numbered: Apply, Reject, Apply all, or just answer him (“apply 1 and 3”, “yes, but keep…”). When he offers several wordings, press Use this one under the one you want. The buttons under his last answer are things to say next. What you picked goes into the question box; type your question after it. + Paragraph puts in the whole paragraph your cursor is in, with nothing selected; + Picked adds what you picked now. He reads and edits the text as if every tracked change were already accepted; nothing is accepted in the document itself, and the changes stay there for whoever reviews them. The chat stays while you use other tools; New chat starts again.',
+      acl: 'The same Chaim Levy as on the site’s Ask page: every guidelines document, the delivered volumes, the source texts, library files. For the writing there are quick asks (listed while the chat is empty; later two stay over the question box and the rest are under More…): Suggest edits, Check for style, Make it clearer, Punctuation only, Simpler words, Right word?, Shorter, Other options. They work on the words you picked, or on the paragraph. Check the whole amud reads the whole document and lists the edits he suggests, each with Apply and Reject. Tick “English writing only” and everything you ask is taken as help with the English alone, and answered faster; the tick is for this chat only, and a new chat starts without it. Change the whole amud… carries out an instruction in the whole document, body and side notes: every change is listed with a Show button, and so are the places he left as they are, with why. What he suggests is listed under his answer, numbered: Apply, Reject, Apply all, or just answer him (“apply 1 and 3”, “yes, but keep…”). When he offers several wordings, press Use this one under the one you want. The buttons under his last answer are things to say next. What you picked goes into the question box; type your question after it. + Paragraph puts in the whole paragraph your cursor is in, with nothing selected; + Picked adds what you picked now. He reads and edits the text as if every tracked change were already accepted; nothing is accepted in the document itself, and the changes stay there for whoever reviews them. The chat stays while you use other tools; New chat starts again.',
       cmt: 'Pick the words first. The quick buttons add a common note; Ctrl+Enter adds it. It goes in under your own name.',
       sht: 'The Shtender fills the pane under the title; Site ↗ opens it full size in the browser.',
       cl: 'It opens his chat and asks for them; a few picked words are looked at first. Hebrew is never changed.',
