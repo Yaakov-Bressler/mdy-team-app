@@ -19,7 +19,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.14.0';
+  var VERSION = '1.15.0';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -337,6 +337,35 @@
     while (/\n$/.test(full)) { full = full.slice(0, -1); del.pop(); ital.pop(); }
     return { full: full, del: del, ital: ital };
   }
+  function tight(v) { return String(v || '').replace(/[\s\u0000-\u001f\u00a0\u200e\u200f]+/g, ''); }
+  /* the text as it would stand with every tracked change accepted (YB 27 Dec: "chaim levy in the addin is seeing tracked
+     changes, he should edit as if theyre all accepted"). Word's getReviewedText is asked first, but for some paragraphs it
+     gives the struck-out words too ("I might have saidthought", Berachos 20b), or is a letter off, so its answer is checked
+     against the XML. Nothing in the document is accepted by this.
+     said: what getReviewedText gave; raw: the plain text, struck-out words and all; o: ooxmlLetters. null: said is right, or
+     the XML is not of this text. Else { t, info }, info as noteTexts gives it (which letters are struck out) */
+  function accepted(said, raw, o) {
+    if (!o || !o.del.some(Boolean)) return null;
+    var live = o.full.split('').filter(function (c, i) { return !o.del[i]; }).join(''), L = tight(live), R = tight(raw);
+    if (R !== tight(o.full) && R !== L) return null;
+    return L === tight(said) ? null : { t: live, info: { t: live, full: o.full, del: o.del, ok: true } };
+  }
+  /* paragraphs of the body as they would stand with every change accepted: { p, t, info } each, info null where Word's own
+     answer is right */
+  async function acceptedTexts(ctx, items) {
+    var rv = canReviewed(), V = items.map(function (p) { p.load('text'); return rv ? p.getReviewedText('Current') : null; }), X = null; await ctx.sync();
+    var out = items.map(function (p, i) { return { p: p, t: String((V[i] ? V[i].value : p.text) || ''), info: null }; });
+    try { X = items.map(function (p) { return p.getOoxml(); }); await ctx.sync(); } catch (e) { return out; }
+    out.forEach(function (x, i) { var a = accepted(x.t, x.p.text, ooxmlLetters(X[i].value)); if (a) { x.t = a.t; x.info = a.info; } });
+    return out;
+  }
+  /* L: [{ p, t }], how Word says these paragraphs read. When none reads as key does, the ones most like it are read again
+     with the check above, in place */
+  async function acceptedLike(ctx, L, key) {
+    if (L.some(function (x) { return flat(clean(x.t)) === key; })) return;
+    var g = bag(key), N = L.map(function (x) { return { x: x, s: likeness(bag(clean(x.t)), g) }; }).filter(function (y) { return y.s > 0.3; }).sort(function (a, b) { return b.s - a.s; }).slice(0, 6); if (!N.length) return;
+    (await acceptedTexts(ctx, N.map(function (y) { return y.x.p; }))).forEach(function (v, i) { N[i].x.t = v.t; N[i].x.info = v.info; });
+  }
   /* side notes (paragraphs, bodies or ranges in one) as they read now. In a side note Word on the web takes out the wrong
      letters: getReviewedText leaves out what stands one letter after each deletion ("sundown sor" for "sundown or", seen
      23 Dec), so a note with deletions is read from its own XML, checked against its text. Answers for each { t, full, del,
@@ -356,7 +385,6 @@
       }
       return null;
     }
-    function tight(v) { return String(v || '').replace(/[\s\u0000-\u001f\u00a0\u200e\u200f]+/g, ''); }
     noteDiag = [];
     if (noteXml) try {
       var X = odd.map(function (i) { return items[i].getOoxml(); }); await ctx.sync();
@@ -410,11 +438,11 @@
   /* all of its English in italics, as a side note is */
   function allItal(q) { return !!q.it && q.it.length === q.text.length && /[A-Za-z]/.test(q.text) && !q.it.some(function (x, i) { return !x && /[A-Za-z]/.test(q.text[i]); }); }
   /* the runs of paragraphs, read for their italics; null for one that Word does not give out */
-  async function runsOf(ctx, P) {
-    var out = P.map(function () { return null; }), X;
-    try { X = P.map(function (p) { return p.getOoxml(); }); await ctx.sync(); X.forEach(function (o, i) { out[i] = ooxmlRuns(o.value); }); }
+  async function runsOf(ctx, P, letters) {   /* letters: a list to be filled with ooxmlLetters of each */
+    var out = P.map(function () { return null; }), X; letters = letters || [];
+    try { X = P.map(function (p) { return p.getOoxml(); }); await ctx.sync(); X.forEach(function (o, i) { out[i] = ooxmlRuns(o.value); letters[i] = ooxmlLetters(o.value); }); }
     catch (e) {   /* Word on the web refuses a side note, and then all that were asked for with it: one by one */
-      for (var i = 0; i < P.length; i++) try { var o = P[i].getOoxml(); await ctx.sync(); out[i] = ooxmlRuns(o.value); } catch (x) {
+      for (var i = 0; i < P.length; i++) try { var o = P[i].getOoxml(); await ctx.sync(); out[i] = ooxmlRuns(o.value); letters[i] = ooxmlLetters(o.value); } catch (x) {
         try { var N = (await noteTexts(ctx, [P[i]], true))[0]; if (N.ok && N.ital) out[i] = N.t.split('').map(function (c, k) { return [c, N.ital[k]]; }); } catch (y) { }
       }
     }
@@ -454,10 +482,11 @@
     try {
       return await run(async function (ctx) {
         var s = ctx.document.getSelection(); s.load('text'); await ctx.sync();
-        var p = await selParagraph(ctx, s, s.text), t = canReviewed() ? p.getReviewedText('Current') : null; if (!t) p.load('text');
+        var p = await selParagraph(ctx, s, s.text), t = canReviewed() ? p.getReviewedText('Current') : null, X = []; p.load('text');
         await ctx.sync();
         var plain = clean(t ? t.value : p.text); if (t && await inNote(ctx, p)) plain = clean((await noteTexts(ctx, [p]))[0].t);
-        return withItal({ text: plain }, (await runsOf(ctx, [p]))[0]);
+        var ru = (await runsOf(ctx, [p], X))[0], a = accepted(plain, p.text, X[0]);
+        return withItal({ text: a ? clean(a.t) : plain }, ru);
       });
     } catch (e) { return { text: S.para, md: S.para, it: null, old: true }; }
   }
@@ -598,7 +627,7 @@
     var some = u.has || I.some(function (x) { return x !== false; }); if (!P.ops.length && !P.fmt.length) return null;
     /* letters only added go in after the letter before them (or before the one after, at the very start) */
     var want = P.ops.map(function (o) { return o.b > o.a ? [o.a, o.b] : o.a ? [o.a - 1, o.a] : [0, 1]; }).concat(P.fmt.map(function (o) { return [o.a, o.b]; }));
-    var G = await spots(ctx, h.host, h.text, want.map(function (w) { return [w[0] + h.at, w[1] + h.at]; }), h.mixed, h.info); if (!G) return null;
+    var G = await spots(ctx, h.host, h.text, want.map(function (w) { return [w[0] + h.at, w[1] + h.at]; }), h.mixed, h.info); if (!G && h.info && !h.note) G = await spots(ctx, h.host, h.text, want.map(function (w) { return [w[0] + h.at, w[1] + h.at]; }), h.mixed); if (!G) return null;
     return async function () {
       P.fmt.forEach(function (o, i) { G[P.ops.length + i].font.italic = o.it; });
       for (var i = P.ops.length - 1; i >= 0; i--) {
@@ -625,7 +654,7 @@
   /* the text as it reads now: words a tracked change deleted are left out (YB 21 Dec: "when i select text with tracked
      changes it includes deleted words in the selection"). getReviewedText('Current') is WordApi 1.4; a Word without it
      gets the plain text, as before. */
-  var reviewedOk = null;
+  var reviewedOk = null, reviewedBad = 0;
   function canReviewed() {
     if (reviewedOk === null) { try { reviewedOk = TEST ? true : Office.context.requirements.isSetSupported('WordApi', '1.4'); } catch (e) { reviewedOk = false; } }
     return reviewedOk;
@@ -650,16 +679,16 @@
     if (canReviewed()) {
       try {
         return await run(async function (ctx) {
-          var s = ctx.document.getSelection(), st = s.getReviewedText('Current');
+          var s = ctx.document.getSelection(), st = s.getReviewedText('Current'); s.load('text');
           await ctx.sync();
           var p = await selParagraph(ctx, s, st.value), pt = p.getReviewedText('Current'); p.load('text');
           await ctx.sync();
           var o = { text: clean(st.value), para: clean(pt.value), rich: null };
           if (clean(p.text) !== o.para && await inNote(ctx, p)) { var nt = await noteTexts(ctx, [s, p]); o.text = clean(nt[0].t); o.para = clean(nt[1].t); }
-          if (o.text && o.text.length < 2000) { try { var ox = s.getOoxml(); await ctx.sync(); var pcs = fitRuns(ooxmlRuns(ox.value), o.text); if (pcs) o.rich = pcs; } catch (e) { } }
-          return o;
+          if (o.text && o.text.length < 2000) { try { var ox = s.getOoxml(); await ctx.sync(); var a = accepted(o.text, s.text, ooxmlLetters(ox.value)); if (a) o.text = clean(a.t); var pcs = fitRuns(ooxmlRuns(ox.value), o.text); if (pcs) o.rich = pcs; } catch (e) { } }
+          reviewedBad = 0; return o;
         });
-      } catch (e) { reviewedOk = false; }
+      } catch (e) { if (++reviewedBad > 4) reviewedOk = false; }   /* one bad moment (Word busy) must not bring the struck-out words back for the rest of the day */
     }
     return run(async function (ctx) {
       var s = ctx.document.getSelection(); s.load('text');
@@ -675,8 +704,8 @@
       var fns = null;
       if (canNotes()) { try { fns = ctx.document.body.footnotes; fns.load('items/body/text'); } catch (e) { fns = null; } }
       try { await ctx.sync(); } catch (e) { if (!fns) throw e; fns = null; ps = ctx.document.body.paragraphs; ps.load('items/text'); await ctx.sync(); }
-      var out = ps.items.map(function (p, i) { return { kind: 'Text', p: i, text: p.text || '' }; });
-      if (fns) fns.items.forEach(function (f, i) { out.push({ kind: 'Side note', fn: i, text: (f.body && f.body.text) || '' }); });
+      var out = ps.items.map(function (p, i) { return { kind: 'Text', p: i, text: p.text || '', raw: p.text || '' }; });
+      if (fns) fns.items.forEach(function (f, i) { var t = (f.body && f.body.text) || ''; out.push({ kind: 'Side note', fn: i, text: t, raw: t }); });
       /* the text as it reads now: what a tracked change deleted is left out, as in Picked (a Word without WordApi 1.4 keeps it) */
       if (canReviewed()) {
         try {
@@ -1309,19 +1338,22 @@
       var rv = canReviewed(), s = ctx.document.getSelection(), body = null, sps = null;
       async function texts(items, sel) {
         if (sel && rv && items.length && await inNote(ctx, items[0])) return (await noteTexts(ctx, items)).map(function (x, i) { return { p: items[i], t: clean(x.t) }; });
+        if (sel) return (await acceptedTexts(ctx, items)).map(function (x) { x.t = clean(x.t); return x; });
         var t = items.map(function (p) { if (rv) return p.getReviewedText('Current'); p.load('text'); return null; }); await ctx.sync();
         return items.map(function (p, i) { return { p: p, t: clean(rv ? t[i].value : p.text) }; });
       }
       if (T.paras.length) { var bp = ctx.document.body.paragraphs; bp.load('items'); await ctx.sync(); body = await texts(bp.items); }
       if (!fixed) {
-        var st = rv ? s.getReviewedText('Current') : null; if (!st) s.load('text');
-        sps = s.paragraphs; sps.load('items'); await ctx.sync();
-        var chunks = clean(st ? st.value : s.text).split(/\n+/).map(function (c) { return c.replace(/\s+/g, ' ').trim(); }).filter(Boolean), one = sps.items.length === 1;
+        var st = rv ? s.getReviewedText('Current') : null; s.load('text');
+        sps = s.paragraphs; sps.load('items'); await ctx.sync(); st = st ? st.value : s.text;
+        if (S.pick && tight(s.text)) try { var sx = s.getOoxml(); await ctx.sync(); st = (accepted(st, s.text, ooxmlLetters(sx.value)) || { t: st }).t; } catch (e) { }
+        var chunks = clean(st).split(/\n+/).map(function (c) { return c.replace(/\s+/g, ' ').trim(); }).filter(Boolean), one = sps.items.length === 1;
         sps = (await texts(sps.items.slice(0, 6), true)).filter(function (x) { x.picked = chunks.some(function (c) { return x.t.replace(/\s+/g, ' ').indexOf(c) > -1; }); return x.t && (one || x.picked); });
       }
       var at = [];
+      for (var i = 0; i < T.paras.length; i++) if (body) await acceptedLike(ctx, body, flat(T.paras[i].text));
       T.paras.forEach(function (q) {
-        var hit = body.filter(function (x) { return x.t === q.text; })[0], bs = 0.75, g;
+        var hit = body.filter(function (x) { x.t = clean(x.t); return x.t === q.text; })[0], bs = 0.75, g;
         if (!hit) { g = bag(q.text); body.forEach(function (x) { var l = x.t ? likeness(bag(x.t), g) : 0; if (l > bs) { bs = l; hit = x; } }); }
         if (hit) { q.text = q.md = hit.t; q.it = null; at.push([q, hit.p]); }
       });
@@ -1334,13 +1366,14 @@
         var q = { text: x.t, md: x.t, it: null, picked: x.picked }; T.paras.push(q); at.push([q, x.p]);
       });
       T.paras = T.paras.slice(-4);
-      var ru = await runsOf(ctx, at.map(function (a) { return a[1]; })); at.forEach(function (a, i) { withItal(a[0], ru[i]); });
+      at.forEach(function (a) { a[1].load('text'); }); await ctx.sync();
+      var X = [], ru = await runsOf(ctx, at.map(function (a) { return a[1]; }), X); at.forEach(function (a, i) { var y = accepted(a[0].text, a[1].text, X[i]); if (y) a[0].text = a[0].md = clean(y.t); withItal(a[0], ru[i]); });
     })]).then(null, function () { })
       .then(function () { if (!T.paras.length && S.para) T.paras = [{ text: S.para, md: S.para, it: null, picked: !!S.pick }]; });
   }
   function flat(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
   /* what a chat is told about changing the document */
-  var TALK_HOW = 'CHANGING THE DOCUMENT. The editor is in Microsoft Word, and the add-in can put changes to the English of the document in as tracked changes. With each message it gives you the paragraph the talk is about. Whenever your answer recommends definite changes to its wording, end the answer with one block, exactly in this form:\n' +
+  var TALK_HOW = 'CHANGING THE DOCUMENT. The editor is in Microsoft Word, and the add-in can put changes to the English of the document in as tracked changes. With each message it gives you the paragraph the talk is about, as it stands with every tracked change accepted: that is the text to read and edit, and there is nothing to say about the changes in it. Whenever your answer recommends definite changes to its wording, end the answer with one block, exactly in this form:\n' +
     '```azg-edits\n{"apply":false,"edits":[{"find":"words as they are now","replace":"words as they should be","why":"short reason"}]}\n```\n' +
     '- "apply" is true ONLY when the editor’s message tells you to put changes in ("apply them", "yes, go ahead", "do 1 and 3", "the second, but keep ‘thus’"). Then say in one short line what you are putting in. Otherwise it is false, and the editor gets an Apply button. A question, or "suggest", is not a request to apply.\n' +
     '- The editor sees the changes numbered in the order of the block, and may answer by number. To put in changes of your latest list just as they are, do not repeat them: {"apply":true,"numbers":[1,3]} (every number you mean, also for "all" or "all but 2"). Give "edits" only for new or altered ones; both may stand in one block.\n' +
@@ -1529,8 +1562,15 @@
     /* texts that come up again ("The Gemara asks:") each take their own */
     function key(x) { return x.fn != null ? 'n' + x.fn : 't' + flat(clean(x.text)); }
     if (D) D.parts.forEach(function (p) { p.text = p.runs.map(function (r) { return r[0]; }).join(''); var k = key(p); (by[k] = by[k] || []).push(p); });
+    /* each text's own place in the XML, found by the plain text with the struck-out words in it; from there it is read as if
+       every tracked change were accepted (YB 27 Dec), whatever getReviewedText gave */
+    if (D) {
+      var at = {}, raws = function (x, t) { return (x.fn != null ? 'n' + x.fn : 't') + tight(t); };
+      D.parts.forEach(function (p) { var o = p.letters, k = [raws(p, o.full)], l = raws(p, p.text); if (l !== k[0]) k.push(l); k.forEach(function (y) { (at[y] = at[y] || []).push(p); }); });
+      L.forEach(function (x) { var p = (at[raws(x, x.raw)] || []).filter(function (q) { return !q.used; })[0], a = p && accepted(x.text, x.raw, p.letters); if (p) { p.used = true; x.part = p; } if (a) x.text = a.t; });
+    }
     L = L.filter(function (x) { x.text = clean(x.text); return /[A-Za-z]{2}/.test(x.text); });
-    L.forEach(function (x) { x.part = (by[key(x)] || []).shift() || null; if (x.part) x.part.used = true; });
+    L.forEach(function (x) { if (x.part) return; x.part = (by[key(x)] || []).filter(function (q) { return !q.used; })[0] || null; if (x.part) x.part.used = true; });
     /* Word can read a paragraph with tracked changes a letter or two differently from its XML ("If oOne speaks"): its
        italics were lost then. Such a paragraph takes the one most like it that is left. */
     L.forEach(function (x) {
@@ -1542,7 +1582,7 @@
     if (N.length && canReviewed()) try {   /* side notes that Word does not give out one by one: from the document's package */
       await run(async function (ctx) {
         var f = ctx.document.body.footnotes; f.load('items'); await ctx.sync();
-        (await noteTexts(ctx, N.map(function (x) { return f.items[x.fn].body; }), true)).forEach(function (v, i) { if (v.ok && v.ital) withItal(N[i], v.t.split('').map(function (c, k) { return [c, v.ital[k]]; })); });
+        (await noteTexts(ctx, N.map(function (x) { return f.items[x.fn].body; }), true)).forEach(function (v, i) { if (v.ok && v.ital && tight(v.t) !== tight(N[i].text)) N[i].text = clean(v.t); if (v.ok && v.ital) withItal(N[i], v.t.split('').map(function (c, k) { return [c, v.ital[k]]; })); });
       });
     } catch (e) { }
     L.forEach(function (x) {
@@ -1578,7 +1618,7 @@
       function tag(p) { var a = [p.kind === 'Side note' ? 'side note' : p.head ? 'title or header' : '', !p.it ? 'italics could not be read' : allItal(p) ? 'all in italics' : ''].filter(Boolean).join(', '); return a && ' (' + a + ')'; }
       function tell() { say('Going through ' + (W.length ? total + ' place' + (total === 1 ? '' : 's') : 'the amud') + (B.length > 1 ? ', part ' + Math.min(doneN + 1, B.length) + ' of ' + B.length : '') + '…'); }
       async function batch(b, deep) {
-        var txt = 'You are ' + T.who + ', helping an Aleh Zayis Gemara editor with the ENGLISH of an interlinear Gemara elucidation in Word. The editor asked for this job through the whole document:\n“' + job.slice(0, 1500) + '”\n\nBelow are the numbered passages to do it in. Do exactly that job and nothing else, in every place where it applies, and fit each change to its own sentence: grammar, tense, agreement, meaning. Never change the Hebrew, the sources or what the Gemara means.\n' +
+        var txt = 'You are ' + T.who + ', helping an Aleh Zayis Gemara editor with the ENGLISH of an interlinear Gemara elucidation in Word. The editor asked for this job through the whole document:\n“' + job.slice(0, 1500) + '”\n\nBelow are the numbered passages to do it in, as they stand with every tracked change accepted. Do exactly that job and nothing else, in every place where it applies, and fit each change to its own sentence: grammar, tense, agreement, meaning. Never change the Hebrew, the sources or what the Gemara means.\n' +
           'Answer ONLY with JSON: {"edits":[{"n":3,"find":"words as they are now","replace":"words as they should be","why":""}],"left":[{"n":5,"find":"words","why":"why it should stay"}]}\n"n": the passage. "find": copied exactly from it, without asterisks, English only, found once in it, 2 to 12 words. "replace": the same stretch as it should read, every italic word in *asterisks*. Italics are marked *like this* in the passages, and words without asterisks are not in italics; to put words in italics or take them out, give the same words in "find" and "replace", in "replace" with asterisks only on what should be in italics. "why": at most 8 words, and only where the editor may wonder. "left": places the job seems to cover but where the change would be wrong.\n\n' +
           b.map(function (p) { return '[' + p.n + ']' + tag(p) + ' ' + unpointedMd(p.md); }).join('\n\n');
         var j = null; try { j = jsonIn(await relay([{ role: 'user', content: txt }], 'ask')); } catch (e) { if (e.signIn) throw e; j = null; }
@@ -1740,7 +1780,7 @@
       var who = hit.filter(function (x) { return x.c.type !== 'Formatted'; })[0].c.author;
       hit.forEach(function (x) { if (x.c.author === who) x.c.reject(); }); await ctx.sync();
       var now = canReviewed() ? p.getReviewedText('Current') : null; if (!now) p.load('text'); await ctx.sync();
-      if (now && H.note) now = { value: (await noteTexts(ctx, [p]))[0].t };
+      if (now) now = { value: (H.note ? await noteTexts(ctx, [p]) : await acceptedTexts(ctx, [p]))[0].t };
       now = clean(now ? now.value : p.text);
       if (foldQ(flat(now)).indexOf(foldQ(flat(find))) < 0) status('Look at that place in the document: Word may not have taken the edit out exactly.', true, 0);
       return now;
@@ -1755,7 +1795,8 @@
     var rv = canReviewed(), ps = rs.items.map(function (r) { return r.paragraphs.getFirst(); });
     var T = ps.map(function (p) { if (rv) return p.getReviewedText('Current'); p.load('text'); return null; });
     await ctx.sync();
-    var key = para.replace(/\s+/g, ' ').trim(), txt = ps.map(function (p, i) { return clean(rv ? T[i].value : p.text).replace(/\s+/g, ' ').trim(); });
+    var key = para.replace(/\s+/g, ' ').trim(), at = ps.map(function (p, i) { return { p: p, t: rv ? T[i].value : p.text }; }); await acceptedLike(ctx, at, key);
+    var txt = at.map(function (x) { return clean(x.t).replace(/\s+/g, ' ').trim(); });
     var idx = []; txt.forEach(function (t, i) { if (t === key) idx.push(i); });
     if (!idx.length) {
       var best = -1, bs = 0; txt.forEach(function (t, i) { var l = likeness(bag(t), bag(key)); if (l > bs) { bs = l; best = i; } });
@@ -1775,11 +1816,12 @@
       var L = q.items.map(function (p) { return { p: p, n: -1 }; }); N.forEach(function (x, i) { x.items.forEach(function (p) { L.push({ p: p, n: i }); }); });
       L.forEach(function (x) { if (x.n < 0) x.t = x.p.getReviewedText('Current'); }); await ctx.sync();
       var NL = L.filter(function (x) { return x.n > -1; }); if (NL.length) (await noteTexts(ctx, NL.map(function (x) { return x.p; }))).forEach(function (v, i) { NL[i].info = v; NL[i].t = { value: v.t }; });
-      var g = bag(key), F = foldQ(find); L.forEach(function (x) { x.t = String(x.t.value || ''); var t = flat(clean(x.t)); x.s = t === key ? 2 : likeness(bag(t), g); });
+      L.forEach(function (x) { x.t = String(x.t.value || ''); }); await acceptedLike(ctx, L.filter(function (x) { return x.n < 0; }), key);
+      var g = bag(key), F = foldQ(find); L.forEach(function (x) { var t = flat(clean(x.t)); x.s = t === key ? 2 : likeness(bag(t), g); });
       var top = Math.max.apply(null, L.map(function (x) { return x.s; })); L = L.filter(function (x) { return x.s === top && foldQ(x.t).indexOf(F) > -1; }); if (top <= 0.75 || L.length !== 1) return null;
       var h = L[0]; if (h.info && !h.info.ok) return { rs: { items: [null] }, ps: [h.p], idx: [0], bad: true };
       var at = foldQ(h.t).indexOf(F); if (at !== foldQ(h.t).lastIndexOf(F)) return null;
-      var G = await spots(ctx, h.p, h.t, [[at, at + find.length]], true, h.info); if (!G) return null;
+      var G = await spots(ctx, h.p, h.t, [[at, at + find.length]], true, h.info); if (!G && h.info && h.n < 0) { h.info = null; G = await spots(ctx, h.p, h.t, [[at, at + find.length]], true); } if (!G) return null;
       return { rs: { items: [G[0]] }, ps: [h.p], idx: [0], span: { host: h.p, text: h.t, at: at, r: G[0], mixed: true, info: h.info }, note: h.n > -1 ? fns.items[h.n] : null, noteN: h.n + 1 };
     } catch (e) { return null; }
   }
@@ -1843,7 +1885,7 @@
       if (idx.length > 1) throw new Error('That text is in the paragraph twice: apply it by hand.');
       var r = rs.items[idx[0]], p = ps[idx[0]], was = canReviewed() ? p.getReviewedText('Current') : null; p.load('text'); await ctx.sync();
       var hebBefore = hebOnly(p.text); was = was && { value: was.value };
-      var nw = H.note && was ? await noteNow(ctx, p) : null, fromXml = !!(nw && nw.ital); if (nw) was = { value: nw.t };
+      var nw = H.note && was ? await noteNow(ctx, p) : null, fromXml = !!(nw && nw.ital); if (nw) was = { value: nw.t }; else if (was) was.value = (await acceptedTexts(ctx, [p]))[0].t;
       if (HEB.test(H.span ? e.find : r.text)) throw new Error('That would touch Hebrew: not applied.');
       var wasItal = false, it = null; try { r.font.load('italic'); await ctx.sync(); it = r.font.italic; wasItal = it !== false; } catch (x) { wasItal = false; }
       var least = null; try { var h0 = H.span || { host: r, text: r.text, at: 0, r: r }; h0.note = !!H.note; h0.p = p; least = await leastReady(ctx, h0, e.find, e.replace || '', it); } catch (x) { least = null; }
@@ -1853,7 +1895,7 @@
       if (pref('clComment') && e.why) { try { nr.insertComment('Chaim Levy: ' + String(e.why).replace(/\s*\[g:[^\]]*\]/g, '')); } catch (x) { } }
       var p2 = least ? p : nr.paragraphs.getFirst(), now = was ? p2.getReviewedText('Current') : null; await ctx.sync();
       if (now) {
-        now = { value: now.value }; if (nw) { nw = await noteNow(ctx, p2); now.value = nw.t; }
+        now = { value: now.value }; if (nw) { nw = await noteNow(ctx, p2); now.value = nw.t; } else now.value = (await acceptedTexts(ctx, [p2]))[0].t;
         try { if (!nw || (nw.ok && !!nw.ital === fromXml)) now.value = await tidySpaces(ctx, p2, was.value, e.find, unmark(e.replace || '').plain, now.value, nw); } catch (x) { }
       }
       if (off) doc.changeTrackingMode = prev || 'Off';
@@ -2850,7 +2892,7 @@
       var flatSaid = aclPlain(said), add = ACL.added.filter(function (q) { return flatSaid.indexOf(aclPlain(q.text)) > -1; }); ACL.added = [];
       if (ACL.way !== 'whole') {
         if (add.length) ACL.T.paras = ACL.T.paras.filter(function (q) { return q.picked && !add.some(function (a) { return a.text === q.text; }); }).concat(add);
-        await talkRead(ACL.T);
+        await settle(); await talkRead(ACL.T);
         ACL.note = ACL.way === 'en' ? talkNote(ACL.T, said, 7900 - said.length) : (en ? EN_LONG : '') + await aclSkill() + '\n\n' + talkNote(ACL.T, said, 30000, TALK_HOW);
         ACL.T.done = [];
       } else ACL.note = '';
@@ -2956,6 +2998,7 @@
     if (id === 'more') { if (!$('.mdyAsk .m.a', BOX.acl)) return status('Ask something first, then ask for other options.', false, 5000); return aclSay(q[2], { en: true }); }
     var add = aclLead(ed) ? ACL.added.filter(function (a) { return aclPlain(ed.textContent).indexOf(aclPlain(a.text)) > -1; }) : [];
     if (add.length) return aclSay(q[2] + '\n\n' + add.map(function (a) { return a.md; }).join('\n\n'), { en: true });
+    await settle();   /* words picked on a computer: read again without what is struck out */
     var pk = S.pick && !isHeb(S.pick) ? (S.pickMd || S.pick) : '', few = id === 'edit' && pk && S.para && words(S.pick) <= 12 && S.para.indexOf(S.pick) > -1;
     var t = pk && !few ? pk : S.para ? await paraMarked() : '';
     if (!t) return status('Pick the words (or click into the paragraph) first.', false, 6000);
@@ -2986,7 +3029,7 @@
     var pa = el('button', 'acli', '+ Paragraph'), pk = el('button', 'acli', '+ Picked'); pa.type = pk.type = 'button'; pa.dataset.k = 'pa'; pk.dataset.k = 'pk';
     pa.title = 'Add the paragraph your cursor is in to the question; nothing has to be selected'; pk.title = 'Add the words you picked to the question';
     [pk, pa].forEach(function (x) { x.addEventListener('mousedown', function (e) { e.preventDefault(); }); tb.insertBefore(x, tb.firstChild); });
-    pk.addEventListener('click', function () { if (!aclPut(true)) status('Pick words in the document first.', false, 4000); });
+    pk.addEventListener('click', async function () { await settle(); if (!aclPut(true)) status('Pick words in the document first.', false, 4000); });
     pa.addEventListener('click', function () { if (pa.disabled) return; pa.disabled = true; aclAddPara().then(null, function () { }).then(function () { pa.disabled = false; }); });
     var o = el('div', 'aclo', '<label title="Ticked: he helps only with the wording, grammar and style, and answers faster. Not ticked: also the Gemara, the house documents and the past volumes."><input type="checkbox" data-k="en"> English writing only</label><span class="mut" title="' + esc(note ? note.textContent.trim() : '') + '">AI: check his answers</span>');
     c.appendChild(o);
@@ -4562,8 +4605,8 @@
       var x = String(ox.value || ''), st = italStyles(x), a = x.indexOf('<w:body'), z = x.indexOf('</w:body>');
       if (a > -1) x = x.slice(a, z > a ? z + 9 : undefined);
       var P = x.match(/<w:p(?:\s[^>]*)?\/>|<w:p[ >][\s\S]*?<\/w:p>/g) || [], out = [];
-      P.forEach(function (px, i) { var runs = ooxmlRuns(px, st); out.push({ p: i, kind: 'Text', runs: runs, head: isHeading(px, runs) }); });
-      fx.forEach(function (f, i) { var v = String(f.value || ''), b = v.indexOf('<w:body'), e = v.indexOf('</w:body>'); if (b > -1) v = v.slice(b, e > b ? e : undefined); out.push({ fn: i, kind: 'Side note', runs: ooxmlRuns(v, st), head: false }); });
+      P.forEach(function (px, i) { var runs = ooxmlRuns(px, st); out.push({ p: i, kind: 'Text', runs: runs, head: isHeading(px, runs), letters: ooxmlLetters(px, st) }); });
+      fx.forEach(function (f, i) { var v = String(f.value || ''), b = v.indexOf('<w:body'), e = v.indexOf('</w:body>'); if (b > -1) v = v.slice(b, e > b ? e : undefined); out.push({ fn: i, kind: 'Side note', runs: ooxmlRuns(v, st), head: false, letters: ooxmlLetters(v, st) }); });
       return { body: x, parts: out };
     });
   }
@@ -5086,7 +5129,7 @@
       guide: 'How the phrase was rendered, headers, the Transliteration list, Definitions, House Rulings, the Style Guide and how editors usually change it. Hebrew is searched without nikkud.',
       src: 'Pasuk, Rashi and Tosafos (the ones on your words first), Rishonim, Acharonim, Ein Mishpat, Masores HaShas, and how the manuscripts read those words. Open a pasuk for the mefarshim on it (Targum, Rashi, Ibn Ezra, Ramban and more), each with Sefaria’s English (Settings, or the link under the line, hides it). English words work too: the pane takes the Hebrew of their paragraph.',
       hist: 'From the writer’s draft through each editor, the mevaker and the final: what changed at each step, or the first draft against now.',
-      acl: 'The same Chaim Levy as on the site’s Ask page: every guidelines document, the delivered volumes, the source texts, library files. For the writing there are quick asks (listed while the chat is empty; later two stay over the question box and the rest are under More…): Suggest edits, Check for style, Make it clearer, Punctuation only, Simpler words, Right word?, Shorter, Other options. They work on the words you picked, or on the paragraph. Check the whole amud reads the whole document and lists the edits he suggests, each with Apply and Reject. Tick “English writing only” and everything you ask is taken as help with the English alone, and answered faster; the tick stays until you take it off. Change the whole amud… carries out an instruction in the whole document, body and side notes: every change is listed with a Show button, and so are the places he left as they are, with why. What he suggests is listed under his answer, numbered: Apply, Reject, Apply all, or just answer him (“apply 1 and 3”, “yes, but keep…”). When he offers several wordings, press Use this one under the one you want. The buttons under his last answer are things to say next. What you picked goes into the question box; type your question after it. + Paragraph puts in the whole paragraph your cursor is in, with nothing selected; + Picked adds what you picked now. The chat stays while you use other tools; New chat starts again.',
+      acl: 'The same Chaim Levy as on the site’s Ask page: every guidelines document, the delivered volumes, the source texts, library files. For the writing there are quick asks (listed while the chat is empty; later two stay over the question box and the rest are under More…): Suggest edits, Check for style, Make it clearer, Punctuation only, Simpler words, Right word?, Shorter, Other options. They work on the words you picked, or on the paragraph. Check the whole amud reads the whole document and lists the edits he suggests, each with Apply and Reject. Tick “English writing only” and everything you ask is taken as help with the English alone, and answered faster; the tick stays until you take it off. Change the whole amud… carries out an instruction in the whole document, body and side notes: every change is listed with a Show button, and so are the places he left as they are, with why. What he suggests is listed under his answer, numbered: Apply, Reject, Apply all, or just answer him (“apply 1 and 3”, “yes, but keep…”). When he offers several wordings, press Use this one under the one you want. The buttons under his last answer are things to say next. What you picked goes into the question box; type your question after it. + Paragraph puts in the whole paragraph your cursor is in, with nothing selected; + Picked adds what you picked now. He reads and edits the text as if every tracked change were already accepted; nothing is accepted in the document itself, and the changes stay there for whoever reviews them. The chat stays while you use other tools; New chat starts again.',
       cmt: 'Pick the words first. The quick buttons add a common note; Ctrl+Enter adds it. It goes in under your own name.',
       sht: 'The Shtender fills the pane under the title; Site ↗ opens it full size in the browser.',
       cl: 'It opens his chat and asks for them; a few picked words are looked at first. Hebrew is never changed.',
