@@ -1851,7 +1851,8 @@
       if (HEB.test(f + n)) { var own = await hebOut(ctx, p, find, replace, para); if (own) hit = own.map(function (c) { return { c: c }; }); }
       if (!hit || H.rough && !own) throw new Error(OUT_HAND);
       var who = hit.filter(function (x) { return x.c.type !== 'Formatted'; })[0].c.author;
-      hit.forEach(function (x) { if (x.c.author === who) x.c.reject(); }); await ctx.sync();
+      /* from the last to the first: Word online knows them by their number, and a rejected one leaves the count (the wrong change went, 28 Dec) */
+      hit.slice().reverse().forEach(function (x) { if (x.c.author === who) x.c.reject(); }); await ctx.sync();
       var now = canReviewed() ? p.getReviewedText('Current') : null; if (!now) p.load('text'); await ctx.sync();
       if (now) now = { value: (H.note ? await noteTexts(ctx, [p]) : await acceptedTexts(ctx, [p]))[0].t };
       now = clean(now ? now.value : p.text);
