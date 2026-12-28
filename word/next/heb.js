@@ -573,7 +573,7 @@
       C[c] = {}; p.forEach(function (at, i) { C[c][at] = items[i]; }); return true;
     }
     if (note) {   /* a side note: the struck-out letters are known, so the letters found are counted among all of them */
-      var A = note.full, at = [], n = 0; for (var i = 0; i < A.length; i++) at.push(note.del[i] ? -1 : n++); if (note.t !== T) return null;
+      var A = note.full, at = note.at || [], n = 0; if (!note.at) for (var i = 0; i < A.length; i++) at.push(note.del[i] ? -1 : n++); if (note.t !== T) return null;
       if (!K.every(function (c, k) {
         var P = [[], []], items = R[k].items; for (var i = 0; i < A.length; i++) { if (fold(A[i]) === fold(c)) P[0].push(i); if (A[i] === c) P[1].push(i); }
         var p = P.filter(function (p) { return p.length === items.length; })[0]; if (!p) return fit(c, items);
@@ -2007,6 +2007,7 @@
   /* the paragraph the change is for: one paragraph or side note, and where find stands in it */
   async function hebPlace(ctx, key, find) {
     var A = await paraLike(ctx, key), F = foldQ(find), L = A.L.filter(function (x) { return foldQ(x.t).indexOf(F) > -1; });
+    if (!L.length) throw new Error('DBG ' + JSON.stringify([key, find, A.L.map(function (x) { return [x.i, x.s, escape(x.t).replace(/%u05../g, 'h')]; })]));
     if (!L.length) throw new Error('Its words are not in the paragraph any more (an edit applied before changed them, or it is in already).');
     if (L.length > 1 || foldQ(L[0].t).indexOf(F) !== foldQ(L[0].t).lastIndexOf(F)) throw new Error('That text is there twice: make this change by hand.');
     var h = L[0]; if (h.info && !h.info.ok) throw new Error('This side note has tracked changes that Word does not read out exactly, so nothing was changed. Make this change by hand, or accept the note’s changes first.');
@@ -2015,7 +2016,7 @@
   /* places in a paragraph that reads T. Word finds a letter only by searching for it, and with Hebrew letters its search
      is not to be relied on (nikkud), so each place is found from the space, stop or English letter beside it.
      ask(i): letter i is needed; get(): finds them; at(i, end): the place before letter i, or for the end of a stretch */
-  function hebSpots(ctx, h, mark) {
+  function hebSpots(ctx, h, mark, know) {   /* know: { full, del, at }, the paragraph's letters from its XML: at = the place in T of each, or -1 */
     var T = h.t, want = {}, got = {};
     function ok(i) { return i >= 0 && i < T.length && !/[\u0590-\u05FF\uFB1D-\uFB4F\u0000-\u001f\u200e\u200f]/.test(T[i]); }
     function by(i, end) {
@@ -2029,7 +2030,7 @@
       letter: function (i) { if (!ok(i)) return false; want[i] = 1; return true; },
       get: async function () {
         var K = Object.keys(want).map(Number), W = K.map(function (i) { return [i, i + 1]; }); if (!K.length) return;
-        var G = await spots(ctx, h.p, T, W, true, h.info); if (!G && h.info && h.n < 0) G = await spots(ctx, h.p, T, W, true);
+        var G = know && await spots(ctx, h.p, T, W, true, know); if (!G) G = await spots(ctx, h.p, T, W, true, h.info); if (!G && h.info && h.n < 0) G = await spots(ctx, h.p, T, W, true);
         if (!G) throw new Error('Word did not show the place exactly, so nothing was changed. Make this change by hand.');
         K.forEach(function (i, k) { got[i] = G[k]; });
       },
@@ -2097,7 +2098,8 @@
       function fit(k) { return lay[k] > -1 && way(k) === (R ? 'R' : 'L') && (R ? HEB.test(T[k]) : /[A-Za-z]/.test(T[k])); }
       for (var k = i; k < T.length; k++) if (fit(k)) return O.rp[lay[k]]; for (k = i - 1; k >= 0; k--) if (fit(k)) return O.rp[lay[k]]; return '';
     }
-    var S1 = hebSpots(ctx, h, mark), W = [];
+    var know = { t: T, full: O.full, del: O.del, at: O.del.map(function () { return -1; }) }; lay.forEach(function (x, i) { if (x > -1) know.at[x] = i; });
+    var S1 = hebSpots(ctx, h, mark, know), W = [];
     P.ops.forEach(function (o) {
       var a = X.a + o.a, b = X.a + o.b, w = { a: a, b: b, segs: [] };
       if (b > a) { S1.ask(a); S1.ask(b, true); for (var i = a + 1; i < b; i++) if (mark(i)) throw new Error('A side note’s number stands among the words that have to move: make this change by hand.'); }
