@@ -29,15 +29,17 @@
       var L = c.items.filter(function (x) { return texts.indexOf(x.text) > -1; }); L.reverse().forEach(function (x) { x.reject(); }); await ctx.sync(); return c.items.map(function (x) { return [x.type, x.text, x.author, x.date]; });
     });
   }
+  async function marks(p) { return Word.run(async function (ctx) { var ps = ctx.document.body.paragraphs; ps.load('items'); await ctx.sync(); var c = ps.items[p].getTrackedChanges(); c.load('items/type,items/text,items/author,items/date'); await ctx.sync(); return c.items.map(function (x) { return [x.type.slice(0, 3), x.author.slice(0, 3), String(x.date).slice(5, 24), x.text]; }); }); }
   async function job(j) {
+    var M0 = j.marks ? await marks(j.p) : 0;
     if (j.drop) return { p: j.p, drop: await drop(j.p, j.drop), after: (await read(j.p)).runs };
     var A = await read(j.p, j.xml), r = { p: j.p, before: A.runs }, t = T.clean(A.now), t0 = Date.now(); if (j.xml) r.xml = A.xml; if (!j.find) { r.now = t; r.track = A.track; r.n = A.n; return r; }
     var q = { text: t, md: t, it: null, picked: true }, V = T.talkVet({ paras: [q], done: [], boxes: [], who: 'Chaim Levy' }, [{ find: j.find, replace: j.replace, hebrew: !!j.hebrew }]), v = V[0];
     if (!v) { r.vet = 'no change'; return r; } r.find = v.find; r.rep = v.replace; if (v.bad) { r.vet = v.bad; return r; }
     try { r.said = await T.applyEdit(v, t); } catch (e) { r.err = e.message; } r.diag = T.diag(); r.ms = Date.now() - t0;
-    var B = await read(j.p), want = t.split(v.find).join(T.unmark(v.replace).plain); r.after = B.runs; r.textRight = T.flat(T.clean(B.now)) === T.flat(want); r.sameElse = B.all === A.all && B.n === A.n; r.track = B.track;
+    var B = await read(j.p), want = t.split(v.find).join(T.unmark(v.replace).plain); r.after = B.runs; r.textRight = T.flat(T.clean(B.now)) === T.flat(want); r.sameElse = B.all === A.all && B.n === A.n; r.track = B.track; if (j.marks) { r.m0 = M0; r.m1 = await marks(j.p); } if (!r.sameElse) { var x = A.all.split('|'), y = B.all.split('|'); r.else = x.map(function (t, i) { return t === y[i] ? 0 : [i, t.slice(0, 200), (y[i] || '').slice(0, 200)]; }).filter(Boolean).slice(0, 3).concat(A.n, B.n); }
     if (!r.textRight) { r.now = B.now; r.want = want; }
-    if (j.back && !r.err) { try { await T.takeOut(v.find, v.replace, T.clean(B.now)); } catch (e) { r.backErr = e.message; } var D = await read(j.p); r.backSame = D.runs === A.runs; r.backText = D.now === A.now; if (!r.backSame) r.backRuns = D.runs; }
+    if (j.back && !r.err) { try { await T.takeOut(v.find, v.replace, T.clean(B.now)); } catch (e) { r.backErr = e.message; } if (j.marks) r.m2 = await marks(j.p); var D = await read(j.p); r.backSame = D.runs === A.runs; r.backText = D.now === A.now; if (!r.backSame) r.backRuns = D.runs; }
     return r;
   }
   window.addEventListener('message', async function (ev) {
