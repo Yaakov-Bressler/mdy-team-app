@@ -572,7 +572,7 @@
       C[c] = {}; p.forEach(function (at, i) { C[c][at] = items[i]; }); return true;
     }
     if (note) {   /* a side note: the struck-out letters are known, so the letters found are counted among all of them */
-      var A = note.full, at = [], n = 0; for (var i = 0; i < A.length; i++) at.push(note.del[i] ? -1 : n++); if (note.t !== T) return null;
+      var A = note.full, at = note.at || [], n = 0; if (!note.at) for (var i = 0; i < A.length; i++) at.push(note.del[i] ? -1 : n++); if (note.t !== T) return null;
       if (!K.every(function (c, k) {
         var P = [[], []], items = R[k].items; for (var i = 0; i < A.length; i++) { if (fold(A[i]) === fold(c)) P[0].push(i); if (A[i] === c) P[1].push(i); }
         var p = P.filter(function (p) { return p.length === items.length; })[0]; if (!p) return fit(c, items);
@@ -2014,7 +2014,7 @@
   /* places in a paragraph that reads T. Word finds a letter only by searching for it, and with Hebrew letters its search
      is not to be relied on (nikkud), so each place is found from the space, stop or English letter beside it.
      ask(i): letter i is needed; get(): finds them; at(i, end): the place before letter i, or for the end of a stretch */
-  function hebSpots(ctx, h, mark) {
+  function hebSpots(ctx, h, mark, know) {   /* know: { full, del, at }, the paragraph's letters from its XML: at = the place in T of each, or -1 */
     var T = h.t, want = {}, got = {};
     function ok(i) { return i >= 0 && i < T.length && !/[\u0590-\u05FF\uFB1D-\uFB4F\u0000-\u001f\u200e\u200f]/.test(T[i]); }
     function by(i, end) {
@@ -2028,7 +2028,7 @@
       letter: function (i) { if (!ok(i)) return false; want[i] = 1; return true; },
       get: async function () {
         var K = Object.keys(want).map(Number), W = K.map(function (i) { return [i, i + 1]; }); if (!K.length) return;
-        var G = await spots(ctx, h.p, T, W, true, h.info); if (!G && h.info && h.n < 0) G = await spots(ctx, h.p, T, W, true);
+        var G = know && await spots(ctx, h.p, T, W, true, know); if (!G) G = await spots(ctx, h.p, T, W, true, h.info); if (!G && h.info && h.n < 0) G = await spots(ctx, h.p, T, W, true);
         if (!G) throw new Error('Word did not show the place exactly, so nothing was changed. Make this change by hand.');
         K.forEach(function (i, k) { got[i] = G[k]; });
       },
@@ -2052,7 +2052,9 @@
   }
   async function hebRead(ctx, h) {
     var x; try { x = h.p.getOoxml(); await ctx.sync(); } catch (e) { throw new Error(h.n > -1 ? 'Word on the web does not let an add-in move Hebrew in a side note: make this change by hand, or in Word on a computer.' : 'Word did not show this paragraph exactly, so nothing was changed. Try again.'); }
-    return { xml: String(x.value || ''), O: ooxmlLetters(x.value) };
+    /* a vowel or dot runs with its letter: Word online writes the last one of a word into the English after it, after any edit */
+    var O = ooxmlLetters(x.value); if (O) for (var i = 1; i < O.full.length; i++) if (/[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]/.test(O.full[i]) && HEB.test(O.full[i - 1])) O.rtl[i] = O.rtl[i - 1];
+    return { xml: String(x.value || ''), O: O };
   }
   /* new text as a piece of Word's own XML, in the paragraph's package (so that its styles are known): each part in a run of
      its own direction. segs: { t, R, it: the italics of its letters, pr: the run properties of its neighbour } */
@@ -2094,7 +2096,8 @@
       function fit(k) { return lay[k] > -1 && way(k) === (R ? 'R' : 'L') && (R ? HEB.test(T[k]) : /[A-Za-z]/.test(T[k])); }
       for (var k = i; k < T.length; k++) if (fit(k)) return O.rp[lay[k]]; for (k = i - 1; k >= 0; k--) if (fit(k)) return O.rp[lay[k]]; return '';
     }
-    var S1 = hebSpots(ctx, h, mark), W = [];
+    var know = { t: T, full: O.full, del: O.del, at: O.del.map(function () { return -1; }) }; lay.forEach(function (x, i) { if (x > -1) know.at[x] = i; });
+    var S1 = hebSpots(ctx, h, mark, know), W = [];
     P.ops.forEach(function (o) {
       var a = X.a + o.a, b = X.a + o.b, w = { a: a, b: b, segs: [] };
       if (b > a) { S1.ask(a); S1.ask(b, true); for (var i = a + 1; i < b; i++) if (mark(i)) throw new Error('A side note’s number stands among the words that have to move: make this change by hand.'); }
@@ -2151,9 +2154,11 @@
     function drop(fit) { L = L.filter(function (c) { for (var i = 0; i < old.length; i++) if (fit(old[i], c)) { old.splice(i, 1); return false; } return true; }); }
     drop(function (k, c) { return k === markKey(c); }); drop(function (k, c) { return (!k.split('\n')[1] || !c.author) && sameMark(k, c); });
     var cut = old.map(function (k) { k = k.split('\n'); return { who: k.slice(0, 3).join('\n'), text: k.slice(3).join('\n'), all: k.slice(3).join('\n'), n: 0 }; });
-    out = L.filter(function (c) { var w = [c.type, c.author, +new Date(c.date) || 0].join('\n'), t = String(c.text || ''); return !cut.some(function (o) { var i = o.who === w && t ? o.text.indexOf(t) : -1; if (i < 0) return false; o.text = o.text.slice(i + t.length); o.n++; return true; }); });
+    out = L.filter(function (c) { var w = [c.type, c.author, +new Date(c.date) || 0].join('\n'), t = String(c.text || ''); return !cut.some(function (o) { var i = o.who === w && t ? o.text.indexOf(t) : -1; if (i < 0) return false; if (i) o.left = true; o.text = o.text.slice(i + t.length); o.n++; return true; }); });
+    /* letters taken out of an insertion of the same person are gone without a mark: no Reject brings those back */
+    cut.forEach(function (o) { if (o.text) o.left = true; });
     /* a piece may read like another old mark (a single space), and then that one is what is left over: theirs as well */
-    var lost = cut.some(function (o) { return !o.n; }), whose = {}; keys.forEach(function (k) { k = k.split('\n'); if (k[1]) whose[k.slice(0, 3).join('\n')] = 1; });
+    var lost = cut.some(function (o) { return !o.n || o.left; }), whose = {}; keys.forEach(function (k) { k = k.split('\n'); if (k[1]) whose[k.slice(0, 3).join('\n')] = 1; });
     out = out.filter(function (c) { if (!whose[[c.type, c.author, +new Date(c.date) || 0].join('\n')]) return true; if (!cut.some(function (o) { return o.all.indexOf(String(c.text)) > -1; })) lost = true; return false; });
     out.lost = lost; return out;
   }
