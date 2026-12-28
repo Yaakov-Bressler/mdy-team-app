@@ -1836,11 +1836,11 @@
   var OUT_HAND = 'It is still in the document: reject it there (Review › Reject). ';
   async function takeOut(find, replace, para) {
     var can = false; try { can = TEST ? !!TEST.changes : Office.context.requirements.isSetSupported('WordApi', '1.6'); } catch (e) { }
-    var N = unmark(replace || '').plain; if (!can || !N) throw new Error(OUT_HAND);
+    var N = unmark(replace || '').plain; if (!can || !N) throw new Error(OUT_HAND + "HAND#1 " + (typeof H!=="undefined"&&H?JSON.stringify([H.idx,H.rough,H.bad]):"") + (typeof K!=="undefined"&&K?JSON.stringify([K.lost,K.others]):""));
     return run(async function (ctx) {
-      var H = await clHits(ctx, para, N); if (H.bad || H.idx.length !== 1) throw new Error(OUT_HAND);
+      var H = await clHits(ctx, para, N); if (H.bad || H.idx.length !== 1) throw new Error(OUT_HAND + "HAND#2 " + (typeof H!=="undefined"&&H?JSON.stringify([H.idx,H.rough,H.bad]):"") + (typeof K!=="undefined"&&K?JSON.stringify([K.lost,K.others]):""));
       var r = H.rs.items[H.idx[0]], p = H.ps[H.idx[0]], L, G;
-      try { L = p.getTrackedChanges(); L.load('items/type,items/text,items/author'); await ctx.sync(); G = L.items.map(function (c) { return c.getRange().compareLocationWith(r); }); await ctx.sync(); } catch (e) { throw new Error(OUT_HAND); }
+      try { L = p.getTrackedChanges(); L.load('items/type,items/text,items/author'); await ctx.sync(); G = L.items.map(function (c) { return c.getRange().compareLocationWith(r); }); await ctx.sync(); } catch (e) { throw new Error(OUT_HAND + "HAND#3 " + (typeof H!=="undefined"&&H?JSON.stringify([H.idx,H.rough,H.bad]):"") + (typeof K!=="undefined"&&K?JSON.stringify([K.lost,K.others]):"")); }
       var C = L.items.map(function (c, i) { return { c: c, at: String(G[i].value) }; }).filter(function (x) { return !/^(Before|After|Unrelated)$/.test(x.at); });
       var f = foldQ(find), n = foldQ(N), O = redline(f, n), want = [HEB.test(f + n) ? hebSums(H.now || para, n, f) : [O.map(function (o) { return f.slice(o[0], o[1]); }).join(''), O.map(function (o) { return n.slice(o[2], o[3]); }).join('')], [f, n]];
       function sum(A, t) { return foldQ(A.filter(function (x) { return x.c.type === t; }).map(function (x) { return x.c.text; }).join('')); }
@@ -1849,7 +1849,7 @@
         return want.some(function (w) { return sum(M, 'Deleted') === w[0] && sum(M, 'Added') === w[1]; });
       })[0];
       if (HEB.test(f + n)) { var own = await hebOut(ctx, p, find, replace, para); if (own) hit = own.map(function (c) { return { c: c }; }); }
-      if (!hit || H.rough && !own) throw new Error(OUT_HAND);
+      if (!hit || H.rough && !own) throw new Error(OUT_HAND + "HAND#4 " + (typeof H!=="undefined"&&H?JSON.stringify([H.idx,H.rough,H.bad]):"") + (typeof K!=="undefined"&&K?JSON.stringify([K.lost,K.others]):""));
       var who = own ? null : hit.filter(function (x) { return x.c.type !== 'Formatted' && x.c.author; }).map(function (x) { return x.c.author; })[0];
       await rejectAll(ctx, hit.map(function (x) { return x.c; }).filter(function (c) { return own || !c.author || c.author === who; }));
       var now = canReviewed() ? p.getReviewedText('Current') : null; if (!now) p.load('text'); await ctx.sync();
@@ -2053,7 +2053,9 @@
   }
   async function hebRead(ctx, h) {
     var x; try { x = h.p.getOoxml(); await ctx.sync(); } catch (e) { throw new Error(h.n > -1 ? 'Word on the web does not let an add-in move Hebrew in a side note: make this change by hand, or in Word on a computer.' : 'Word did not show this paragraph exactly, so nothing was changed. Try again.'); }
-    return { xml: String(x.value || ''), O: ooxmlLetters(x.value) };
+    /* a vowel or dot runs with its letter: Word online writes the last one of a word into the English after it, after any edit */
+    var O = ooxmlLetters(x.value); if (O) for (var i = 1; i < O.full.length; i++) if (/[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]/.test(O.full[i]) && HEB.test(O.full[i - 1])) O.rtl[i] = O.rtl[i - 1];
+    return { xml: String(x.value || ''), O: O };
   }
   /* new text as a piece of Word's own XML, in the paragraph's package (so that its styles are known): each part in a run of
      its own direction. segs: { t, R, it: the italics of its letters, pr: the run properties of its neighbour } */
@@ -2152,9 +2154,11 @@
     function drop(fit) { L = L.filter(function (c) { for (var i = 0; i < old.length; i++) if (fit(old[i], c)) { old.splice(i, 1); return false; } return true; }); }
     drop(function (k, c) { return k === markKey(c); }); drop(function (k, c) { return (!k.split('\n')[1] || !c.author) && sameMark(k, c); });
     var cut = old.map(function (k) { k = k.split('\n'); return { who: k.slice(0, 3).join('\n'), text: k.slice(3).join('\n'), all: k.slice(3).join('\n'), n: 0 }; });
-    out = L.filter(function (c) { var w = [c.type, c.author, +new Date(c.date) || 0].join('\n'), t = String(c.text || ''); return !cut.some(function (o) { var i = o.who === w && t ? o.text.indexOf(t) : -1; if (i < 0) return false; o.text = o.text.slice(i + t.length); o.n++; return true; }); });
+    out = L.filter(function (c) { var w = [c.type, c.author, +new Date(c.date) || 0].join('\n'), t = String(c.text || ''); return !cut.some(function (o) { var i = o.who === w && t ? o.text.indexOf(t) : -1; if (i < 0) return false; if (i) o.left = true; o.text = o.text.slice(i + t.length); o.n++; return true; }); });
+    /* letters taken out of an insertion of the same person are gone without a mark: no Reject brings those back */
+    cut.forEach(function (o) { if (o.text) o.left = true; });
     /* a piece may read like another old mark (a single space), and then that one is what is left over: theirs as well */
-    var lost = cut.some(function (o) { return !o.n; }), whose = {}; keys.forEach(function (k) { k = k.split('\n'); if (k[1]) whose[k.slice(0, 3).join('\n')] = 1; });
+    var lost = cut.some(function (o) { return !o.n || o.left; }), whose = {}; keys.forEach(function (k) { k = k.split('\n'); if (k[1]) whose[k.slice(0, 3).join('\n')] = 1; });
     out = out.filter(function (c) { if (!whose[[c.type, c.author, +new Date(c.date) || 0].join('\n')]) return true; if (!cut.some(function (o) { return o.all.indexOf(String(c.text)) > -1; })) lost = true; return false; });
     out.lost = lost; return out;
   }
@@ -2165,7 +2169,7 @@
      they were made. null: not one of these, or something was changed since */
   var hebDone = {};
   async function hebOut(ctx, p, find, replace, para) {
-    var K = hebDone[[find, replace, flat(para)].join('\n')]; if (!K) return null; if (K.lost) throw new Error(OUT_HAND);
+    var K = hebDone[[find, replace, flat(para)].join('\n')]; if (!K) return null; if (K.lost) throw new Error(OUT_HAND + "HAND#5 " + (typeof H!=="undefined"&&H?JSON.stringify([H.idx,H.rough,H.bad]):"") + (typeof K!=="undefined"&&K?JSON.stringify([K.lost,K.others]):""));
     var L = await hebMarks(ctx, [p]), used = {};
     function take(fit) { left = left.filter(function (k) { for (var i = L.length - 1; i >= 0; i--) if (!used[i] && fit(k, L[i])) { used[i] = 1; return false; } return true; }); }
     var left = K.slice(); take(function (k, c) { return k === markKey(c); }); take(sameMark);
@@ -5560,7 +5564,7 @@
     pendingGoTo();
     micBack();
   }
-  window.__T = { applyEdit: applyEdit, takeOut: takeOut, talkVet: talkVet, clean: clean, flat: flat, unmark: unmark, dirs: dirs, diag: function () { return hebDiag; } };
+  window.__T = { applyEdit: applyEdit, takeOut: takeOut, talkVet: talkVet, clean: clean, flat: flat, unmark: unmark, dirs: dirs, diag: function () { return hebDiag; }, done: function () { return hebDone; } };
   window.MDYWordAddin = { version: VERSION, _t: { ooxmlRuns: ooxmlRuns, italStyles: italStyles, italOf: italOf, italFix: italFix, talkVet: talkVet, wholeParts: wholeParts, talkRead: talkRead, talkNote: talkNote, marked: marked, fitRuns: fitRuns, tabOf: tabOf, defFind: defFind, wikForm: wikForm, parseName: parseName, docInfo: docInfo, phraseSearch: phraseSearch, fold: fold, foldMap: foldMap, clean: clean, isHeb: isHeb, wdiff: wdiff, guardRepair: guardRepair, guardFind: guardFind, locate: locate, bareToks: bareToks, docxEntries: docxEntries, likeness: function (a, b) { return likeness(bag(a), bag(b)); }, deskRead: deskRead, nextSheet: nextSheet, parseAmud: parseAmud, unpointed: unpointed } };
   /* a tool that fails out of sight (an error no card shows) says so in the status line instead of spinning */
   window.addEventListener('unhandledrejection', function (e) { var r = e.reason || {}; status('Something went wrong: ' + (r.message || r), true, 15000); });
