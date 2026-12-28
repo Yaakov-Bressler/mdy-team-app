@@ -3241,7 +3241,7 @@
       m.rec.onstop = function () { micDone(m); };
       try { var AC = window.AudioContext || window.webkitAudioContext; m.ac = new AC(); m.an = m.ac.createAnalyser(); m.an.fftSize = 1024; m.buf = new Float32Array(1024); m.ac.createMediaStreamSource(m.stream).connect(m.an); } catch (e) { m.an = null; }
       m.rec.start(); m.t0 = Date.now(); micLook(x, 'rec');
-      status('Listening. Send when you are done, or press the red button to read it over first; Esc drops it.', false, 0);
+      status('Listening. Press Send when you are done.', false, 0);
       m.tick = setInterval(function () { micTick(m); }, 150);
     } catch (e) { micFree(m); micLook(x, ''); status(micWhy(e) + (onPC() ? WINH : ''), true, 15000); }
   }
