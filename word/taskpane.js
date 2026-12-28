@@ -2004,12 +2004,13 @@
     return h + (heb ? '</bdi>' : '');
   }
   /* the paragraph the change is for: one paragraph or side note, and where find stands in it */
+  function bared(t) { return String(t).replace(/[\u0001-\u0008\u000e-\u001f]/g, ''); }   /* without the sign Word puts among the words where a comment or a side note's number stands */
   async function hebPlace(ctx, key, find) {
-    var A = await paraLike(ctx, key), F = foldQ(find), L = A.L.filter(function (x) { return foldQ(x.t).indexOf(F) > -1; });
+    var A = await paraLike(ctx, key), F = foldQ(find), L = A.L.filter(function (x) { return foldQ(x.n < 0 ? bared(x.t) : x.t).indexOf(F) > -1; });
     if (!L.length) throw new Error('Its words are not in the paragraph any more (an edit applied before changed them, or it is in already).');
-    if (L.length > 1 || foldQ(L[0].t).indexOf(F) !== foldQ(L[0].t).lastIndexOf(F)) throw new Error('That text is there twice: make this change by hand.');
+    if (L.length > 1 || foldQ(bared(L[0].t)).indexOf(F) !== foldQ(bared(L[0].t)).lastIndexOf(F)) throw new Error('That text is there twice: make this change by hand.');
     var h = L[0]; if (h.info && !h.info.ok) throw new Error('This side note has tracked changes that Word does not read out exactly, so nothing was changed. Make this change by hand, or accept the note’s changes first.');
-    h.at = foldQ(h.t).indexOf(F); h.count = A.count; h.note = h.n > -1 ? A.fns.items[h.n] : null; return h;
+    if (h.n < 0) h.t = bared(h.t); h.at = foldQ(h.t).indexOf(F); h.count = A.count; h.note = h.n > -1 ? A.fns.items[h.n] : null; return h;
   }
   /* places in a paragraph that reads T. Word finds a letter only by searching for it, and with Hebrew letters its search
      is not to be relied on (nikkud), so each place is found from the space, stop or English letter beside it.
