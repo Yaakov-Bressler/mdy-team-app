@@ -23,7 +23,14 @@
     });
   }
   function sum(s) { var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; }
+  async function drop(p, texts) {
+    return Word.run(async function (ctx) {
+      var ps = ctx.document.body.paragraphs; ps.load('items'); await ctx.sync(); var c = ps.items[p].getTrackedChanges(); c.load('items/type,items/text,items/author,items/date'); await ctx.sync();
+      var L = c.items.filter(function (x) { return texts.indexOf(x.text) > -1; }); L.reverse().forEach(function (x) { x.reject(); }); await ctx.sync(); return c.items.map(function (x) { return [x.type, x.text, x.author, x.date]; });
+    });
+  }
   async function job(j) {
+    if (j.drop) return { p: j.p, drop: await drop(j.p, j.drop), after: (await read(j.p)).runs };
     var A = await read(j.p, j.xml), r = { p: j.p, before: A.runs }, t = T.clean(A.now), t0 = Date.now(); if (j.xml) r.xml = A.xml; if (!j.find) { r.now = t; r.track = A.track; r.n = A.n; return r; }
     var q = { text: t, md: t, it: null, picked: true }, V = T.talkVet({ paras: [q], done: [], boxes: [], who: 'Chaim Levy' }, [{ find: j.find, replace: j.replace, hebrew: !!j.hebrew }]), v = V[0];
     if (!v) { r.vet = 'no change'; return r; } r.find = v.find; r.rep = v.replace; if (v.bad) { r.vet = v.bad; return r; }

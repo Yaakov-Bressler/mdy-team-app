@@ -2107,7 +2107,7 @@
     return { text: X.N, dirs: dN, was: T, rng: function () { return W.length ? S1.span(W[0].a, Math.max(W[0].b, W[0].a)) : S1.span(X.a + P.fmt[0].a, X.a + P.fmt[0].b); }, write: async function () {
       P.fmt.forEach(function (f) { S1.span(X.a + f.a, X.a + f.b).font.italic = f.it; });
       for (var i = W.length - 1; i >= 0; i--) {
-        var w = W[i], to = w.segs.map(function (s) { return s.t; }).join(''), gone = w.b > w.a ? S1.span(w.a, w.b) : null, pt = w.segs.length && !w.on ? S1.at(w.a) : null;
+        var w = W[i], to = w.segs.map(function (s) { return s.t; }).join(''), gone = w.b > w.a ? S1.span(w.a, w.b) : null, pt = w.segs.length && !w.on ? (gone ? S1.at(w.b, true) : S1.at(w.a)) : null;   /* after what goes: in Word online a stretch does not move along with what is put in before it */
         if (pt) { pt.insertOoxml(hebXml(D.xml, w.segs), 'Start'); await ctx.sync(); }
         if (gone) { if (h.n > -1) gone.delete(); else gone.insertText('', 'Replace'); }
         if (!w.on) continue;
