@@ -2005,13 +2005,14 @@
     return h + (heb ? '</bdi>' : '');
   }
   /* the paragraph the change is for: one paragraph or side note, and where find stands in it */
+  function bared(t) { return String(t).replace(/[\u0001-\u0008\u000e-\u001f]/g, ''); }   /* without the sign Word puts among the words where a comment or a side note's number stands */
   async function hebPlace(ctx, key, find) {
-    var A = await paraLike(ctx, key), F = foldQ(find), L = A.L.filter(function (x) { return foldQ(x.t).indexOf(F) > -1; });
+    var A = await paraLike(ctx, key), F = foldQ(find), L = A.L.filter(function (x) { return foldQ(x.n < 0 ? bared(x.t) : x.t).indexOf(F) > -1; });
     if (!L.length) throw new Error('DBG ' + JSON.stringify([key, find, A.L.map(function (x) { return [x.i, x.s, escape(x.t).replace(/%u05../g, 'h')]; })]));
     if (!L.length) throw new Error('Its words are not in the paragraph any more (an edit applied before changed them, or it is in already).');
-    if (L.length > 1 || foldQ(L[0].t).indexOf(F) !== foldQ(L[0].t).lastIndexOf(F)) throw new Error('That text is there twice: make this change by hand.');
+    if (L.length > 1 || foldQ(bared(L[0].t)).indexOf(F) !== foldQ(bared(L[0].t)).lastIndexOf(F)) throw new Error('That text is there twice: make this change by hand.');
     var h = L[0]; if (h.info && !h.info.ok) throw new Error('This side note has tracked changes that Word does not read out exactly, so nothing was changed. Make this change by hand, or accept the note’s changes first.');
-    h.at = foldQ(h.t).indexOf(F); h.count = A.count; h.note = h.n > -1 ? A.fns.items[h.n] : null; return h;
+    if (h.n < 0) h.t = bared(h.t); h.at = foldQ(h.t).indexOf(F); h.count = A.count; h.note = h.n > -1 ? A.fns.items[h.n] : null; return h;
   }
   /* places in a paragraph that reads T. Word finds a letter only by searching for it, and with Hebrew letters its search
      is not to be relied on (nikkud), so each place is found from the space, stop or English letter beside it.
@@ -2031,6 +2032,7 @@
       get: async function () {
         var K = Object.keys(want).map(Number), W = K.map(function (i) { return [i, i + 1]; }); if (!K.length) return;
         var G = know && await spots(ctx, h.p, T, W, true, know); if (!G) G = await spots(ctx, h.p, T, W, true, h.info); if (!G && h.info && h.n < 0) G = await spots(ctx, h.p, T, W, true);
+        if (!G) { var cs = {}, ra = []; W.forEach(function (w) { cs[T[w[0]]] = 1; }); for (var cc in cs) { var rr = h.p.search(wq(cc), { matchCase: true }); rr.load('items/text'); var oo = h.p.getOoxml(); await ctx.sync(); ra.push([escape(cc), rr.items.length, know && know.full.split(cc).length - 1, T.split(cc).length - 1, know && know.full.split('\u00a0').length - 1]); } throw new Error('DBGS ' + JSON.stringify(ra)); }
         if (!G) throw new Error('Word did not show the place exactly, so nothing was changed. Make this change by hand.');
         K.forEach(function (i, k) { got[i] = G[k]; });
       },
