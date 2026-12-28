@@ -1469,7 +1469,7 @@
     /* a nikkud mark at the end of the stretch belongs to its last letter */
     var T = v.para.text, z = v.at + v.find.length; while (z < T.length && /[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]/.test(T[z])) z++; v.find = T.slice(v.at, z);
     if (/[\u0590-\u05FF\uFB1D-\uFB4F]/.test(T[v.at - 1] || '') && HEB.test(v.find[0]) || /[\u0590-\u05FF\uFB1D-\uFB4F]/.test(T[z] || '') && HEB.test(v.find[v.find.length - 1])) { v.bad = 'It begins or ends in the middle of a Hebrew word: ask for it again.'; return; }
-    var F = hebFit(v.find, v.replace); if (F.unsure) { v.bad = 'The same Hebrew word stands there with two different nikkudos, and which one is meant is not clear: make it by hand.'; return; }
+    var F = hebFit(v.find, v.replace, e.hebrew === true); if (F.unsure) { v.bad = 'The same Hebrew word stands there with two different nikkudos, and which one is meant is not clear: make it by hand.'; return; }
     if (F.added.length || F.gone.length) {
       var what = (F.gone.length ? 'takes out ' + F.gone.join(' ') : '') + (F.gone.length && F.added.length ? ' and ' : '') + (F.added.length ? 'puts in ' + F.added.join(' ') : '');
       if (e.hebrew !== true) { v.bad = 'It would change the Hebrew itself (it ' + what + '): make it by hand, or tell him to change those words.'; return; }
@@ -1955,14 +1955,15 @@
   function hebKey(w) { return String(w).normalize('NFKD').replace(/[^\u05D0-\u05EA]/g, ''); }
   function hebWords(s) { return (String(s).match(/[\u0591-\u05F4\uFB1D-\uFB4F]+/g) || []).map(function (w) { return { t: w, k: hebKey(w) }; }).filter(function (w) { return w.k; }); }
   /* the new text with the document's own Hebrew words in it. added, gone: words that are not on both sides. unsure: the same
-     letters stand there with two different nikkudos, and which one is meant cannot be told */
-  function hebFit(find, rep) {
-    var F = hebWords(find), R = hebWords(rep), added = [], unsure = false, same = F.map(function (x) { return x.k; }).join(' ') === R.map(function (x) { return x.k; }).join(' ');
-    R.forEach(function (r) { r.at = same ? -1 : F.findIndex(function (x) { return !x.u && x.t === r.t; }); if (r.at > -1) F[r.at].u = true; });
+     letters stand there with two different nikkudos, and which one is meant cannot be told. own: the editor asked for the words
+     to be changed, so a word given with another nikkud is another word */
+  function hebFit(find, rep, own) {
+    var F = hebWords(find), R = hebWords(rep), added = [], unsure = false, same = !own && F.map(function (x) { return x.k; }).join(' ') === R.map(function (x) { return x.k; }).join(' ');
+    R.forEach(function (r) { r.at = same ? -1 : F.findIndex(function (x) { return !x.u && x.t.normalize('NFD') === r.t.normalize('NFD'); }); if (r.at > -1) F[r.at].u = true; });
     var text = String(rep), out = '', from = 0, k = 0; R.forEach(function (r, i) {
       if (same) r.at = i;
       else if (r.at < 0) {
-        r.at = F.findIndex(function (x) { return !x.u && x.k === r.k; }); if (r.at < 0) return added.push(r.t);
+        r.at = own && /[\u05B0-\u05BC\u05C1\u05C2\u05C7]/.test(r.t) ? -1 : F.findIndex(function (x) { return !x.u && x.k === r.k; }); if (r.at < 0) return added.push(r.t);
         if (F.some(function (x) { return !x.u && x.k === r.k && x.t !== F[r.at].t; })) unsure = true;
       }
       F[r.at].u = true;
