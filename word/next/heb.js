@@ -1845,14 +1845,13 @@
       var f = foldQ(find), n = foldQ(N), O = redline(f, n), want = [HEB.test(f + n) ? hebSums(H.now || para, n, f) : [O.map(function (o) { return f.slice(o[0], o[1]); }).join(''), O.map(function (o) { return n.slice(o[2], o[3]); }).join('')], [f, n]];
       function sum(A, t) { return foldQ(A.filter(function (x) { return x.c.type === t; }).map(function (x) { return x.c.text; }).join('')); }
       var hit = [/./, /^(?!Adjacent)/, /^(?!AdjacentAfter)/, /^(?!AdjacentBefore)/].map(function (re) { return C.filter(function (x) { return re.test(x.at); }); }).filter(function (A) {
-        var M = A.filter(function (x) { return x.c.type !== 'Formatted'; }); if (!M.length || M.some(function (x) { return x.c.author !== M[0].c.author; })) return false;
+        var M = A.filter(function (x) { return x.c.type !== 'Formatted'; }); if (!M.length || M.some(function (x) { return x.c.author && x.c.author !== M.map(function (y) { return y.c.author; }).filter(Boolean)[0]; })) return false;
         return want.some(function (w) { return sum(M, 'Deleted') === w[0] && sum(M, 'Added') === w[1]; });
       })[0];
       if (HEB.test(f + n)) { var own = await hebOut(ctx, p, find, replace, para); if (own) hit = own.map(function (c) { return { c: c }; }); }
       if (!hit || H.rough && !own) throw new Error(OUT_HAND);
-      var who = hit.filter(function (x) { return x.c.type !== 'Formatted'; })[0].c.author;
-      /* from the last to the first: Word online knows them by their number, and a rejected one leaves the count (the wrong change went, 28 Dec) */
-      hit.slice().reverse().forEach(function (x) { if (x.c.author === who) x.c.reject(); }); await ctx.sync();
+      var who = own ? null : hit.filter(function (x) { return x.c.type !== 'Formatted' && x.c.author; }).map(function (x) { return x.c.author; })[0];
+      await rejectAll(ctx, hit.map(function (x) { return x.c; }).filter(function (c) { return own || !c.author || c.author === who; }));
       var now = canReviewed() ? p.getReviewedText('Current') : null; if (!now) p.load('text'); await ctx.sync();
       if (now) now = { value: (H.note ? await noteTexts(ctx, [p]) : await acceptedTexts(ctx, [p]))[0].t };
       now = clean(now ? now.value : p.text);
@@ -2128,7 +2127,7 @@
     function one(t) { return foldQ(flat(clean(t))).normalize('NFD'); }
     if (one(live) !== one(plan.text)) return { ok: false, t: live, why: 'the words' };
     var lay = hebLay(plan.text, D.O); if (!lay) return { ok: false, t: live, why: 'the letters' };
-    for (var i = 0; i < lay.length; i++) if (lay[i] > -1 && plan.dirs[i] && (D.O.rtl[lay[i]] ? 'R' : 'L') !== plan.dirs[i]) return { ok: false, t: live, why: 'the direction at “' + plan.text.slice(Math.max(0, i - 12), i + 12) + '”' };
+    for (var i = 0; i < lay.length; i++) if (lay[i] > -1 && plan.dirs[i] && (D.O.rtl[lay[i]] ? 'R' : 'L') !== plan.dirs[i]) return { ok: false, t: live, why: 'the direction at “' + plan.text.slice(Math.max(0, i - 12), i + 12) + '”', got: lay.map(function (x) { return x < 0 ? '.' : D.O.rtl[x] ? 'R' : 'L'; }).join('') };
     return { ok: true, t: live };
   }
   var canChanges = function () { try { return TEST ? !!TEST.changes : Office.context.requirements.isSetSupported('WordApi', '1.6'); } catch (e) { return false; } };
@@ -2136,21 +2135,31 @@
     var L = P.map(function (p) { var c = p.getTrackedChanges(); c.load('items/type,items/text,items/author,items/date'); return c; }); await ctx.sync();
     return [].concat.apply([], L.map(function (c) { return c.items; }));
   }
+  /* a mark as it was noted (k: its key) and as Word gives it now. Word online first gives a change it was just handed without a
+     name and with another hour, and puts them right later */
+  function sameMark(k, c) { k = k.split('\n'); return k[0] === c.type && k.slice(3).join('\n') === String(c.text) && (!k[1] || !c.author || k[1] === c.author); }
   /* the marks among L that were not there before (keys). A change written inside somebody's own insertion cuts that one in
-     two: its pieces are still theirs */
+     two: its pieces are still theirs. out.lost: one that was there is gone, or has grown together with a new one */
   function hebNew(L, keys) {
-    var old = {}; keys.forEach(function (k) { old[k] = (old[k] || 0) + 1; });
-    L = L.filter(function (c) { var k = markKey(c); if (old[k]) { old[k]--; return false; } return true; });
-    var cut = Object.keys(old).filter(function (k) { return old[k]; }).map(function (k) { k = k.split('\n'); return { who: k.slice(0, 3).join('\n'), text: k.slice(3).join('\n') }; });
-    return L.filter(function (c) { var w = [c.type, c.author, +new Date(c.date) || 0].join('\n'), t = String(c.text || ''); return !cut.some(function (o) { var i = o.who === w && t ? o.text.indexOf(t) : -1; if (i < 0) return false; o.text = o.text.slice(i + t.length); return true; }); });
+    var old = keys.slice(), out;
+    function drop(fit) { L = L.filter(function (c) { for (var i = 0; i < old.length; i++) if (fit(old[i], c)) { old.splice(i, 1); return false; } return true; }); }
+    drop(function (k, c) { return k === markKey(c); }); drop(function (k, c) { return (!k.split('\n')[1] || !c.author) && sameMark(k, c); });
+    var cut = old.map(function (k) { k = k.split('\n'); return { who: k.slice(0, 3).join('\n'), text: k.slice(3).join('\n'), n: 0 }; });
+    out = L.filter(function (c) { var w = [c.type, c.author, +new Date(c.date) || 0].join('\n'), t = String(c.text || ''); return !cut.some(function (o) { var i = o.who === w && t ? o.text.indexOf(t) : -1; if (i < 0) return false; o.text = o.text.slice(i + t.length); o.n++; return true; }); });
+    out.lost = cut.some(function (o) { return !o.n; }); return out;
   }
+  /* from the last to the first, one by one: Word online knows a change by its number in the paragraph, so one that is
+     rejected moves those after it (the wrong change went, 28 Dec) */
+  async function rejectAll(ctx, L) { for (var i = L.length - 1; i >= 0; i--) { L[i].reject(); await ctx.sync(); } }
   /* Reject, for a change with Hebrew put in since the pane was opened: its own marks, when they all still stand there as
      they were made. null: not one of these, or something was changed since */
   var hebDone = {};
   async function hebOut(ctx, p, find, replace, para) {
-    var K = hebDone[[find, replace, flat(para)].join('\n')]; if (!K) return null;
-    var L = await hebMarks(ctx, [p]), left = K.slice(), mine = L.filter(function (c) { var i = left.indexOf(markKey(c)); if (i < 0) return false; left.splice(i, 1); return true; });
-    return !left.length && L.length - mine.length === K.others ? mine : null;
+    var K = hebDone[[find, replace, flat(para)].join('\n')]; if (!K) return null; if (K.lost) throw new Error(OUT_HAND);
+    var L = await hebMarks(ctx, [p]), used = {};
+    function take(fit) { left = left.filter(function (k) { for (var i = L.length - 1; i >= 0; i--) if (!used[i] && fit(k, L[i])) { used[i] = 1; return false; } return true; }); }
+    var left = K.slice(); take(function (k, c) { return k === markKey(c); }); take(sameMark);
+    var mine = L.filter(function (c, i) { return used[i]; }); return !left.length && L.length - mine.length === K.others ? mine : null;
   }
   function markKey(c) { return [c.type, c.author, +new Date(c.date) || 0, c.text].join('\n'); }
   /* takes out again what this change put in: its tracked changes, which are the ones that were not there before */
@@ -2158,7 +2167,7 @@
     if (!before) return false;
     try {
       var P = [h.p]; if (more > 0 && h.n < 0) { var q = ctx.document.body.paragraphs; q.load('items'); await ctx.sync(); P = q.items.slice(h.i, h.i + more + 1); }
-      hebNew(await hebMarks(ctx, P), before).reverse().forEach(function (c) { c.reject(); }); await ctx.sync();
+      var L = hebNew(await hebMarks(ctx, P), before); if (L.lost) return false; await rejectAll(ctx, L);
       var c = await hebCheck(ctx, h, { text: was, dirs: [] }); return c.ok;
     } catch (e) { return false; }
   }
@@ -2169,13 +2178,13 @@
     var prev = doc.changeTrackingMode, off = !prev || /^off$/i.test(prev); if (off) doc.changeTrackingMode = 'TrackAll';
     try { await plan.write(); c = await hebCheck(ctx, h, plan); if (!c.ok) bad = c.why; } catch (x) { bad = String(x && x.message || x); }
     if (bad) {
-      hebDiag = bad + (c && c.t ? ' | ' + c.t : ''); var back = await hebBack(ctx, h, before, c && c.more || 0, plan.was);
+      hebDiag = bad + (c && c.t ? ' | ' + c.t : '') + (c && c.got ? ' | ' + c.got : ''); var back = await hebBack(ctx, h, before, c && c.more || 0, plan.was);
       if (off) { doc.changeTrackingMode = prev || 'Off'; await ctx.sync(); }
       throw new Error(back ? 'Word did not put this in exactly (' + bad.slice(0, 80) + '), so it was taken out again and the paragraph is as it was. Make this change by hand.' : 'Word did not put this in exactly (' + bad.slice(0, 80) + '). Look at the paragraph and press Ctrl+Z in the document until it is as it was.');
     }
     if (pref('clComment') && e.why) { try { plan.rng().insertComment('Chaim Levy: ' + String(e.why).replace(/\s*\[g:[^\]]*\]/g, '')); await ctx.sync(); } catch (x) { } }
     if (off) { doc.changeTrackingMode = prev || 'Off'; await ctx.sync(); }
-    if (before) try { var M = await hebMarks(ctx, [h.p]), mine = hebNew(M, before).map(markKey); mine.others = M.length - mine.length; hebDone[[e.find, e.replace, flat(clean(c.t))].join('\n')] = mine; } catch (x) { }
+    if (before) try { var M = await hebMarks(ctx, [h.p]), own = hebNew(M, before), mine = own.map(markKey); mine.others = M.length - mine.length; mine.lost = own.lost; hebDone[[e.find, e.replace, flat(clean(c.t))].join('\n')] = mine; } catch (x) { }
     return clean(c.t);
   }
   var hebDiag = '';   /* why the last change with Hebrew was taken out again: shown in Settings */
