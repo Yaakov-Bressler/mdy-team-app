@@ -565,18 +565,20 @@
      come out. mixed: the host may have struck out letters in it, which the search finds too */
   async function spots(ctx, host, T, want, mixed, note) {   /* note: what noteTexts read of the host */
     function fold(s) { return foldQ(s).replace(/\u00a0/g, ' '); }   /* what Word's search takes for the same letter: a space that does not break too */
-    var F = fold(T), C = {}, K; want.forEach(function (w) { C[T[w[0]]] = 1; C[T[w[1] - 1]] = 1; }); K = Object.keys(C); if (!K.length) return [];
+    /* the places among A of what the search for c finds: only c itself, or also what looks like it (in Word online — finds - too), by how many it found */
+    function hitsOf(A, c, n) {
+      return [function (x) { return x; }, fold, function (x) { return fold(x).replace(/—/g, '-'); }, function (x) { return fold(x).replace(/[–—]/g, '-'); }].map(function (f) { var k = f(c), P = []; for (var i = 0; i < A.length; i++) if (f(A[i]) === k) P.push(i); return P; }).filter(function (P) { return P.length === n; })[0];
+    }
+    var C = {}, K; want.forEach(function (w) { C[T[w[0]]] = 1; C[T[w[1] - 1]] = 1; }); K = Object.keys(C); if (!K.length) return [];
     var R = K.map(function (c) { var x = host.search(wq(c), { matchCase: true }); x.load('items/text'); return x; }); await ctx.sync();
     function fit(c, items) {   /* a straight quotation mark also finds the curly ones, in some Words */
-      var P = [[], []]; for (var i = 0; i < T.length; i++) { if (F[i] === fold(c)) P[0].push(i); if (T[i] === c) P[1].push(i); }
-      var p = P.filter(function (p) { return p.length === items.length; })[0]; if (!p) return false;
+      var p = hitsOf(T, c, items.length); if (!p) return false;
       C[c] = {}; p.forEach(function (at, i) { C[c][at] = items[i]; }); return true;
     }
     if (note) {   /* a side note: the struck-out letters are known, so the letters found are counted among all of them */
       var A = note.full, at = note.at || [], n = 0; if (!note.at) for (var i = 0; i < A.length; i++) at.push(note.del[i] ? -1 : n++); if (note.t !== T) return null;
       if (!K.every(function (c, k) {
-        var P = [[], []], items = R[k].items; for (var i = 0; i < A.length; i++) { if (fold(A[i]) === fold(c)) P[0].push(i); if (A[i] === c) P[1].push(i); }
-        var p = P.filter(function (p) { return p.length === items.length; })[0]; if (!p) return fit(c, items);
+        var items = R[k].items, p = hitsOf(A, c, items.length); if (!p) return fit(c, items);
         C[c] = {}; p.forEach(function (x, i) { if (at[x] > -1) C[c][at[x]] = items[i]; }); return true;
       })) return null;
     }
