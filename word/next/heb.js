@@ -2084,6 +2084,13 @@
     /* italics marked in the stretch say nothing about the punctuation around it */
     var P = leastPlan(X.T, U, I, X.dT, X.dN); if (!K.has) newItal(P, X.T, I); P.fmt = P.fmt.filter(function (f) { return f.a >= X.lead && !HEB.test(X.T.slice(f.a, f.b)); });
     if (!P.ops.length && !P.fmt.length) throw new Error('It already reads so.');
+    /* Hebrew words changed one after the other are one change, not one with a kept space after each word */
+    P.ops = P.ops.reduce(function (L, o) {
+      function he(x) { return HEB.test(X.T.slice(x.a, x.b) + x.to); }
+      var q = L[L.length - 1], gap = q ? X.T.slice(q.b, o.a) : ''; if (!q || !/^\s+$/.test(gap) || !he(q) || !he(o) || mark(X.a + q.b) || mark(X.a + o.a)) { L.push(o); return L; }
+      for (var it = q.it.slice(), k = 0; k < gap.length; k++) it.push(false);
+      L[L.length - 1] = { a: q.a, b: o.b, c: q.c, to: q.to + gap + o.to, it: it.concat(o.it) }; return L;
+    }, []);
     function look(i, R) {   /* the run properties of the nearest letter that runs this way: what follows first */
       function fit(k) { return lay[k] > -1 && way(k) === (R ? 'R' : 'L') && (R ? HEB.test(T[k]) : /[A-Za-z]/.test(T[k])); }
       for (var k = i; k < T.length; k++) if (fit(k)) return O.rp[lay[k]]; for (k = i - 1; k >= 0; k--) if (fit(k)) return O.rp[lay[k]]; return '';
@@ -2093,9 +2100,9 @@
       var a = X.a + o.a, b = X.a + o.b, w = { a: a, b: b, segs: [] };
       if (b > a) { S1.ask(a); S1.ask(b, true); for (var i = a + 1; i < b; i++) if (mark(i)) throw new Error('A side note’s number stands among the words that have to move: make this change by hand.'); }
       for (var k = 0, j; k < o.to.length; k = j) { j = k + 1; while (j < o.to.length && X.dN[o.c + j] === X.dN[o.c + k]) j++; w.segs.push({ t: o.to.slice(k, j), R: X.dN[o.c + k] === 'R', it: o.it.slice(k, j) }); }
-      if (w.segs.length === 1) {   /* one direction: written on to a neighbour that runs the same way, it takes over its look */
+      if (w.segs.length === 1) {   /* one direction: written on to what stands before it when that runs the same way, it takes over its look */
         var d = w.segs[0].R ? 'R' : 'L';
-        if (way(a - 1) === d && !mark(a) && S1.letter(a - 1)) w.on = [a - 1, 'End']; else if (way(b) === d && !mark(b) && S1.letter(b)) w.on = [b, 'Start'];
+        if (way(a - 1) === d && !mark(a) && S1.letter(a - 1)) w.on = [a - 1, 'End'];   /* never at the start of what follows: Word online gives that the direction of what stands before it */
       }
       if (w.segs.length && !w.on) { S1.ask(a); w.segs.forEach(function (s) { s.pr = look(b, s.R); }); }
       W.push(w);
