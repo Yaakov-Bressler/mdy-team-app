@@ -2172,7 +2172,7 @@
      they were made. null: not one of these, or something was changed since */
   var hebDone = {};
   async function hebOut(ctx, p, find, replace, para) {
-    var K = hebDone[[find, replace, flat(para)].join('\n')]; if (!K) return null; if (K.lost) throw new Error(OUT_HAND);
+    var K = hebDone[[find, replace, flat(para)].join('\n')]; if (!K) return null; if (K.lost) throw new Error('It went over an earlier change that was not accepted yet, so it is still in the document: use Undo in Word (Ctrl+Z), or put it right by hand.');
     var L = await hebMarks(ctx, [p]), used = {};
     function take(fit) { left = left.filter(function (k) { for (var i = L.length - 1; i >= 0; i--) if (!used[i] && fit(k, L[i])) { used[i] = 1; return false; } return true; }); }
     var left = K.slice(); take(function (k, c) { return k === markKey(c); }); take(sameMark);
