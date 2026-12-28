@@ -2144,9 +2144,12 @@
     var old = keys.slice(), out;
     function drop(fit) { L = L.filter(function (c) { for (var i = 0; i < old.length; i++) if (fit(old[i], c)) { old.splice(i, 1); return false; } return true; }); }
     drop(function (k, c) { return k === markKey(c); }); drop(function (k, c) { return (!k.split('\n')[1] || !c.author) && sameMark(k, c); });
-    var cut = old.map(function (k) { k = k.split('\n'); return { who: k.slice(0, 3).join('\n'), text: k.slice(3).join('\n'), n: 0 }; });
+    var cut = old.map(function (k) { k = k.split('\n'); return { who: k.slice(0, 3).join('\n'), text: k.slice(3).join('\n'), all: k.slice(3).join('\n'), n: 0 }; });
     out = L.filter(function (c) { var w = [c.type, c.author, +new Date(c.date) || 0].join('\n'), t = String(c.text || ''); return !cut.some(function (o) { var i = o.who === w && t ? o.text.indexOf(t) : -1; if (i < 0) return false; o.text = o.text.slice(i + t.length); o.n++; return true; }); });
-    out.lost = cut.some(function (o) { return !o.n; }); return out;
+    /* a piece may read like another old mark (a single space), and then that one is what is left over: theirs as well */
+    var lost = cut.some(function (o) { return !o.n; }), whose = {}; keys.forEach(function (k) { k = k.split('\n'); if (k[1]) whose[k.slice(0, 3).join('\n')] = 1; });
+    out = out.filter(function (c) { if (!whose[[c.type, c.author, +new Date(c.date) || 0].join('\n')]) return true; if (!cut.some(function (o) { return o.all.indexOf(String(c.text)) > -1; })) lost = true; return false; });
+    out.lost = lost; return out;
   }
   /* from the last to the first, one by one: Word online knows a change by its number in the paragraph, so one that is
      rejected moves those after it (the wrong change went, 28 Dec) */
