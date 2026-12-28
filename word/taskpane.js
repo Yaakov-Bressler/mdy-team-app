@@ -12,7 +12,8 @@
      Rendered      Hebrew: how the delivered amudim rendered the phrase (the Guide's phrase index)
      Chaim Levy    the one AI assistant (since 1.11; Ask Claude is part of him): the site's chat, in the pane, with quick asks
                    for the English and a tick box that keeps him to it. Apply writes an edit into the document as a tracked
-                   change (Track Changes is switched on for the edit and put back as it was). Hebrew is never changed.
+                   change (Track Changes is switched on for the edit and put back as it was). He may split, join and move Hebrew
+                   phrases; the Hebrew words stay the document's own (HEBREW IN A CHANGE).
      ⋯             Note, Feedback, Shtender, the Editing Workshop page
    Sign-in: the Team App's Entra app (MDY Team App), the person's own Aleh Zayis account: Office's nested app sign-in where
    Word offers it, otherwise a sign-in window (auth.html). SharePoint is read as the person, as the Team App does.
@@ -322,22 +323,26 @@
   /* the runs' italics laid over the text Word gave for the range: the two can differ by a footnote number, a field or
      spacing, so each character of the text takes the italics of the same character in the runs (null when they do not
      match well enough, or nothing is in italics) */
-  /* every letter of a package's body with whether a tracked change struck it out; paragraphs are parted by a line break */
+  /* every letter of a package's body with whether a tracked change struck it out; paragraphs are parted by a line break.
+     rtl: whether its run is marked right-to-left; rp: its run's properties; marks: where in full a side note's number, a
+     field or a picture stands */
+  function isRtl(pr) { var m = /<w:rtl(?:\s+w:val="([^"]*)")?\s*\/>/.exec(pr || ''); return !!m && !/^(0|false|off)$/i.test(m[1] || ''); }
   function ooxmlLetters(x, st) {
     x = String(x || ''); st = st || italStyles(x); var b = x.indexOf('<w:body'), z = x.indexOf('</w:body>'); if (b > -1) x = x.slice(b, z > b ? z : undefined);
     x = x.replace(/<w:([rp]PrChange)\b[\s\S]*?<\/w:\1>/g, '');
-    var full = '', del = [], ital = [], it = false, para = '', out = 0, m, re = /<w:rPr>([\s\S]*?)<\/w:rPr>|<w:r[ >]|<w:(?:del|moveFrom)(?:\s[^>]*)?>|<\/w:(?:del|moveFrom)>|<w:(?:t|delText)(?:\s[^>]*)?>([^<]*)<\/w:(?:t|delText)>|<w:tab\/>|<w:(?:br|cr)\/>|<w:pStyle\s+w:val="([^"]*)"\s*\/>|<\/w:p>/g;
+    var full = '', del = [], ital = [], rtl = [], rp = [], marks = [], pr = '', it = false, para = '', out = 0, m, re = /<w:rPr>([\s\S]*?)<\/w:rPr>|<w:r[ >]|<w:(?:del|moveFrom)(?:\s[^>]*)?>|<\/w:(?:del|moveFrom)>|<w:(?:t|delText)(?:\s[^>]*)?>([^<]*)<\/w:(?:t|delText)>|<w:tab\/>|<w:(?:br|cr)\/>|<w:pStyle\s+w:val="([^"]*)"\s*\/>|<\/w:p>|<w:(?:footnoteReference|endnoteReference|fldChar|fldSimple|drawing|object|pict)\b/g;
     while ((m = re.exec(x))) {
-      if (/^<w:r[ >]/.test(m[0])) { it = rprItal('', para, st); continue; }
-      if (m[1] != null) { it = rprItal(m[1], para, st); continue; }
+      if (/^<w:r[ >]/.test(m[0])) { pr = ''; it = rprItal('', para, st); continue; }
+      if (m[1] != null) { pr = m[1]; it = rprItal(m[1], para, st); continue; }
+      if (/^<w:(foot|end|fld|dra|obj|pic)/.test(m[0])) { if (!out) marks.push(full.length); continue; }
       if (m[3] != null) { para = m[3]; continue; }
       if (m[0] === '</w:p>') para = '';
       var k = m[0], t = m[2] != null ? xmlText(m[2]) : /^<w:tab/.test(k) ? '\t' : /^<w:(br|cr)|^<\/w:p>/.test(k) ? '\n' : '';
       if (!t) { if (/^<\//.test(k)) out = Math.max(0, out - 1); else if (!/\/>$/.test(k) && /^<w:(del|moveFrom)[\s>]/.test(k)) out++; continue; }
-      full += t; for (var i = 0; i < t.length; i++) { del.push(out > 0); ital.push(it); }
+      full += t; for (var i = 0; i < t.length; i++) { del.push(out > 0); ital.push(it); rtl.push(isRtl(pr)); rp.push(pr); }
     }
-    while (/\n$/.test(full)) { full = full.slice(0, -1); del.pop(); ital.pop(); }
-    return { full: full, del: del, ital: ital };
+    while (/\n$/.test(full)) { full = full.slice(0, -1); del.pop(); ital.pop(); rtl.pop(); rp.pop(); }
+    return { full: full, del: del, ital: ital, rtl: rtl, rp: rp, marks: marks };
   }
   function tight(v) { return String(v || '').replace(/[\s\u0000-\u001f\u00a0\u200e\u200f]+/g, ''); }
   /* the text as it would stand with every tracked change accepted (YB 27 Dec: "chaim levy in the addin is seeing tracked
@@ -467,7 +472,7 @@
     return { replace: replace, fmt: off && on ? 'italics changed' : off ? 'italics off' : 'in italics' };
   }
   /* a change as the editor sees it, and as the chat is told of it */
-  function chgHtml(v) { return v.fmt ? '<ins>' + mdItal(v.replace) + '</ins> <span class="mut">(' + v.fmt + ')</span>' : '<del>' + hebSpan(v.find) + '</del> → ' + (v.replace ? '<ins>' + mdItal(v.replace) + '</ins>' : '<span class="mut">(taken out)</span>'); }
+  function chgHtml(v) { return v.heb && v.para && !v.fmt && !v.bad ? hebHtml(v) : v.fmt ? '<ins>' + mdItal(v.replace) + '</ins> <span class="mut">(' + v.fmt + ')</span>' : '<del>' + hebSpan(v.find) + '</del> → ' + (v.replace ? '<ins>' + mdItal(v.replace) + '</ins>' : '<span class="mut">(taken out)</span>'); }
   function chgSay(v) { return v.fmt ? '“' + v.replace + '” (' + v.fmt + ')' : '“' + v.find + '” → “' + unmark(v.replace || '').plain + '”'; }
   function richHtml(pieces) { return pieces.map(function (p) { return p[1] ? '<em>' + hebSpan(p[0]) + '</em>' : hebSpan(p[0]); }).join(''); }
   /* "*text*" -> the text, and where its italic stretches are */
@@ -508,19 +513,21 @@
   }
   /* what to strike out of a and put in to get b. A word that keeps too few of its letters (under half of the shorter word,
      or a third of the longer) is another word, and changes whole: "said" -> "asked" with one letter kept would be harder to read, not easier */
-  function redline(a, b) {
-    var re = /[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}]+)*|\s+|[^\p{L}\p{M}\p{N}\s]/gu, A = a.match(re) || [], B = b.match(re) || [], n = A.length, m = B.length, D = [], memo = {}, i, j;
-    function kind(t) { return /[\p{L}\p{N}]/u.test(t) ? 'w' : /\s/.test(t) ? 's' : 'p'; }
-    function pair(x, y) {
-      var k = x + '\n' + y; if (memo[k]) return memo[k];
-      var O = x === y ? [] : kind(x) === 'w' ? charOps(x, y) : [[0, x.length, 0, y.length]], gone = 0; O.forEach(function (o) { gone += o[1] - o[0]; });
+  function redline(a, b, da, db) {   /* da, db: which way each letter runs (dirs), when there is Hebrew in it */
+    var re = /[\u0591-\u05F4\uFB1D-\uFB4F]+|[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}]+)*|\s+|[^\p{L}\p{M}\p{N}\s]/gu, A = a.match(re) || [], B = b.match(re) || [], n = A.length, m = B.length, D = [], memo = {}, i, j;
+    function kind(t) { return HEB.test(t) ? 'h' : /[\p{L}\p{N}]/u.test(t) ? 'w' : /\s/.test(t) ? 's' : 'p'; }
+    function ways(L, d) { var at = 0; return L.map(function (t) { var w = d ? d[at] : ''; at += t.length; return w; }); }
+    var wa = ways(A, da), wb = ways(B, db);
+    function pair(i, j) {
+      var x = A[i], y = B[j], same = wa[i] === wb[j], k = x + '\n' + y + same; if (memo[k]) return memo[k];
+      var O = x === y && same ? [] : kind(x) === 'w' && same ? charOps(x, y) : [[0, x.length, 0, y.length]], gone = 0; O.forEach(function (o) { gone += o[1] - o[0]; });
       if (O.length && ((x.length - gone) * 2 < Math.min(x.length, y.length) || (x.length - gone) * 3 < Math.max(x.length, y.length))) O = [[0, x.length, 0, y.length]];
       var c = 0; O.forEach(function (o) { c += o[1] - o[0] + o[3] - o[2] + 0.5; }); return (memo[k] = { o: O, c: c });
     }
     for (i = 0; i <= n; i++) { D[i] = []; for (j = 0; j <= m; j++) {
       if (!i && !j) { D[i][j] = [0, '']; continue; }
       var best = [Infinity, ''];
-      if (i && j && kind(A[i - 1]) === kind(B[j - 1])) best = [D[i - 1][j - 1][0] + pair(A[i - 1], B[j - 1]).c, 'x'];
+      if (i && j && kind(A[i - 1]) === kind(B[j - 1])) best = [D[i - 1][j - 1][0] + pair(i - 1, j - 1).c, 'x'];
       if (i && D[i - 1][j][0] + A[i - 1].length + 0.5 < best[0]) best = [D[i - 1][j][0] + A[i - 1].length + 0.5, '-'];
       if (j && D[i][j - 1][0] + B[j - 1].length + 0.5 < best[0]) best = [D[i][j - 1][0] + B[j - 1].length + 0.5, '+'];
       D[i][j] = best;
@@ -528,7 +535,7 @@
     var O = [], x = a.length, y = b.length; i = n; j = m;
     while (i || j) {
       var w = D[i][j][1];
-      if (w === 'x') { i--; j--; x -= A[i].length; y -= B[j].length; pair(A[i], B[j]).o.slice().reverse().forEach(function (o) { O.push([x + o[0], x + o[1], y + o[2], y + o[3]]); }); }
+      if (w === 'x') { i--; j--; x -= A[i].length; y -= B[j].length; pair(i, j).o.slice().reverse().forEach(function (o) { O.push([x + o[0], x + o[1], y + o[2], y + o[3]]); }); }
       else if (w === '-') { i--; x -= A[i].length; O.push([x, x + A[i].length, y, y]); }
       else { j--; y -= B[j].length; O.push([x, x, y, y + B[j].length]); }
     }
@@ -537,10 +544,10 @@
   }
   /* the changes for turning text T (its italics letter by letter in I: true, false, or null when not known) into u, the
      new text with its italics: ops {a, b, to, it} and, where letters stay but their italics change, fmt {a, b, it} */
-  function leastPlan(T, u, I) {
+  function leastPlan(T, u, I, dT, dN) {
     var N = u.plain, J = []; for (var i = 0; i < N.length; i++) J.push(false);
     u.ital.forEach(function (x) { for (var k = 0; k < x[1].length; k++) J[x[0] + k] = true; });
-    var O = redline(T, N), ops = O.map(function (o) { return { a: o[0], b: o[1], to: N.slice(o[2], o[3]), it: J.slice(o[2], o[3]) }; }), fmt = [], a = 0, b = 0;
+    var O = redline(T, N, dT, dN), ops = O.map(function (o) { return { a: o[0], b: o[1], c: o[2], to: N.slice(o[2], o[3]), it: J.slice(o[2], o[3]) }; }), fmt = [], a = 0, b = 0;
     /* a new text with no italics marked says nothing about the words that stay, unless the italics are the whole change */
     if (u.has || !O.length) O.concat([[T.length, T.length, N.length, N.length]]).forEach(function (o) {
       for (; a < o[0]; a++, b++) {
@@ -604,12 +611,25 @@
       if (rs.items[n]) rs.items[n].font.italic = true;
     }
   }
+  /* the document's curly quotation marks stay where the suggestion only typed them straight (u: the new text for T) */
+  function curly(T, u) {
+    if (/[‘’“”]/.test(T) && /['"]/.test(u.plain)) { redline(foldQ(T), foldQ(u.plain)).concat([[T.length, 0, u.plain.length, 0]]).reduce(function (q, o) { for (var a = q[0], b = q[1]; a < o[0]; a++, b++) if (/['"]/.test(u.plain[b])) u.plain = u.plain.slice(0, b) + T[a] + u.plain.slice(b + 1); return [o[1], o[3]]; }, [0, 0]); u.ital = u.ital.map(function (x) { return [x[0], u.plain.slice(x[0], x[0] + x[1].length)]; }); }
+  }
+  /* no italics marked in the new text: new letters look like the word they join, or like the rest when all of it is italic */
+  function newItal(P, T, I) {
+    if (!P.ops.length) return;
+    var keep = I.slice(), L1 = /(?![\u0590-\u05FF\uFB1D-\uFB4F])[\p{L}\p{N}]/u; P.ops.forEach(function (o) { for (var k = o.a; k < o.b; k++) keep[k] = 0; });
+    var rest = keep.filter(function (x, k) { return x !== 0 && L1.test(T[k]); }), all = rest.length > 0 && rest.every(function (x) { return x === true; });
+    P.ops.forEach(function (o) {
+      var v = o.a && L1.test(T[o.a - 1]) && L1.test(o.to[0] || '') ? I[o.a - 1] : o.b < T.length && L1.test(T[o.b]) && L1.test(o.to[o.to.length - 1] || '') ? I[o.b] : all;
+      o.it = o.it.map(function () { return v === true; });
+    });
+  }
   /* gets such an edit ready (nothing is changed yet): a function that writes it, or null when it has to go in whole.
      h: { host, text, at, r, mixed }: r is the stretch to change, letters at to at + find.length of a host that reads text */
   async function leastReady(ctx, h, find, md, it) {   /* it: whether the stretch is in italics now; null = partly, or not known */
     var T = h.text.slice(h.at, h.at + find.length), u = unmark(md); if (!T || !u.plain || foldQ(T) !== foldQ(find)) return null;
-    /* the document's curly quotation marks stay where the suggestion only typed them straight */
-    if (/[‘’“”]/.test(T) && /['"]/.test(u.plain)) { redline(foldQ(T), foldQ(u.plain)).concat([[T.length, 0, u.plain.length, 0]]).reduce(function (q, o) { for (var a = q[0], b = q[1]; a < o[0]; a++, b++) if (/['"]/.test(u.plain[b])) u.plain = u.plain.slice(0, b) + T[a] + u.plain.slice(b + 1); return [o[1], o[3]]; }, [0, 0]); u.ital = u.ital.map(function (x) { return [x[0], u.plain.slice(x[0], x[0] + x[1].length)]; }); }
+    curly(T, u);
     var I = null;
     if (h.note && it !== true && it !== false) {   /* Word on the web gives no XML for a stretch of a side note */
       var N = (await noteTexts(ctx, [h.p], true))[0], k0 = N.ok && N.ital ? foldQ(N.t).indexOf(foldQ(find)) : -1; if (k0 < 0 || foldQ(N.t).indexOf(foldQ(find), k0 + 1) > -1) return null;
@@ -617,15 +637,7 @@
     } else if (it !== true && it !== false) { var ox = h.r.getOoxml(); await ctx.sync(); var f = fitRuns(ooxmlRuns(ox.value), T); if (f && f.map(function (x) { return x[0]; }).join('') === T) { I = []; f.forEach(function (x) { for (var k = 0; k < x[0].length; k++) I.push(x[1]); }); } it = null; }
     if (!I) I = T.split('').map(function () { return it; });
     var P = leastPlan(T, u, I);
-    /* no italics marked in the new text: new letters look like the word they join, or like the rest when all of it is italic */
-    if (!u.has && P.ops.length) {
-      var keep = I.slice(), L1 = /[\p{L}\p{N}]/u; P.ops.forEach(function (o) { for (var k = o.a; k < o.b; k++) keep[k] = 0; });
-      var rest = keep.filter(function (x, k) { return x !== 0 && L1.test(T[k]); }), all = rest.length > 0 && rest.every(function (x) { return x === true; });
-      P.ops.forEach(function (o) {
-        var v = o.a && L1.test(T[o.a - 1]) && L1.test(o.to[0] || '') ? I[o.a - 1] : o.b < T.length && L1.test(T[o.b]) && L1.test(o.to[o.to.length - 1] || '') ? I[o.b] : all;
-        o.it = o.it.map(function () { return v === true; });
-      });
-    }
+    if (!u.has) newItal(P, T, I);
     var some = u.has || I.some(function (x) { return x !== false; }); if (!P.ops.length && !P.fmt.length) return null;
     /* letters only added go in after the letter before them (or before the one after, at the very start) */
     var want = P.ops.map(function (o) { return o.b > o.a ? [o.a, o.b] : o.a ? [o.a - 1, o.a] : [0, 1]; }).concat(P.fmt.map(function (o) { return [o.a, o.b]; }));
@@ -1330,7 +1342,7 @@
      Apply / Apply all. "apply" in the block is true only when the editor's own words asked for it ("apply 1 and 3", "yes, but
      keep thus"): then they go in at once. "numbers" points at changes already listed; "whole" is a job for the whole document
      (YB 23 Dec: "ask claude to do stuff in the document such as 'replace wherever it uses the word aware with know, adjusted
-     for context in each place'"), which talkWhole goes through paragraph by paragraph, side notes too. Always tracked changes, by applyEdit; Hebrew is never touched. */
+     for context in each place'"), which talkWhole goes through paragraph by paragraph, side notes too. Always tracked changes, by applyEdit. */
   function newTalk(who, brief) { return { who: who, brief: brief || '', head: [], list: [], paras: [], done: [], boxes: [] }; }
   /* the paragraphs of the talk, read again before each message (the editor may have changed them), and the one picked now.
      fixed: only the paragraph the talk began with. A paragraph object stays the same object: its changes point to it. */
@@ -1375,13 +1387,14 @@
   }
   function flat(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
   /* what a chat is told about changing the document */
-  var TALK_HOW = 'CHANGING THE DOCUMENT. The editor is in Microsoft Word, and the add-in can put changes to the English of the document in as tracked changes. With each message it gives you the paragraph the talk is about, and apart from the conversation THE WHOLE DOCUMENT, both as they stand with every tracked change accepted: that is the text to read and edit, and there is nothing to say about the changes in it. It may have changed since an earlier message: go by it as it stands now, and do not call the difference a mistake of yours or of the editor. Whenever your answer recommends definite changes to its wording, end the answer with one block, exactly in this form:\n' +
+  var TALK_HOW = 'CHANGING THE DOCUMENT. The editor is in Microsoft Word, and the add-in can put changes to the document in as tracked changes. With each message it gives you the paragraph the talk is about, and apart from the conversation THE WHOLE DOCUMENT, both as they stand with every tracked change accepted: that is the text to read and edit, and there is nothing to say about the changes in it. It may have changed since an earlier message: go by it as it stands now, and do not call the difference a mistake of yours or of the editor. Whenever your answer recommends definite changes to its wording, end the answer with one block, exactly in this form:\n' +
     '```azg-edits\n{"apply":false,"edits":[{"find":"words as they are now","replace":"words as they should be","why":"short reason"}]}\n```\n' +
     '- "apply" is true ONLY when the editor’s message tells you to put changes in ("apply them", "yes, go ahead", "do 1 and 3", "the second, but keep ‘thus’"). Then say in one short line what you are putting in. Otherwise it is false, and the editor gets an Apply button. A question, or "suggest", is not a request to apply.\n' +
     '- The editor sees the changes numbered in the order of the block, and may answer by number. To put in changes of your latest list just as they are, do not repeat them: {"apply":true,"numbers":[1,3]} (every number you mean, also for "all" or "all but 2"). Give "edits" only for new or altered ones; both may stand in one block.\n' +
-    '- "find": copied exactly from the paragraph, without asterisks, English only, found once in it, at most 12 words. "replace": the same stretch as it should read, with every italic word in *asterisks*. One edit for each change, at most 12. No Hebrew letters and no line breaks in either.\n' +
+    '- "find": copied exactly from the paragraph, without asterisks, found once in it, at most 12 words. "replace": the same stretch as it should read, with every italic word in *asterisks*. One edit for each change, at most 12. No line breaks in either. Leave Hebrew out of both unless the Hebrew itself has to move.\n' +
+    '- HEBREW: you may split a Hebrew phrase, join two, or move one, so that each stands with its own English, when the editor asks or when you would suggest it. Never say that you cannot: the add-in keeps right-to-left in order. Then "find" is the whole stretch from the first word that moves to the last, Hebrew and English, up to 60 words, copied exactly, and "replace" is all of it in its new order, as one edit within one paragraph, in the form of the page: Hebrew — English. The Hebrew words themselves stay as they are: the same words, each once, none added, dropped or respelled. Only when the editor asks you to change the Hebrew words, add "hebrew":true to that edit, with full nikkud on a new word.\n' +
     '- Italics: you see them in the paragraph, marked *like this*; words without asterisks there are not in italics. To put words in italics, or to take them out, give the same words in "find" and in "replace", in "replace" with asterisks only on what should be in italics.\n' +
-    '- "options": two to four wordings for the SAME words, for the editor to choose from, your own choice first: {"options":[{"find":"…","replace":"…","why":"…"}]}, with the rules of "edits". Each gets a “Use this one” button. Use it whenever you would offer more than one wording, and never put one of them in "edits" as well. "edits" and "options" may stand in one block. Where Hebrew stands in the middle of the words, give your one best wording as "edits" instead.\n' +
+    '- "options": two to four wordings for the SAME words, for the editor to choose from, your own choice first: {"options":[{"find":"…","replace":"…","why":"…"}]}, with the rules of "edits". Each gets a “Use this one” button. Use it whenever you would offer more than one wording, and never put one of them in "edits" as well. "edits" and "options" may stand in one block. Where Hebrew would have to stand in the middle of the words, give your one best wording as "edits" instead.\n' +
     '- "next": up to three short things the editor may well want to say next, as they would say them, at most seven words each, fitting this very answer: {"next":["Check the whole amud for this","Shorter, please"]}. Each is a button that sends those words. Leave out what you have already done or answered, and leave "next" out when nothing fits.\n' +
     '- A question about the document (where or how often something comes up, whether two places agree) you answer yourself from THE WHOLE DOCUMENT. The editor does not see its numbers: name a place by its words.\n' +
     '- Asked to CHANGE something all through it, or to check all of it? The add-in will take you through it passage by passage: answer with one short line and the block {"whole":"the job, complete in itself, in the editor’s own terms"}, with no edits.\n' +
@@ -1425,22 +1438,44 @@
       var v = { alt: !!(e && e.alt), find: String(e && e.find || ''), replace: String(e && e.replace || ''), why: String(e && e.why || '').replace(/\s*\[g:[^\]]*\]/g, ''), para: null, bad: '' };
       if (!v.find.trim()) return null;
       function look(f) {
-        var n = 0; f = q(f);
+        var n = 0, he = HEB.test(f); f = he ? hebBare(f).f : q(f);
         /* the change's own paragraph when it is known; else the talk's, and those of the list before (an altered change) */
-        (far || (e.para ? [e.para] : T.paras.concat((T.last && T.last.paras || []).filter(function (p) { return T.paras.indexOf(p) < 0; })))).forEach(function (p) { var t = q(p.text), i = t.indexOf(f), c = 0, k = i; while (k > -1) { c++; k = t.indexOf(f, k + 1); } if (c && !n) { v.para = p; v.at = i; v.find = p.text.slice(i, i + f.length); } n += c; });
+        (far || (e.para ? [e.para] : T.paras.concat((T.last && T.last.paras || []).filter(function (p) { return T.paras.indexOf(p) < 0; })))).forEach(function (p) { var B = he ? hebBare(p.text) : null, t = B ? B.f : q(p.text), i = t.indexOf(f), c = 0, k = i; while (k > -1) { c++; k = t.indexOf(f, k + 1); } if (c && !n) { v.para = p; v.at = B ? B.at[i] : i; v.find = p.text.slice(v.at, B ? B.at[i + f.length] : i + f.length); } n += c; });
         return n;
       }
       var n = look(v.find); if (!n && hasMarks(v.find)) n = look(unmark(v.find).plain);
       /* not in the paragraphs of the talk: another place of the document, which he sees too */
       if (!n && !e.para && T.doc) { far = T.doc; n = look(v.find); if (!n && hasMarks(v.find)) n = look(unmark(v.find).plain); far = null; }
-      if (HEB.test(v.find + v.replace)) v.bad = 'It touches the Hebrew: make it by hand.';
+      if (HEB.test(v.find + v.replace)) hebVet(v, e, n);
+      if (v.bad) { }
       else if (/\n/.test(v.replace.trim())) v.bad = 'It starts a new paragraph: make it by hand.';
       else if (!n) v.bad = 'Those words are not in the paragraph as it reads now.';
       else if (n > 1) v.bad = 'Those words are there more than once: make it by hand, or ask for more words around it.';
-      else if (v.find.length > 240) v.bad = 'Too long to put in at once: ask for it in smaller changes.';
+      else if (v.find.length > (v.heb ? 900 : 240)) v.bad = 'Too long to put in at once: ask for it in smaller changes.';
       else { var x = italFix(v.para, v.find, v.at, v.replace, ital); if (!x) return null; v.replace = x.replace; v.fmt = x.fmt; }
       return v;
     }).filter(Boolean);
+  }
+  /* text to look for with Hebrew in it: without nikkud, since a suggestion may have it a little differently. at: the place
+     in the text of each letter that is left, and of the end */
+  function hebBare(s) {
+    var f = '', at = []; for (var i = 0; i < s.length; i++) { if (/[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7\u200e\u200f]/.test(s[i])) continue; var c = s[i].normalize('NFKD').replace(/[\u0591-\u05C7]/g, function (m) { return m === '\u05BE' ? m : ''; }); c = foldQ(/[\s\u00a0]/.test(s[i]) ? ' ' : c); for (var k = 0; k < c.length; k++) { f += c[k]; at.push(i); } }
+    at.push(s.length); return { f: f, at: at };
+  }
+  /* a change with Hebrew in it (YB 28 Dec): the phrases may move, the words are the document's own. e.hebrew: the editor
+     asked for the words themselves to be changed; such a change goes in only by its own button */
+  function hebVet(v, e, n) {
+    v.heb = true; if (n !== 1) return;   /* the reasons for that are the same as for English */
+    /* a nikkud mark at the end of the stretch belongs to its last letter */
+    var T = v.para.text, z = v.at + v.find.length; while (z < T.length && /[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]/.test(T[z])) z++; v.find = T.slice(v.at, z);
+    if (/[\u0590-\u05FF\uFB1D-\uFB4F]/.test(T[v.at - 1] || '') && HEB.test(v.find[0]) || /[\u0590-\u05FF\uFB1D-\uFB4F]/.test(T[z] || '') && HEB.test(v.find[v.find.length - 1])) { v.bad = 'It begins or ends in the middle of a Hebrew word: ask for it again.'; return; }
+    var F = hebFit(v.find, v.replace); if (F.unsure) { v.bad = 'The same Hebrew word stands there with two different nikkudos, and which one is meant is not clear: make it by hand.'; return; }
+    if (F.added.length || F.gone.length) {
+      var what = (F.gone.length ? 'takes out ' + F.gone.join(' ') : '') + (F.gone.length && F.added.length ? ' and ' : '') + (F.added.length ? 'puts in ' + F.added.join(' ') : '');
+      if (e.hebrew !== true) { v.bad = 'It would change the Hebrew itself (it ' + what + '): make it by hand, or tell him to change those words.'; return; }
+      v.words = 'This changes the Hebrew itself: it ' + what + '. Check the words and the nikkud before you put it in.';
+    }
+    v.replace = F.text;
   }
   function apT(v) { return v.alt ? 'Use this one' : 'Apply'; }
   var talkQ = Promise.resolve();   /* one change at a time, whichever chat it comes from */
@@ -1457,9 +1492,9 @@
       });
     }
     /* wordings to choose from: never put in together */
-    function many() { return can.filter(function (v) { return !v.alt; }); }
+    function many() { return can.filter(function (v) { return !v.alt && !v.words; }); }
     var bx = el('div', 'edb', '<div class="edh"></div>' + V.map(function (v, i) {
-      return '<div class="edi" data-i="' + i + '"><div dir="auto"><span class="n">' + (i + 1) + '</span> ' + (v.para && v.para.fn != null ? '<span class="mut">Side note ' + (v.para.fn + 1) + ':</span> ' : '') + chgHtml(v) + '</div>' + (v.why ? '<div class="mut">' + mdLite(esc(v.why)) + '</div>' : '') + '<div class="edw"></div>' +
+      return '<div class="edi" data-i="' + i + '"><div dir="' + (v.heb ? 'ltr' : 'auto') + '"><span class="n">' + (i + 1) + '</span> ' + (v.para && v.para.fn != null ? '<span class="mut">Side note ' + (v.para.fn + 1) + ':</span> ' : '') + chgHtml(v) + '</div>' + (v.why ? '<div class="mut">' + mdLite(esc(v.why)) + '</div>' : '') + (v.words && !v.bad ? '<div class="edh2">' + hebSpan(v.words) + '</div>' : '') + '<div class="edw"></div>' +
         '<div class="eda">' + (v.bad ? '' : ok ? '<button class="btn" type="button" data-k="ap">' + apT(v) + '</button>' : '') + (v.para ? '<button class="btn" type="button" data-k="go">Show</button>' : '') + (ok && !v.bad ? '' : '<button class="btn" type="button" data-k="cp">Copy the new text</button>') + '</div></div>';
     }).join('') + '<div class="edf"></div>'), tool = (T.en ? 'Chaim Levy, English only' : 'Ask Chaim Levy') + (max ? ', whole amud' : '');
     var hd = $('.edh', bx), ft = $('.edf', bx), rows = $$('.edi', bx), GONE = 'Those words have been changed since.';
@@ -1501,7 +1536,7 @@
     }
     rows.forEach(function (r, i) {
       var v = V[i], a = $('[data-k=ap]', r), g = $('[data-k=go]', r), c = $('[data-k=cp]', r);
-      if (v.bad) $('.edw', r).textContent = v.bad;
+      if (v.bad) $('.edw', r).innerHTML = hebSpan(v.bad);
       if (a) a.addEventListener('click', function () { put([v]); });
       if (g) g.addEventListener('click', function () { findIn(v.para.text, v.st === 'in' ? unmark(v.replace).plain || v.find : v.find, true).then(null, function (er) { status(er.message || String(er), true); }); });
       if (c) c.addEventListener('click', function () { copy(unmark(v.replace).plain, this); });
@@ -1651,8 +1686,8 @@
       function tell() { say('Going through ' + (W.length ? total + ' place' + (total === 1 ? '' : 's') : 'the amud') + (B.length > 1 ? ', part ' + Math.min(doneN + 1, B.length) + ' of ' + B.length : '') + '…'); }
       async function batch(b, deep) {
         if (over) return;
-        var txt = 'You are ' + T.who + ', helping an Aleh Zayis Gemara editor with the ENGLISH of an interlinear Gemara elucidation in Word. The editor asked for this job through the whole document:\n“' + job.slice(0, 1500) + '”\n\nBelow are the numbered passages to do it in, as they stand with every tracked change accepted. They are a part of THE WHOLE DOCUMENT, which you are given with the same numbers: read them in their place there, a side note with the passage it stands by and the notes before and after it, and keep to the words the rest of the amud uses. Other readers do the other parts, so edit only these. Do exactly that job and nothing else, in every place where it applies, and fit each change to its own sentence: grammar, tense, agreement, meaning. Never change the Hebrew, the sources or what the Gemara means.\n' +
-          'Answer ONLY with JSON: {"edits":[{"n":3,"find":"words as they are now","replace":"words as they should be","why":""}],"left":[{"n":5,"find":"words","why":"why it should stay"}]}\n"n": the passage. "find": copied exactly from it, without asterisks, English only, found once in it, 2 to 12 words. "replace": the same stretch as it should read, every italic word in *asterisks*. Italics are marked *like this* in the passages, and words without asterisks are not in italics; to put words in italics or take them out, give the same words in "find" and "replace", in "replace" with asterisks only on what should be in italics. "why": at most 8 words, and only where the editor may wonder. "left": places the job seems to cover but where the change would be wrong.\n\n' +
+        var txt = 'You are ' + T.who + ', helping an Aleh Zayis Gemara editor with the ENGLISH of an interlinear Gemara elucidation in Word. The editor asked for this job through the whole document:\n“' + job.slice(0, 1500) + '”\n\nBelow are the numbered passages to do it in, as they stand with every tracked change accepted. They are a part of THE WHOLE DOCUMENT, which you are given with the same numbers: read them in their place there, a side note with the passage it stands by and the notes before and after it, and keep to the words the rest of the amud uses. Other readers do the other parts, so edit only these. Do exactly that job and nothing else, in every place where it applies, and fit each change to its own sentence: grammar, tense, agreement, meaning. Never change the Hebrew words, the sources or what the Gemara means.\n' +
+          'Answer ONLY with JSON: {"edits":[{"n":3,"find":"words as they are now","replace":"words as they should be","why":""}],"left":[{"n":5,"find":"words","why":"why it should stay"}]}\n"n": the passage. "find": copied exactly from it, without asterisks, found once in it, 2 to 12 words. "replace": the same stretch as it should read, every italic word in *asterisks*. Where a Hebrew phrase has to be split, joined or moved so that it stands with its own English, "find" is the whole stretch, Hebrew and English, up to 60 words, and "replace" the same Hebrew words, each once and spelled as they are, in the new order; otherwise leave Hebrew out. Italics are marked *like this* in the passages, and words without asterisks are not in italics; to put words in italics or take them out, give the same words in "find" and "replace", in "replace" with asterisks only on what should be in italics. "why": at most 8 words, and only where the editor may wonder. "left": places the job seems to cover but where the change would be wrong.\n\n' +
           b.map(function (p) { return '[' + p.n + ']' + tag(p) + ' ' + unpointedMd(p.md); }).join('\n\n');
         var j = null; try { j = jsonIn(await relay([{ role: 'user', content: txt }], 'ask', { effort: 'medium', amud: view, signal: stop.signal })); } catch (e) { if (e.signIn) throw e; j = null; }
         if (over) return;
@@ -1710,7 +1745,7 @@
   var CHECK_SAID = /^(?:please )?(?:(?:can|could|would|will) you (?:please )?)?(?:check|review|edit|proofread|read|go over|go through|look over|look through)(?: through| over)? (?:the |this |my )?(?:whole|entire|full) (?:amud|document|file)(?: and suggest (?:the )?edits(?: it needs)?| please)?[.?! ]*$/i;
   var CHECK_JOB = 'Check the whole amud as the final edit does, and suggest the edits it needs: body, headers, side notes and Lessons. Sentences that do not read well or are not clear, words that are not right or not the house’s, grammar and punctuation. Leave what is sound as it is. This is a check: only suggest.';
   /* what he is told when he works on the English only (the tick box, or a quick ask) */
-  var EN_BRIEF = 'You are Chaim Levy, the Aleh Zayis Gemara team’s AI editor (an AI that runs on Claude; say so if asked), working in Microsoft Word with an editor. In this request you help with the ENGLISH of an interlinear Gemara elucidation (Hebrew/Aramaic phrase — English) and nothing else: clarity, flow, word choice, grammar, punctuation and style by the house rules. Never change the Hebrew or Aramaic, and never change what the Gemara means. Prefer plain, natural words to fancy ones. Italics are marked *like this*; keep them, and mark italics in what you suggest. When you suggest new wording, put it first, then a short reason or two; give two or three options when it is a matter of taste. When you go over a passage with several separate changes, number them. If you are asked what the Gemara means, about a halachah or a source, say in one line that this answer is for the English only, and that you can answer it when “English writing only” is not ticked (never send the editor to “Ask Chaim Levy”: that is you).';
+  var EN_BRIEF = 'You are Chaim Levy, the Aleh Zayis Gemara team’s AI editor (an AI that runs on Claude; say so if asked), working in Microsoft Word with an editor. In this request you help with the ENGLISH of an interlinear Gemara elucidation (Hebrew/Aramaic phrase — English) and nothing else: clarity, flow, word choice, grammar, punctuation and style by the house rules. Never change the Hebrew or Aramaic words (a phrase may be split, joined or moved to stand with its English), and never change what the Gemara means. Prefer plain, natural words to fancy ones. Italics are marked *like this*; keep them, and mark italics in what you suggest. When you suggest new wording, put it first, then a short reason or two; give two or three options when it is a matter of taste. When you go over a passage with several separate changes, number them. If you are asked what the Gemara means, about a halachah or a source, say in one line that this answer is for the English only, and that you can answer it when “English writing only” is not ticked (never send the editor to “Ask Chaim Levy”: that is you).';
   /* Claude's light Markdown (already escaped): **bold**, *italics*, "- " bullets */
   function mdLite(h) {
     return h.replace(/\*\*((?:[^*\n]|\*(?!\*)[^*\n]+\*(?!\*))+?)\*\*/g, '<b>$1</b>').replace(/(^|[\s(\[“‘"'—–\-;>])\*([^*\s][^*\n]*?)\*(?=[\s.,;:!?)\]”’"'—–\-&<]|$)/gm, '$1<i>$2</i>')
@@ -1805,13 +1840,14 @@
       var r = H.rs.items[H.idx[0]], p = H.ps[H.idx[0]], L, G;
       try { L = p.getTrackedChanges(); L.load('items/type,items/text,items/author'); await ctx.sync(); G = L.items.map(function (c) { return c.getRange().compareLocationWith(r); }); await ctx.sync(); } catch (e) { throw new Error(OUT_HAND); }
       var C = L.items.map(function (c, i) { return { c: c, at: String(G[i].value) }; }).filter(function (x) { return !/^(Before|After|Unrelated)$/.test(x.at); });
-      var f = foldQ(find), n = foldQ(N), O = redline(f, n), want = [[O.map(function (o) { return f.slice(o[0], o[1]); }).join(''), O.map(function (o) { return n.slice(o[2], o[3]); }).join('')], [f, n]];
+      var f = foldQ(find), n = foldQ(N), O = redline(f, n), want = [HEB.test(f + n) ? hebSums(H.now || para, n, f) : [O.map(function (o) { return f.slice(o[0], o[1]); }).join(''), O.map(function (o) { return n.slice(o[2], o[3]); }).join('')], [f, n]];
       function sum(A, t) { return foldQ(A.filter(function (x) { return x.c.type === t; }).map(function (x) { return x.c.text; }).join('')); }
       var hit = [/./, /^(?!Adjacent)/, /^(?!AdjacentAfter)/, /^(?!AdjacentBefore)/].map(function (re) { return C.filter(function (x) { return re.test(x.at); }); }).filter(function (A) {
         var M = A.filter(function (x) { return x.c.type !== 'Formatted'; }); if (!M.length || M.some(function (x) { return x.c.author !== M[0].c.author; })) return false;
         return want.some(function (w) { return sum(M, 'Deleted') === w[0] && sum(M, 'Added') === w[1]; });
       })[0];
-      if (!hit) throw new Error(OUT_HAND);
+      if (HEB.test(f + n)) { var own = await hebOut(ctx, p, find, replace, para); if (own) hit = own.map(function (c) { return { c: c }; }); }
+      if (!hit || H.rough && !own) throw new Error(OUT_HAND);
       var who = hit.filter(function (x) { return x.c.type !== 'Formatted'; })[0].c.author;
       hit.forEach(function (x) { if (x.c.author === who) x.c.reject(); }); await ctx.sync();
       var now = canReviewed() ? p.getReviewedText('Current') : null; if (!now) p.load('text'); await ctx.sync();
@@ -1825,6 +1861,7 @@
   /* where "find" is in the paragraph the suggestions are for: each hit's paragraph as it reads now (a tracked deletion
      left out), the one that reads as para, or else the one most like it */
   async function clHits(ctx, para, find) {
+    if (HEB.test(find)) return hebHits(ctx, flat(para), find);
     var rs = ctx.document.body.search(wq(find), { matchCase: true }); rs.load('items/text');
     await ctx.sync();
     var rv = canReviewed(), ps = rs.items.map(function (r) { return r.paragraphs.getFirst(); });
@@ -1846,19 +1883,25 @@
   async function spanHit(ctx, key, find) {
     if (!canReviewed()) return null;
     try {
-      var q = ctx.document.body.paragraphs, fns = canNotes() ? ctx.document.body.footnotes : null; q.load('items'); if (fns) fns.load('items'); await ctx.sync();
-      var N = fns ? fns.items.map(function (f) { var x = f.body.paragraphs; x.load('items'); return x; }) : []; if (N.length) await ctx.sync();
-      var L = q.items.map(function (p) { return { p: p, n: -1 }; }); N.forEach(function (x, i) { x.items.forEach(function (p) { L.push({ p: p, n: i }); }); });
-      L.forEach(function (x) { if (x.n < 0) x.t = x.p.getReviewedText('Current'); }); await ctx.sync();
-      var NL = L.filter(function (x) { return x.n > -1; }); if (NL.length) (await noteTexts(ctx, NL.map(function (x) { return x.p; }))).forEach(function (v, i) { NL[i].info = v; NL[i].t = { value: v.t }; });
-      L.forEach(function (x) { x.t = String(x.t.value || ''); }); await acceptedLike(ctx, L.filter(function (x) { return x.n < 0; }), key);
-      var g = bag(key), F = foldQ(find); L.forEach(function (x) { var t = flat(clean(x.t)); x.s = t === key ? 2 : likeness(bag(t), g); });
-      var top = Math.max.apply(null, L.map(function (x) { return x.s; })); L = L.filter(function (x) { return x.s === top && foldQ(x.t).indexOf(F) > -1; }); if (top <= 0.75 || L.length !== 1) return null;
+      var A = await paraLike(ctx, key), F = foldQ(find), L = A.L.filter(function (x) { return foldQ(x.t).indexOf(F) > -1; }); if (L.length !== 1) return null;
       var h = L[0]; if (h.info && !h.info.ok) return { rs: { items: [null] }, ps: [h.p], idx: [0], bad: true };
       var at = foldQ(h.t).indexOf(F); if (at !== foldQ(h.t).lastIndexOf(F)) return null;
       var G = await spots(ctx, h.p, h.t, [[at, at + find.length]], true, h.info); if (!G && h.info && h.n < 0) { h.info = null; G = await spots(ctx, h.p, h.t, [[at, at + find.length]], true); } if (!G) return null;
-      return { rs: { items: [G[0]] }, ps: [h.p], idx: [0], span: { host: h.p, text: h.t, at: at, r: G[0], mixed: true, info: h.info }, note: h.n > -1 ? fns.items[h.n] : null, noteN: h.n + 1 };
+      return { rs: { items: [G[0]] }, ps: [h.p], idx: [0], span: { host: h.p, text: h.t, at: at, r: G[0], mixed: true, info: h.info }, note: h.n > -1 ? A.fns.items[h.n] : null, noteN: h.n + 1 };
     } catch (e) { return null; }
+  }
+  /* the paragraphs of the body and the side notes that read most like key: L of { p, t: how it reads now, n: its side note
+     or -1, info: as noteTexts gives it }; none when nothing reads much like it */
+  async function paraLike(ctx, key) {
+    var q = ctx.document.body.paragraphs, fns = canNotes() ? ctx.document.body.footnotes : null; q.load('items'); if (fns) fns.load('items'); await ctx.sync();
+    var N = fns ? fns.items.map(function (f) { var x = f.body.paragraphs; x.load('items'); return x; }) : []; if (N.length) await ctx.sync();
+    var L = q.items.map(function (p, i) { return { p: p, n: -1, i: i }; }), count = q.items.length; N.forEach(function (x, i) { x.items.forEach(function (p) { L.push({ p: p, n: i }); }); });
+    L.forEach(function (x) { if (x.n < 0) x.t = x.p.getReviewedText('Current'); }); await ctx.sync();
+    var NL = L.filter(function (x) { return x.n > -1; }); if (NL.length) (await noteTexts(ctx, NL.map(function (x) { return x.p; }))).forEach(function (v, i) { NL[i].info = v; NL[i].t = { value: v.t }; });
+    L.forEach(function (x) { x.t = String(x.t.value || ''); }); await acceptedLike(ctx, L.filter(function (x) { return x.n < 0; }), key);
+    var g = bag(key); L.forEach(function (x) { var t = flat(clean(x.t)); x.s = t === key ? 2 : likeness(bag(t), g); });
+    var top = Math.max.apply(null, L.map(function (x) { return x.s; }));
+    return { L: top > 0.75 ? L.filter(function (x) { return x.s === top; }) : [], fns: fns, count: count };
   }
   /* Word's search also finds words inside a tracked deletion: with the same words struck out and put in again beside it,
      they were there "twice" and nothing could be applied. Only the hits still in the text count. */
@@ -1896,6 +1939,248 @@
       return { rs: { items: L }, ps: ps, idx: idx, note: idx.length === 1 ? fns.items[of[idx[0]]] : null, noteN: idx.length === 1 ? of[idx[0]] + 1 : 0 };
     } catch (e) { return null; }
   }
+  /* ======================================================================================================================
+     HEBREW IN A CHANGE (YB 28 Dec 2026: "He should be able to touch Hebrew if I ask him to. Or when it's a suggested edit …
+     I want to make sure he doesn't mess up right to left … it's an edit like any other. Generally speaking, you shouldn't
+     edit the words. You can restructure the phrases"). A phrase may be split, joined or moved.
+     - The words: whatever nikkud the suggestion has, each Hebrew word that goes in is the document's own word, letter for
+       letter. A change that would add, drop or alter one is refused, unless the editor asked for just that; then it is
+       marked, and goes in only by its own button.
+     - The direction: only the letters that change are touched, and what goes in between two Hebrew words is written as a
+       run of its own, English left-to-right and Hebrew right-to-left, with the look of its neighbours. The space between a
+       Hebrew word and English is always an English one, or the two would swap places.
+     - Afterwards the paragraph is read back, and unless every letter and every direction came out as planned the change is
+       taken out again.
+     ====================================================================================================================== */
+  function hebKey(w) { return String(w).normalize('NFKD').replace(/[^\u05D0-\u05EA]/g, ''); }
+  function hebWords(s) { return (String(s).match(/[\u0591-\u05F4\uFB1D-\uFB4F]+/g) || []).map(function (w) { return { t: w, k: hebKey(w) }; }).filter(function (w) { return w.k; }); }
+  /* the new text with the document's own Hebrew words in it. added, gone: words that are not on both sides. unsure: the same
+     letters stand there with two different nikkudos, and which one is meant cannot be told */
+  function hebFit(find, rep) {
+    var F = hebWords(find), R = hebWords(rep), added = [], unsure = false, same = F.map(function (x) { return x.k; }).join(' ') === R.map(function (x) { return x.k; }).join(' ');
+    R.forEach(function (r) { r.at = same ? -1 : F.findIndex(function (x) { return !x.u && x.t === r.t; }); if (r.at > -1) F[r.at].u = true; });
+    var text = String(rep), out = '', from = 0, k = 0; R.forEach(function (r, i) {
+      if (same) r.at = i;
+      else if (r.at < 0) {
+        r.at = F.findIndex(function (x) { return !x.u && x.k === r.k; }); if (r.at < 0) return added.push(r.t);
+        if (F.some(function (x) { return !x.u && x.k === r.k && x.t !== F[r.at].t; })) unsure = true;
+      }
+      F[r.at].u = true;
+    });
+    R.forEach(function (r) { k = text.indexOf(r.t, from); out += text.slice(from, k) + (r.at > -1 ? F[r.at].t : r.t); from = k + r.t.length; });
+    return { text: out + text.slice(from), added: added, gone: F.filter(function (x) { return !x.u; }).map(function (x) { return x.t; }), unsure: unsure };
+  }
+  /* which way each letter of x runs: R for Hebrew and for what stands between two Hebrew words, L for all else */
+  function dirs(x) {
+    var D = [], re = /[\u0591-\u05F4\uFB1D-\uFB4F]+/g, m, last = -1, i; for (i = 0; i < x.length; i++) D.push('L');
+    while ((m = re.exec(x))) { for (i = last > -1 && !/[\p{L}\p{N}—–\n]/u.test(x.slice(last, m.index)) ? last : m.index; i < re.lastIndex; i++) D[i] = 'R'; last = re.lastIndex; }
+    return D.join('');
+  }
+  /* a stretch of paragraph T, [at, to), that becomes put: both with the punctuation and spaces around them, since these may
+     have to change their direction, and which way each letter runs */
+  function hebFrame(T, at, to, put) {
+    var N = T.slice(0, at) + put + T.slice(to), end = T.length - to, dT = dirs(T), dN = dirs(N), W = /[\p{L}\p{M}\p{N}]/u, a = at, z = to;
+    while (a > 0 && !W.test(T[a - 1])) a--; while (z < T.length && !W.test(T[z])) z++;
+    var n = N.length - (T.length - z); return { N: N, a: a, z: z, T: T.slice(a, z), put: N.slice(a, n), dT: dT.slice(a, z), dN: dN.slice(a, n), all: dN, was: dT, lead: at - a };
+  }
+  /* what a change struck out and what it put in, in a paragraph that now reads now: takeOut looks for exactly that */
+  function hebSums(now, n, f) {
+    now = foldQ(now); var i = now.indexOf(n), X = i < 0 ? { T: f, put: n, dT: dirs(f), dN: dirs(n) } : hebFrame(now.slice(0, i) + f + now.slice(i + n.length), i, i + f.length, n), O = redline(X.T, X.put, X.dT, X.dN);
+    return [O.map(function (o) { return X.T.slice(o[0], o[1]); }).join(''), O.map(function (o) { return X.put.slice(o[2], o[3]); }).join('')];
+  }
+  /* the change as the editor sees it: the words that stay, what goes out and what comes in */
+  function hebHtml(v) {
+    var T = v.para.text, u = unmark(v.replace), X = hebFrame(T, v.at, v.at + v.find.length, u.plain), L = [], O = redline(X.T, X.put, X.dT, X.dN), b = O.length ? Math.min(X.lead, O[0][0]) : X.lead, h = '', heb = false;
+    function put(t, tag, d) { for (var i = 0, j; i < t.length; i = j) { j = i + 1; while (j < t.length && d[j] === d[i]) j++; L.push([t.slice(i, j), tag, d[i] === 'R']); } }
+    O.forEach(function (o) {
+      var x = X.T.slice(o[0], o[1]), y = X.put.slice(o[2], o[3]); put(X.T.slice(b, o[0]), '', X.dT.slice(b, o[0])); b = o[1];
+      if (x.trim() || !y) put(x, 'del', X.dT.slice(o[0], o[1])); put(y, 'ins', X.dN.slice(o[2], o[3]));
+    });
+    put(X.T.slice(b), '', X.dT.slice(b));
+    /* Hebrew that stands together is one right-to-left stretch, whatever part of it goes out or comes in */
+    L.forEach(function (x) { if (x[2] !== heb) { h += x[2] ? '<bdi class="he" lang="he" dir="rtl">' : '</bdi>'; heb = x[2]; } h += x[1] ? '<' + x[1] + '>' + esc(x[0]) + '</' + x[1] + '>' : esc(x[0]); });
+    return h + (heb ? '</bdi>' : '');
+  }
+  /* the paragraph the change is for: one paragraph or side note, and where find stands in it */
+  async function hebPlace(ctx, key, find) {
+    var A = await paraLike(ctx, key), F = foldQ(find), L = A.L.filter(function (x) { return foldQ(x.t).indexOf(F) > -1; });
+    if (!L.length) throw new Error('Its words are not in the paragraph any more (an edit applied before changed them, or it is in already).');
+    if (L.length > 1 || foldQ(L[0].t).indexOf(F) !== foldQ(L[0].t).lastIndexOf(F)) throw new Error('That text is there twice: make this change by hand.');
+    var h = L[0]; if (h.info && !h.info.ok) throw new Error('This side note has tracked changes that Word does not read out exactly, so nothing was changed. Make this change by hand, or accept the note’s changes first.');
+    h.at = foldQ(h.t).indexOf(F); h.count = A.count; h.note = h.n > -1 ? A.fns.items[h.n] : null; return h;
+  }
+  /* places in a paragraph that reads T. Word finds a letter only by searching for it, and with Hebrew letters its search
+     is not to be relied on (nikkud), so each place is found from the space, stop or English letter beside it.
+     ask(i): letter i is needed; get(): finds them; at(i, end): the place before letter i, or for the end of a stretch */
+  function hebSpots(ctx, h, mark) {
+    var T = h.t, want = {}, got = {};
+    function ok(i) { return i >= 0 && i < T.length && !/[\u0590-\u05FF\uFB1D-\uFB4F\u0000-\u001f\u200e\u200f]/.test(T[i]); }
+    function by(i, end) {
+      var o = [[ok(i), i, 'Start'], [ok(i - 1), i - 1, 'End']]; if (end) o.reverse();
+      o = o.filter(function (x) { return x[0]; }); if (o.length > 1 || !mark(i)) { if (o.length) return o[0]; return i === 0 ? [true, -1, 'Start'] : i === T.length ? [true, -1, 'End'] : null; }
+      /* a side note's number stands right here: a stretch ends before it and starts after it */
+      return o.length && (end ? o[0][2] === 'End' : o[0][2] === 'Start') ? o[0] : null;
+    }
+    return {
+      ask: function (i, end) { var x = by(i, end); if (!x) throw new Error(mark(i) ? 'A side note’s number stands just there: make this change by hand.' : 'That place is in the middle of a Hebrew word: make this change by hand.'); if (x[1] > -1) want[x[1]] = 1; return x; },
+      letter: function (i) { if (!ok(i)) return false; want[i] = 1; return true; },
+      get: async function () {
+        var K = Object.keys(want).map(Number), W = K.map(function (i) { return [i, i + 1]; }); if (!K.length) return;
+        var G = await spots(ctx, h.p, T, W, true, h.info); if (!G && h.info && h.n < 0) G = await spots(ctx, h.p, T, W, true);
+        if (!G) throw new Error('Word did not show the place exactly, so nothing was changed. Make this change by hand.');
+        K.forEach(function (i, k) { got[i] = G[k]; });
+      },
+      at: function (i, end) { var x = by(i, end); return x[1] < 0 ? h.p.getRange(x[2] === 'End' ? 'Content' : 'Whole').getRange(x[2]) : got[x[1]].getRange(x[2]); },
+      span: function (a, b) { return this.at(a).expandTo(this.at(b, true)); },
+      of: function (i) { return got[i]; }
+    };
+  }
+  /* for every letter of T its place among the letters of the paragraph's XML (O, as ooxmlLetters gives it); null when the
+     two are not the same text */
+  function hebLay(T, O) {
+    var L = [], out = [], j = 0, ws = /[\s\u0000-\u001f\u200e\u200f]/; for (var i = 0; i < O.full.length; i++) if (!O.del[i]) L.push(i);
+    for (i = 0; i < T.length; i++) {
+      if (ws.test(T[i])) { if (j < L.length && ws.test(O.full[L[j]])) out.push(L[j++]); else out.push(-1); continue; }
+      while (j < L.length && ws.test(O.full[L[j]])) j++;
+      if (j >= L.length || foldQ(O.full[L[j]]) !== foldQ(T[i])) return null;
+      out.push(L[j++]);
+    }
+    while (j < L.length) if (!ws.test(O.full[L[j++]])) return null;
+    return out;
+  }
+  async function hebRead(ctx, h) {
+    var x; try { x = h.p.getOoxml(); await ctx.sync(); } catch (e) { throw new Error(h.n > -1 ? 'Word on the web does not let an add-in move Hebrew in a side note: make this change by hand, or in Word on a computer.' : 'Word did not show this paragraph exactly, so nothing was changed. Try again.'); }
+    return { xml: String(x.value || ''), O: ooxmlLetters(x.value) };
+  }
+  /* new text as a piece of Word's own XML, in the paragraph's package (so that its styles are known): each part in a run of
+     its own direction. segs: { t, R, it: the italics of its letters, pr: the run properties of its neighbour } */
+  function hebXml(xml, segs) {
+    function esc1(t) { return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+    function props(pr, R, it) {
+      pr = String(pr || '').replace(/<w:(?:i|iCs|rtl|ins|del|moveFrom|moveTo)(?:\s[^>]*)?\/>/g, '');
+      var m = /^(?:<w:(?:rStyle|rFonts|b|bCs)\b[^>]*\/>)*/.exec(pr)[0]; pr = m + (it ? '<w:i/><w:iCs/>' : '') + pr.slice(m.length);
+      if (R) { m = /<w:(?:cs|em|lang|eastAsianLayout|specVanish|oMath)\b[^>]*\/>/.exec(pr); pr = m ? pr.slice(0, m.index) + '<w:rtl/>' + pr.slice(m.index) : pr + '<w:rtl/>'; }
+      return pr && '<w:rPr>' + pr + '</w:rPr>';
+    }
+    var runs = ''; segs.forEach(function (s) {
+      for (var i = 0, j; i < s.t.length; i = j) { j = i + 1; while (j < s.t.length && !!s.it[j] === !!s.it[i]) j++; runs += '<w:r>' + props(s.pr, s.R, !s.R && s.it[i]) + '<w:t xml:space="preserve">' + esc1(s.t.slice(i, j)) + '</w:t></w:r>'; }
+    });
+    var a = xml.indexOf('<w:body'), b = xml.indexOf('>', a) + 1, z = xml.indexOf('</w:body>'), sect = /<w:sectPr\b(?:[^>]*\/>|[\s\S]*?<\/w:sectPr>)\s*$/.exec(xml.slice(b, z)), pp = /<w:p[ >][^>]*>?\s*(<w:pPr>[\s\S]*?<\/w:pPr>)/.exec(xml.slice(b, z));
+    pp = pp ? pp[1].replace(/<w:pPrChange\b[\s\S]*?<\/w:pPrChange>/g, '').replace(/<w:rPr>[\s\S]*?<\/w:rPr>/g, '').replace(/<w:sectPr\b[\s\S]*?<\/w:sectPr>/g, '') : '';
+    return xml.slice(0, b) + '<w:p>' + pp + runs + '</w:p>' + (sect ? sect[0] : '') + xml.slice(z);
+  }
+  /* gets the change ready (nothing is changed yet): { write, text: how the paragraph has to read, dirs: which way each of
+     its letters has to run ('' where it is left as it is) } */
+  async function hebReady(ctx, h, find, md) {
+    var T = h.t, u = unmark(md), K = curlyOf(T.slice(h.at, h.at + find.length), u), X = hebFrame(T, h.at, h.at + find.length, K.plain), D = await hebRead(ctx, h), O = D.O, lay = hebLay(T, O);
+    if (!lay) throw new Error('Word reads this paragraph in two different ways, so nothing was changed. Make this change by hand.');
+    function live(i) { while (i > 0 && lay[i] < 0) i--; return lay[i]; }
+    function mark(i) { var f = i < T.length ? (lay[i] < 0 ? live(i) : lay[i]) : O.full.length, e = i > 0 ? live(i - 1) : -1; return O.marks.some(function (m) { return m > e && m <= f; }); }
+    function way(i) { return i < 0 || i >= T.length || lay[i] < 0 ? '' : O.rtl[lay[i]] ? 'R' : 'L'; }
+    var I = X.T.split('').map(function (c, i) { return lay[X.a + i] < 0 ? null : O.ital[lay[X.a + i]]; }), U = { plain: X.put, has: K.has, ital: K.ital.map(function (x) { return [x[0] + X.lead, x[1]]; }) };
+    /* italics marked in the stretch say nothing about the punctuation around it */
+    var P = leastPlan(X.T, U, I, X.dT, X.dN); if (!K.has) newItal(P, X.T, I); P.fmt = P.fmt.filter(function (f) { return f.a >= X.lead && !HEB.test(X.T.slice(f.a, f.b)); });
+    if (!P.ops.length && !P.fmt.length) throw new Error('It already reads so.');
+    function look(i, R) {   /* the run properties of the nearest letter that runs this way: what follows first */
+      function fit(k) { return lay[k] > -1 && way(k) === (R ? 'R' : 'L') && (R ? HEB.test(T[k]) : /[A-Za-z]/.test(T[k])); }
+      for (var k = i; k < T.length; k++) if (fit(k)) return O.rp[lay[k]]; for (k = i - 1; k >= 0; k--) if (fit(k)) return O.rp[lay[k]]; return '';
+    }
+    var S1 = hebSpots(ctx, h, mark), W = [];
+    P.ops.forEach(function (o) {
+      var a = X.a + o.a, b = X.a + o.b, w = { a: a, b: b, segs: [] };
+      if (b > a) { S1.ask(a); S1.ask(b, true); for (var i = a + 1; i < b; i++) if (mark(i)) throw new Error('A side note’s number stands among the words that have to move: make this change by hand.'); }
+      for (var k = 0, j; k < o.to.length; k = j) { j = k + 1; while (j < o.to.length && X.dN[o.c + j] === X.dN[o.c + k]) j++; w.segs.push({ t: o.to.slice(k, j), R: X.dN[o.c + k] === 'R', it: o.it.slice(k, j) }); }
+      if (w.segs.length === 1) {   /* one direction: written on to a neighbour that runs the same way, it takes over its look */
+        var d = w.segs[0].R ? 'R' : 'L';
+        if (way(a - 1) === d && !mark(a) && S1.letter(a - 1)) w.on = [a - 1, 'End']; else if (way(b) === d && !mark(b) && S1.letter(b)) w.on = [b, 'Start'];
+      }
+      if (w.segs.length && !w.on) { S1.ask(a); w.segs.forEach(function (s) { s.pr = look(b, s.R); }); }
+      W.push(w);
+    });
+    P.fmt.forEach(function (f) { S1.ask(X.a + f.a); S1.ask(X.a + f.b, true); });
+    await S1.get();
+    var some = U.has || I.some(function (x) { return x !== false; }), need = X.was.split('').map(function (x, i) { return way(i); }), dN = need.slice(0, X.a), at = 0;
+    P.ops.forEach(function (o) { dN = dN.concat(need.slice(X.a + at, X.a + o.a), X.dN.slice(o.c, o.c + o.to.length).split('')); at = o.b; }); dN = dN.concat(need.slice(X.a + at));
+    return { text: X.N, dirs: dN, was: T, rng: function () { return W.length ? S1.span(W[0].a, Math.max(W[0].b, W[0].a)) : S1.span(X.a + P.fmt[0].a, X.a + P.fmt[0].b); }, write: async function () {
+      P.fmt.forEach(function (f) { S1.span(X.a + f.a, X.a + f.b).font.italic = f.it; });
+      for (var i = W.length - 1; i >= 0; i--) {
+        var w = W[i], to = w.segs.map(function (s) { return s.t; }).join(''), gone = w.b > w.a ? S1.span(w.a, w.b) : null, pt = w.segs.length && !w.on ? S1.at(w.a) : null;
+        if (pt) { pt.insertOoxml(hebXml(D.xml, w.segs), 'Start'); await ctx.sync(); }
+        if (gone) { if (h.n > -1) gone.delete(); else gone.insertText('', 'Replace'); }
+        if (!w.on) continue;
+        var nr = S1.of(w.on[0]).insertText(to, w.on[1]), it = w.segs[0].it, n = it.filter(Boolean).length; if (w.segs[0].R || !some) continue;
+        nr.font.italic = n === it.length; if (!n || n === it.length) continue;
+        var L = []; it.forEach(function (x, k) { if (x) { if (k && it[k - 1]) L[L.length - 1][1] += to[k]; else L.push([k, to[k]]); } }); await italOn(ctx, nr, to, L);
+      }
+      await ctx.sync();
+    } };
+  }
+  function curlyOf(T, u) { var c = { plain: u.plain, has: u.has, ital: u.ital.slice() }; curly(T, c); return c; }
+  /* the paragraph as it stands after the change: { ok, t, why } */
+  async function hebCheck(ctx, h, plan) {
+    var q = ctx.document.body.paragraphs; q.load('items'); await ctx.sync();
+    if (q.items.length !== h.count) return { ok: false, why: 'a new paragraph came in', more: q.items.length - h.count };
+    var D = await hebRead(ctx, h), live = D.O.full.split('').filter(function (c, i) { return !D.O.del[i]; }).join('');
+    function one(t) { return foldQ(flat(clean(t))).normalize('NFD'); }
+    if (one(live) !== one(plan.text)) return { ok: false, t: live, why: 'the words' };
+    var lay = hebLay(plan.text, D.O); if (!lay) return { ok: false, t: live, why: 'the letters' };
+    for (var i = 0; i < lay.length; i++) if (lay[i] > -1 && plan.dirs[i] && (D.O.rtl[lay[i]] ? 'R' : 'L') !== plan.dirs[i]) return { ok: false, t: live, why: 'the direction at “' + plan.text.slice(Math.max(0, i - 12), i + 12) + '”' };
+    return { ok: true, t: live };
+  }
+  var canChanges = function () { try { return TEST ? !!TEST.changes : Office.context.requirements.isSetSupported('WordApi', '1.6'); } catch (e) { return false; } };
+  async function hebMarks(ctx, P) {
+    var L = P.map(function (p) { var c = p.getTrackedChanges(); c.load('items/type,items/text,items/author,items/date'); return c; }); await ctx.sync();
+    return [].concat.apply([], L.map(function (c) { return c.items; }));
+  }
+  /* the marks among L that were not there before (keys). A change written inside somebody's own insertion cuts that one in
+     two: its pieces are still theirs */
+  function hebNew(L, keys) {
+    var old = {}; keys.forEach(function (k) { old[k] = (old[k] || 0) + 1; });
+    L = L.filter(function (c) { var k = markKey(c); if (old[k]) { old[k]--; return false; } return true; });
+    var cut = Object.keys(old).filter(function (k) { return old[k]; }).map(function (k) { k = k.split('\n'); return { who: k.slice(0, 3).join('\n'), text: k.slice(3).join('\n') }; });
+    return L.filter(function (c) { var w = [c.type, c.author, +new Date(c.date) || 0].join('\n'), t = String(c.text || ''); return !cut.some(function (o) { var i = o.who === w && t ? o.text.indexOf(t) : -1; if (i < 0) return false; o.text = o.text.slice(i + t.length); return true; }); });
+  }
+  /* Reject, for a change with Hebrew put in since the pane was opened: its own marks, when they all still stand there as
+     they were made. null: not one of these, or something was changed since */
+  var hebDone = {};
+  async function hebOut(ctx, p, find, replace, para) {
+    var K = hebDone[[find, replace, flat(para)].join('\n')]; if (!K) return null;
+    var L = await hebMarks(ctx, [p]), left = K.slice(), mine = L.filter(function (c) { var i = left.indexOf(markKey(c)); if (i < 0) return false; left.splice(i, 1); return true; });
+    return !left.length && L.length - mine.length === K.others ? mine : null;
+  }
+  function markKey(c) { return [c.type, c.author, +new Date(c.date) || 0, c.text].join('\n'); }
+  /* takes out again what this change put in: its tracked changes, which are the ones that were not there before */
+  async function hebBack(ctx, h, before, more, was) {
+    if (!before) return false;
+    try {
+      var P = [h.p]; if (more > 0 && h.n < 0) { var q = ctx.document.body.paragraphs; q.load('items'); await ctx.sync(); P = q.items.slice(h.i, h.i + more + 1); }
+      hebNew(await hebMarks(ctx, P), before).reverse().forEach(function (c) { c.reject(); }); await ctx.sync();
+      var c = await hebCheck(ctx, h, { text: was, dirs: [] }); return c.ok;
+    } catch (e) { return false; }
+  }
+  async function hebApply(ctx, e, para) {
+    var doc = ctx.document; doc.load('changeTrackingMode');
+    var h = await hebPlace(ctx, flat(para), e.find), plan = await hebReady(ctx, h, e.find, e.replace || ''), before = null, bad = null, c = null;
+    if (canChanges()) try { before = (await hebMarks(ctx, [h.p])).map(markKey); } catch (x) { before = null; }
+    var prev = doc.changeTrackingMode, off = !prev || /^off$/i.test(prev); if (off) doc.changeTrackingMode = 'TrackAll';
+    try { await plan.write(); c = await hebCheck(ctx, h, plan); if (!c.ok) bad = c.why; } catch (x) { bad = String(x && x.message || x); }
+    if (bad) {
+      hebDiag = bad + (c && c.t ? ' | ' + c.t : ''); var back = await hebBack(ctx, h, before, c && c.more || 0, plan.was);
+      if (off) { doc.changeTrackingMode = prev || 'Off'; await ctx.sync(); }
+      throw new Error(back ? 'Word did not put this in exactly (' + bad.slice(0, 80) + '), so it was taken out again and the paragraph is as it was. Make this change by hand.' : 'Word did not put this in exactly (' + bad.slice(0, 80) + '). Look at the paragraph and press Ctrl+Z in the document until it is as it was.');
+    }
+    if (pref('clComment') && e.why) { try { plan.rng().insertComment('Chaim Levy: ' + String(e.why).replace(/\s*\[g:[^\]]*\]/g, '')); await ctx.sync(); } catch (x) { } }
+    if (off) { doc.changeTrackingMode = prev || 'Off'; await ctx.sync(); }
+    if (before) try { var M = await hebMarks(ctx, [h.p]), mine = hebNew(M, before).map(markKey); mine.others = M.length - mine.length; hebDone[[e.find, e.replace, flat(clean(c.t))].join('\n')] = mine; } catch (x) { }
+    return clean(c.t);
+  }
+  var hebDiag = '';   /* why the last change with Hebrew was taken out again: shown in Settings */
+  /* clHits for words with Hebrew in them: found by how the paragraph reads. rough: only the paragraph could be found */
+  async function hebHits(ctx, key, find) {
+    var h; try { h = await hebPlace(ctx, key, find); } catch (e) { return { rs: { items: [] }, ps: [], idx: /twice/.test(e.message) ? [0, 1] : [] }; }
+    var r = null, rough = false; try { var S1 = hebSpots(ctx, h, function () { return false; }); S1.ask(h.at); S1.ask(h.at + find.length, true); await S1.get(); r = S1.span(h.at, h.at + find.length); } catch (e) { r = h.p.getRange('Content'); rough = true; }
+    return { rs: { items: [r] }, ps: [h.p], idx: [0], note: h.note, noteN: h.n + 1, rough: rough, now: h.t };
+  }
   /* the one place in the document where "find" sits inside the paragraph the suggestions were made for */
   async function findIn(para, find, select) {
     return run(async function (ctx) {
@@ -1913,6 +2198,7 @@
   async function applyEdit(e, para) {
     if (!canTrack()) throw new Error('This Word cannot track an add-in’s change.');
     return run(async function (ctx) {
+      if (HEB.test(e.find + (e.replace || ''))) return hebApply(ctx, e, para);
       var doc = ctx.document; doc.load('changeTrackingMode');
       var H = await clHits(ctx, para, e.find), rs = H.rs, ps = H.ps, idx = H.idx;
       if (H.bad) throw new Error('This side note has tracked changes that Word does not read out exactly, so nothing was changed. Make this change by hand, or accept the note’s changes first.');
@@ -5195,7 +5481,7 @@
       acl: 'The same Chaim Levy as on the site’s Ask page: every guidelines document, the delivered volumes, the source texts, library files. For the writing there are quick asks (listed while the chat is empty; later two stay over the question box and the rest are under More…): Suggest edits, Check for style, Make it clearer, Punctuation only, Simpler words, Right word?, Shorter, Other options. They work on the words you picked, or on the paragraph. Check the whole amud reads the whole document and lists the edits he suggests, each with Apply and Reject. Tick “English writing only” and everything you ask is taken as help with the English alone, and answered faster; the tick is for this chat only, and a new chat starts without it. Change the whole amud… carries out an instruction in the whole document, body and side notes: every change is listed with a Show button, and so are the places he left as they are, with why. What he suggests is listed under his answer, numbered: Apply, Reject, Apply all, or just answer him (“apply 1 and 3”, “yes, but keep…”). When he offers several wordings, press Use this one under the one you want. The buttons under his last answer are things to say next. What you picked goes into the question box; type your question after it. + Paragraph puts in the whole paragraph your cursor is in, with nothing selected; + Picked adds what you picked now. He reads and edits the text as if every tracked change were already accepted; nothing is accepted in the document itself, and the changes stay there for whoever reviews them. The chat stays while you use other tools; New chat starts again.',
       cmt: 'Pick the words first. The quick buttons add a common note; Ctrl+Enter adds it. It goes in under your own name.',
       sht: 'The Shtender fills the pane under the title; Site ↗ opens it full size in the browser.',
-      cl: 'It opens his chat and asks for them; a few picked words are looked at first. Hebrew is never changed.',
+      cl: 'It opens his chat and asks for them; a few picked words are looked at first. He can also split, join or move Hebrew phrases; the Hebrew words stay as they are.',
       house: 'Body and side notes. Titles, headers, side notes set in italics, quoted words and source names before a daf are left alone. Tick what to fix; it goes in as tracked changes.',
       ready: 'Comments not resolved (and whose), the AI’s tracked changes still waiting, nikkud Word split off, house spellings and italics, typing slips (two spaces, a space before a stop, *asterisk* italics, placeholders). Then Submit.'
     };
