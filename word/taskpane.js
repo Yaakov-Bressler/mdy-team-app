@@ -19,7 +19,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.18.0';
+  var VERSION = '1.19.0';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -2996,6 +2996,7 @@
   }
   /* his answer has been drawn: the changes under it, or a way to ask for them */
   function aclWatch(host) {
+    window.MDYAskWhere = function () { var D = S.doc || {}; return { place: 'Word add-in ' + VERSION, amud: D.amud || '', file: D.name || '' }; };
     var log = $('.mdyAsk .log', host); if (!log) return;
     new MutationObserver(function (ms) {
       ms.forEach(function (m) { Array.prototype.forEach.call(m.addedNodes, function (n) {
@@ -3004,9 +3005,11 @@
         if (n.classList.contains('row')) { ACL.open = false; aclBar(); }   /* the conversation takes the room */
         var a = n.classList.contains('row') && $('.m.a', n), N = ACL.next, T = ACL.T; if (!a || !N || !T) return;
         ACL.next = null; aclCards(a);
+        /* thumbs up / down (the site's page, YB 28 Dec 2026): his answer as he gave it, with the changes; after a job through the whole amud, what came of it too */
+        var given = ACL.raw[N.text] || ''; n.mdyRaw = function () { return given; };
         /* an English line that opens with a Hebrew word reads from the left */
         $$('[dir=auto]', a).forEach(function (x) { var t = x.textContent; if ((t.match(/[A-Za-z]/g) || []).length > (t.match(/[\u05d0-\u05ea]/g) || []).length) x.dir = 'ltr'; }); $$('.aclask,.aclnx', log).forEach(function (x) { x.remove(); });
-        var bx = N.block ? talkAct(T, N.block, function (t) { ACL.raw[N.text] = N.text + '\n\n' + t; }) : null;
+        var bx = N.block ? talkAct(T, N.block, function (t) { ACL.raw[N.text] = N.text + '\n\n' + t; given += '\n\n' + t; }) : null;
         if (!bx && talkWants(T, a.textContent)) { bx = el('div', 'edask aclask', '<button class="lnk" type="button">Apply this to the document</button>'); $('button', bx).addEventListener('click', function () { aclSay(TALK_APPLY, { en: T.en }); }); }
         var nx = N.block ? N.block.next : [];
         if (!nx.length && N.block && !N.block.apply && (N.block.edits.length || N.block.options.length)) nx = ['Give me other options', 'Check the whole amud for this'];
