@@ -3174,6 +3174,7 @@
       if (!$('.mdyAsk .ed', host)) throw new Error('the site’s Ask page did not draw');
       aclWatch(host); aclTools(host);
       var tb = $('.mdyAsk .tb', host); if (tb) tb.appendChild(micBtn(aclEd, 'mic'));
+      micSends(host);
       return host;
     })();
     aclP['catch'](function () { aclP = null; });
@@ -3355,7 +3356,7 @@
     var ed = aclEd(), go = $('.mdyAsk .go', BOX.acl); if (!ed || !go) return;
     if (aclBusy()) return status(ACL_WAIT, false, 6000);
     var was = aclLead(ed) ? '' : ed.innerHTML; ACL.job = job || null; ACL.whole = false;
-    ed.innerHTML = mdItal(q).replace(/\n/g, '<br>'); go.click(); if (was && !ed.textContent) ed.innerHTML = was;
+    ed.innerHTML = mdItal(q).replace(/\n/g, '<br>'); aclGo(go); if (was && !ed.textContent) ed.innerHTML = was;
     aclBar();
   }
   /* the box holds only the picked words the pane put there, and nothing the editor typed */
@@ -3479,7 +3480,7 @@
     var go = $('.mdyAsk .go', BOX.acl);
     if (ed.textContent.replace(/\s/g, '') || aclBusy()) { var nw = $('.mdyAsk .new', BOX.acl); if (nw) nw.click(); ed = aclEd(); }
     ed.textContent = String(q).slice(0, 2000); aclCaret(ed);
-    if (go) setTimeout(function () { go.click(); }, 0);
+    if (go) setTimeout(function () { aclGo(go); }, 0);
   }
   TOOLS.acl = async function (arg) {
     var b = card(toolName('acl'), '<span class="aclai" title="Chaim Levy is an AI, not a person on the team">AI</span><button class="x lnk" type="button" data-k="new" title="Start a new conversation">New chat</button><a class="lnk" target="_blank" rel="noopener" title="Open his page on the site" href="' + esc(SITE + '/SitePages/Ask-Chaim-Levy.aspx') + '">Site ↗</a>');
@@ -3511,9 +3512,9 @@
   /* ---------- SPEAKING INSTEAD OF TYPING (YB 27 Dec 2026: "allow a speech to text option in claude and chaim levy in the
      add-in") ----------
      A microphone by the question boxes. Press, speak, press again: the words are written into the box, where they can be
-     put right before they are sent (never sent by themselves). Word's own page cannot turn speech into text, so the
+     put right before they are sent; Send while it records writes them out and sends them (micSends). Word's own page cannot turn speech into text, so the
      recording goes to our relay (/transcribe, Whisper on Cloudflare), which knows the words of a Gemara and keeps nothing.
-     The microphone is on only while the button is red: it is let go on Stop, on Esc, after two minutes, and when the tool
+     The microphone is on only while the button is red: it is let go on Stop, on Send, on Esc, after two minutes, and when the tool
      or the pane is closed. */
   var MIC_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>';
   var MIC_MAX = 120, MIC = null;   /* the recording going on: { btn, box, rec, stream, ... } */
@@ -3556,10 +3557,31 @@
       m.rec.onstop = function () { micDone(m); };
       try { var AC = window.AudioContext || window.webkitAudioContext; m.ac = new AC(); m.an = m.ac.createAnalyser(); m.an.fftSize = 1024; m.buf = new Float32Array(1024); m.ac.createMediaStreamSource(m.stream).connect(m.an); } catch (e) { m.an = null; }
       m.rec.start(); m.t0 = Date.now(); micLook(x, 'rec');
-      status('Listening. Press the red button when you are done; Esc drops it.', false, 0);
+      status('Listening. Press Send when you are done.', false, 0);
       m.tick = setInterval(function () { micTick(m); }, 150);
     } catch (e) { micFree(m); micLook(x, ''); status(micWhy(e) + (onPC() ? WINH : ''), true, 15000); }
   }
+  /* YB 28 Dec 2026: "when I click send on a message to Chaim Levy while I am in the middle of recording a voice message, the
+     voice message should automatically stop and send as part of the question". Send (the arrow or Enter) while it records, or
+     while the last recording is being written out, waits for the words and then sends the question with them in it. When they
+     cannot be written out nothing is sent, and what was typed stays in the box. Stop, New chat and Esc call the sending off;
+     the words still go into the box. */
+  function aclGo(go) { MICGO = true; try { go.click(); } finally { MICGO = false; } }
+  var MICGO = false;
+  function micSends(host) {
+    var on = function (t, s) { return t && t.closest && t.closest('.mdyAsk ' + s); };
+    function take(e) {
+      var m = MIC; if (MICGO || !m || !m.rec || m.drop) return;
+      e.preventDefault(); e.stopPropagation(); m.send = true;
+      if (m.btn.classList.contains('rec')) micStop(false);
+      status('Writing out what you said, then sending…', false, 0);
+    }
+    host.addEventListener('submit', function (e) { if (on(e.target, '.composer')) take(e); }, true);
+    host.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && on(e.target, '.ed')) take(e); }, true);
+    host.addEventListener('mousedown', function (e) { if (MIC && on(e.target, '.go')) e.preventDefault(); }, true);   /* the words go in where the cursor was */
+    host.addEventListener('click', function (e) { if (on(e.target, '.stop') || on(e.target, '.new')) micHold(); }, true);
+  }
+  function micHold() { if (!MIC || !MIC.send) return false; MIC.send = false; status('Writing it out…', false, 0); return true; }
   function micSeen(x) { return x.isConnected && x.offsetParent !== null && !document.hidden; }
   function micTick(m) {
     if (!micSeen(m.btn)) return micStop(true);
@@ -3587,15 +3609,19 @@
   async function micDone(m) {
     if (m.drop) return;
     clearInterval(m.tick); micFree(m, true); micLook(m.btn, 'busy');   /* also when the microphone went away by itself */
+    var go = $('.mdyAsk .go', BOX.acl || document), send = false;
     try {
+      if (m.secs < 0.5 && m.send && m.box.textContent.trim()) { send = true; throw null; }   /* sent the moment it began: only what was typed */
       if (m.secs < 0.5) throw new Error('That was too short. Press once, speak, and press again when you are done.');
       if (m.heard && m.peak < 0.008) throw new Error('Nothing was heard. Check that the right microphone is on, and not muted.');
-      status('Writing it out…', false, 0);
+      status(m.send ? 'Writing out what you said, then sending…' : 'Writing it out…', false, 0);
       var text = await micText(new Blob(m.parts, { type: m.rec.mimeType || 'audio/webm' }));
       if (!text) throw new Error('No words were heard in that. Try again, a little closer to the microphone.');
-      micPut(m.box, text); status('Written out. Check it, then send.', false, 5000);
-    } catch (e) { status(e.message || String(e), true, 12000); }
+      micPut(m.box, text); send = !!m.send;
+      if (!send) status('Written out. Check it, then send.', false, 5000);
+    } catch (e) { if (e) status((e.message || String(e)) + (m.send ? ' Your question was not sent.' : ''), true, 12000); }
     micLook(m.btn, ''); if (MIC === m) MIC = null;
+    if (send && go) { status(''); aclGo(go); }
   }
   /* names and terms in front of the editor, so they are spelled as they stand there */
   function micHint() {
@@ -3637,7 +3663,7 @@
     var t = (/\S$/.test(before) ? ' ' : '') + text + (/^\S/.test(after) ? ' ' : '');
     if (!document.execCommand('insertText', false, t)) { if (ta) box.setRangeText(t, box.selectionStart, box.selectionEnd, 'end'); else { box.appendChild(document.createTextNode(t)); aclCaret(box); } box.dispatchEvent(new Event('input', { bubbles: true })); }
   }
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && MIC && MIC.rec && MIC.btn.classList.contains('rec')) { e.preventDefault(); e.stopPropagation(); micStop(true); status('Dropped.', false, 2500); } }, true);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && micHold()) { e.preventDefault(); e.stopPropagation(); return; } if (e.key === 'Escape' && MIC && MIC.rec && MIC.btn.classList.contains('rec')) { e.preventDefault(); e.stopPropagation(); micStop(true); status('Dropped.', false, 2500); } }, true);
   document.addEventListener('visibilitychange', function () { if (document.hidden && MIC && MIC.btn.classList.contains('rec')) micStop(true); });
   /* Word on the web, the first time: load the pane again, and come back to the same box with what was in it */
   function micReopen(x, box) {
@@ -5519,7 +5545,7 @@
     SECS.forEach(function (tb) { tools.push(['§', tb[1]]); REG().forEach(function (x) { if (x[2] === tb[0]) tools.push([x[1], x[3] + (MORE[x[0]] ? '. ' + MORE[x[0]] : '')]); }); });
     b.innerHTML = '<details class="hs" open><summary>Getting started</summary><ol><li>Open an amud’s file in Word. Its name tells the pane which amud it is (BER17a…), shown at the top.</li><li>Press <b>Sign in</b> once with your Aleh Zayis account. Word remembers it.</li><li><b>Pick words</b> in the document: double-click a word or drag over a phrase. They show at the top of the pane, and one to three words open their Definition.</li><li>Press a button below them. With <i>Follow my selection</i> on (Settings), picking new words runs the open tool again.</li></ol></details>' +
       '<details class="hs" open><summary>The tools</summary><p>The menu has six sections; click one to open it. Above them are the few tools that fit what you picked, and a box that finds any tool by name. An open tool takes the menu’s place: <b>‹ Menu</b> at its top left (or ×) goes back. <b>☆</b> beside a tool keeps it at the top of the menu. A dimmed tool cannot work on what is picked, and says what it needs. <b>×</b> beside your picked words clears them.</p>' + tools.map(function (t) { return t[0] === '§' ? '<h4>' + esc(t[1]) + '</h4>' : '<p><b>' + esc(t[0]) + '</b>: ' + esc(t[1]) + '</p>'; }).join('') + '</details>' +
-      '<details class="hs" open><summary>Speaking instead of typing</summary><p>Ask Chaim Levy has a microphone by its question box. Press it and speak in English (Gemara terms are fine); it turns red and counts. Press again and your words are written into the box: read them over, then send. Esc drops the recording, and it stops by itself after two minutes. The first time, Word asks whether the add-in may use the microphone. The recording is used only to write out the words; it is not kept.</p></details>' +
+      '<details class="hs" open><summary>Speaking instead of typing</summary><p>Ask Chaim Levy has a microphone by its question box. Press it and speak in English (Gemara terms are fine); it turns red and counts. When you are done, just send: it stops, and what you said goes out with your question. To read it over first, press the red button instead: your words are written into the box, and you send when you are ready. Esc drops the recording, and it stops by itself after two minutes. The first time, Word asks whether the add-in may use the microphone. The recording is used only to write out the words; it is not kept.</p></details>' +
       '<details class="hs" open><summary>Rejecting a suggestion</summary><p>Every change Chaim Levy suggests has a <b>Reject</b> button, and so has an AI comment (it is then marked resolved). Write why, if you like. A change already applied is taken out of the document; when Word cannot do that, the pane says so and you reject it there. He will not suggest it again while Word stays open.</p><p>Rejections and reasons are saved with your name in <a target="_blank" rel="noopener" href="' + esc(SITE + '/Lists/Rejected%20Edits/AllItems.aspx') + '">a log</a>. You see your own; R’ Bressler sees them all. Claude goes over it twice a week to see which of his habits to change. <b>Undo</b> takes a rejection back.</p></details>' +
       '<details class="hs"><summary>Your amud: the bar under the title</summary><p>It shows the amud’s stage and deadline from your desk. <b>Desk</b> opens your own My Desk in the pane, the same as on the site. <b>Submit</b> hands this document in through My Desk’s own form: the amud and the file are filled in for you; check the stage, add a note and press Send. Before it is handed in, the Hebrew guard repairs nikkud marks Word for the web split off (only in the copy handed in). <b>Next ›</b> opens the next amud on your desk, in a new tab.</p></details>' +
       '<details class="hs" open><summary>Your own copy and your shelf</summary><p>Opening an amud from the desk in the pane, or pressing <b>Next ›</b>, makes your own copy of its latest file (or opens the one you already have) and puts it on your shelf, the same shelf as on the site. The original is never touched. When the document open is an original, the pane offers <b>Make my copy</b>; on your own copy, <b>✎ Your copy</b> shows beside the amud (click it for your shelf). <b>Submit</b> from your copy hands it in through My Desk as usual. My work › My shelf lists your copies. Settings can switch both off.</p></details>' +
