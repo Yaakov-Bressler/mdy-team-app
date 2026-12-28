@@ -19,7 +19,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.17.0';
+  var VERSION = '1.18.0';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -258,7 +258,7 @@
     var body = JSON.stringify({ mode: mode || 'ask', messages: messages, house: '', from: 'word', effort: (o && o.effort) || 'medium', amud: (o && o.amud) || '' });
     for (var round = 0; round < 2; round++) {
       var t = await token('id', false, round > 0);
-      var r = await (window.__mdyOrigFetch || fetch)(RELAY, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: body });
+      var r = await (window.__mdyOrigFetch || fetch)(RELAY, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: body, signal: o && o.signal });
       if (r.status === 401 && round === 0) continue;
       var j = await r.json().catch(function () { return {}; });
       if (!r.ok || !j.text) { var er = new Error(j.error || ('Chaim Levy could not answer (' + r.status + ')')); er.status = r.ok ? 502 : r.status; throw er; }
@@ -1625,10 +1625,17 @@
      matter in batches, each change fitted to its own place. Every place with the words is accounted for: changed, left
      with a reason, or listed as not dealt with. An order is carried out at once; "find" or "suggest" only lists. */
   async function talkWhole(T, job, host, remember) {
-    function say(h) { host.innerHTML = '<div class="edask"><span class="spin"></span> ' + h + '</div>'; }
+    var stop = new AbortController(), over = false;
+    function halt() { over = true; stop.abort(); host.innerHTML = '<div class="edask">Stopped. Nothing was changed.</div>'; remember('[The editor stopped this job through the whole document before it was done. Nothing was changed.]'); }
+    function say(h) {
+      if (over) return;
+      host.innerHTML = '<div class="edask"><span class="spin"></span> ' + h + ' <button class="lnk" type="button" data-k="halt" title="Stop going through the amud">Stop</button></div>';
+      $('[data-k=halt]', host).addEventListener('click', halt);
+    }
     try {
       say('Reading the amud…');
-      var R = await Promise.all([wholeParts(), job === CHECK_JOB ? '{"words":[],"apply":false}' : relay([{ role: 'user', content: 'An editor of an English elucidation of the Gemara, working in Word, asks for this job through the whole document:\n“' + job.slice(0, 3000) + '”\n\nAnswer ONLY with JSON: {"words":[],"apply":true}\n"words": when the job concerns only places that have certain English words, those words, every form of them that may stand in the text (for “aware”: "aware", "unaware", "awareness"), in lower case; [] when every paragraph has to be read for it. "apply": true when the editor tells you to make the changes; false when they only ask to find, list, check or suggest.' }], 'ask', { effort: 'low' })]);
+      var R = await Promise.all([wholeParts(), job === CHECK_JOB ? '{"words":[],"apply":false}' : relay([{ role: 'user', content: 'An editor of an English elucidation of the Gemara, working in Word, asks for this job through the whole document:\n“' + job.slice(0, 3000) + '”\n\nAnswer ONLY with JSON: {"words":[],"apply":true}\n"words": when the job concerns only places that have certain English words, those words, every form of them that may stand in the text (for “aware”: "aware", "unaware", "awareness"), in lower case; [] when every paragraph has to be read for it. "apply": true when the editor tells you to make the changes; false when they only ask to find, list, check or suggest.' }], 'ask', { effort: 'low', signal: stop.signal })]);
+      if (over) return;
       var all = R[0], view = wholeView(all).slice(0, 140000), plan = jsonIn(R[1]) || {}, W = (Array.isArray(plan.words) ? plan.words : []).map(function (w) { return fold(w).trim(); }).filter(function (w) { return /[a-z]/.test(w); });
       function places(t) { /* [from, to] of each of the words in t, whole words */
         var out = [], fm = foldMap(t);
@@ -1643,10 +1650,12 @@
       function tag(p) { var a = [p.kind === 'Side note' ? 'side note' : p.head ? 'title or header' : '', !p.it ? 'italics could not be read' : allItal(p) ? 'all in italics' : ''].filter(Boolean).join(', '); return a && ' (' + a + ')'; }
       function tell() { say('Going through ' + (W.length ? total + ' place' + (total === 1 ? '' : 's') : 'the amud') + (B.length > 1 ? ', part ' + Math.min(doneN + 1, B.length) + ' of ' + B.length : '') + '…'); }
       async function batch(b, deep) {
+        if (over) return;
         var txt = 'You are ' + T.who + ', helping an Aleh Zayis Gemara editor with the ENGLISH of an interlinear Gemara elucidation in Word. The editor asked for this job through the whole document:\n“' + job.slice(0, 1500) + '”\n\nBelow are the numbered passages to do it in, as they stand with every tracked change accepted. They are a part of THE WHOLE DOCUMENT, which you are given with the same numbers: read them in their place there, a side note with the passage it stands by and the notes before and after it, and keep to the words the rest of the amud uses. Other readers do the other parts, so edit only these. Do exactly that job and nothing else, in every place where it applies, and fit each change to its own sentence: grammar, tense, agreement, meaning. Never change the Hebrew, the sources or what the Gemara means.\n' +
           'Answer ONLY with JSON: {"edits":[{"n":3,"find":"words as they are now","replace":"words as they should be","why":""}],"left":[{"n":5,"find":"words","why":"why it should stay"}]}\n"n": the passage. "find": copied exactly from it, without asterisks, English only, found once in it, 2 to 12 words. "replace": the same stretch as it should read, every italic word in *asterisks*. Italics are marked *like this* in the passages, and words without asterisks are not in italics; to put words in italics or take them out, give the same words in "find" and "replace", in "replace" with asterisks only on what should be in italics. "why": at most 8 words, and only where the editor may wonder. "left": places the job seems to cover but where the change would be wrong.\n\n' +
           b.map(function (p) { return '[' + p.n + ']' + tag(p) + ' ' + unpointedMd(p.md); }).join('\n\n');
-        var j = null; try { j = jsonIn(await relay([{ role: 'user', content: txt }], 'ask', { effort: 'medium', amud: view })); } catch (e) { if (e.signIn) throw e; j = null; }
+        var j = null; try { j = jsonIn(await relay([{ role: 'user', content: txt }], 'ask', { effort: 'medium', amud: view, signal: stop.signal })); } catch (e) { if (e.signIn) throw e; j = null; }
+        if (over) return;
         if (j && Array.isArray(j.edits)) { j.edits.forEach(function (e) { e.para = b.filter(function (p) { return p.n === +e.n; })[0]; if (e.para) got.push(e); }); (Array.isArray(j.left) ? j.left : []).forEach(function (e) { e.para = b.filter(function (p) { return p.n === +e.n; })[0]; if (e.para) left.push(e); }); }
         /* cut off or unreadable (many changes at once): in halves */
         else if (b.length > 1 && deep < 4) { var h = b.length >> 1; await batch(b.slice(0, h), deep + 1); await batch(b.slice(h), deep + 1); }
@@ -1654,6 +1663,7 @@
       }
       tell();
       await pool(B, 3, function (b) { return batch(b, 0).then(function () { doneN++; tell(); }); }).then(function (R) { R.forEach(function (x, i) { if (x && x.err) B[i].forEach(function (p) { missed.push(p); }); }); });
+      if (over) return;
       got.sort(function (a, b) { return a.para.n - b.para.n; }); left.sort(function (a, b) { return a.para.n - b.para.n; });
       /* the places with the words that nothing was said about */
       if (W.length) L.forEach(function (p) {
@@ -1674,7 +1684,7 @@
       list('Left as they are', left);
       list('Could not be read, so not done: ask again', missed, ' ');
       remember('[The add-in went through the whole document for this. ' + (bx ? 'The list the editor sees:\n' + bx.changes.map(function (v, i) { return (i + 1) + '. ' + (v.fmt ? chgSay(v) : '“' + v.find + '” → “' + v.replace + '”') + (v.bad ? ' (cannot go in: ' + v.bad + ')' : ''); }).join('\n').slice(0, 5000) : 'Nothing to change.') + (left.length ? '\nLeft as they are:\n' + left.map(function (e) { return '“' + e.find + '”: ' + (e.why || ''); }).join('\n').slice(0, 1200) : '') + ']');
-    } catch (e) { host.innerHTML = '<div class="edask edw">It did not finish (' + esc(e.message || e) + '). Nothing was changed: ask again.</div>'; }
+    } catch (e) { if (over) return; host.innerHTML = '<div class="edask edw">It did not finish (' + esc(e.message || e) + '). Nothing was changed: ask again.</div>'; }
   }
   function unpointedMd(s) { return String(s).replace(MARKS_ALL, ''); }
   /* an answer that put its advice only in words: ask for it as changes */
@@ -2865,18 +2875,32 @@
               (grammar cards, word lists, transliterations). No searching, so it is quick.
        whole  an instruction for the whole amud: straight to talkWhole
      It is one conversation all the same: each way sees what was said before. */
-  var ACL = { T: null, key: '', note: '', way: 'all', raw: {}, next: null, job: null, whole: false, added: [], en: false };   /* en: the tick, for this conversation only (YB, 27 Dec 2026) */
+  var ACL = { T: null, key: '', note: '', way: 'all', raw: {}, next: null, job: null, whole: false, added: [], used: [], prev: null, en: false };   /* en: the tick, for this conversation only (YB, 27 Dec 2026) */
   function aclWrap() {
     if (ACL.on) return; ACL.on = true;
     var inner = window.fetch;
     window.fetch = async function (input, init) {
       var url = typeof input === 'string' ? input : (input && input.url) || '';
       if (url.replace(/\/$/, '') !== RELAY_BASE || !init || typeof init.body !== 'string') return inner.apply(this, arguments);
+      /* YB 28 Dec 2026 ("stop his answer … or send a new message that he'll take in as well"): the site's page ends a call that
+         was stopped or added to, and sends the next one at once. The document is read for one call at a time, and an ended
+         call leaves nothing behind: not its note, not its changes. */
+      var sig = init.signal, mine = ACL.turn || Promise.resolve(), free;
+      function ended() { if (sig && sig.aborted) throw new DOMException('Ended', 'AbortError'); }
+      if (sig) sig.addEventListener('abort', function () { ACL.key = ''; });
+      ACL.turn = new Promise(function (f) { free = f; });
+      await mine;
+      if (sig && sig.aborted) free();
+      ended();
       var o = null, said = '', t;
       try { o = JSON.parse(init.body); said = await aclOut(o.messages); if (ACL.way === 'all') { o.from = 'word'; o.effort = 'high'; o.amud = (ACL.doc && ACL.doc.text) || ''; } init = Object.assign({}, init, { body: JSON.stringify(o) }); } catch (e) { o = null; }
-      if (o && ACL.way !== 'all') {
-        try { t = ACL.way === 'whole' ? 'Going through the whole amud.\n```azg-edits\n' + JSON.stringify({ whole: ACL.check ? CHECK_JOB : said }) + '\n```' : await aclEnglish(o.messages); }
+      free(); if (sig && sig.aborted) ACL.key = '';
+      ended();
+      var way = ACL.way, check = ACL.check;
+      if (o && way !== 'all') {
+        try { t = way === 'whole' ? 'Going through the whole amud.\n```azg-edits\n' + JSON.stringify({ whole: check ? CHECK_JOB : said }) + '\n```' : await aclEnglish(o.messages, sig); }
         catch (e) {
+          ended();
           if (!e.status && !e.signIn) throw e;   /* the connection dropped: the page tries again by itself */
           return new Response(JSON.stringify({ error: e.message || String(e) }), { status: e.status || 401, headers: { 'Content-Type': 'application/json' } });
         }
@@ -2886,6 +2910,7 @@
         if (!o || !r.ok) return r;
         t = await r.text();
       }
+      ended();
       try { t = aclIn(t); } catch (e) { }
       return new Response(t, { status: 200, headers: { 'Content-Type': 'application/json' } });
     };
@@ -2893,6 +2918,10 @@
   /* a message the editor wrote (the others with his role carry what the searches found) */
   function aclTyped(m) { return m.role === 'user' && (typeof m.content === 'string' || (m.content[0] && m.content[0].type === 'text')); }
   function aclText(m) { return typeof m.content === 'string' ? m.content : m.content.filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join('\n\n'); }
+  /* what the editor added while he was searching: the site's page puts it after what the searches found */
+  function aclExtra(M, i) {
+    return M.slice(i + 1).map(function (m) { return m.role === 'user' && Array.isArray(m.content) ? m.content.filter(function (c) { return c.type === 'text' && /^\[The editor added this /.test(c.text); }).map(function (c) { return c.text; }).join('\n') : ''; }).filter(Boolean).join('\n');
+  }
   var EN_ROOM = 6500;   /* the English way takes 8,000 characters a message, the paragraph with it */
   var EN_LONG = '\n\n[ENGLISH ONLY: the editor wants help with the English writing alone here: wording, clarity, grammar, punctuation, house style. Do not go into what the Gemara means, and search only for a house rule or spelling.]';
   async function aclOut(M) {
@@ -2900,10 +2929,12 @@
     if (i < 0) return '';
     /* what he wrote before, with the changes he gave (their numbers) */
     M.forEach(function (m) { if (m.role !== 'assistant') return; if (typeof m.content === 'string') m.content = ACL.raw[m.content] || m.content; else m.content.forEach(function (c) { if (c.type === 'text' && ACL.raw[c.text]) c.text = ACL.raw[c.text]; }); });
-    var said = typeof M[i].content === 'string' ? M[i].content : M[i].content[0].text, key = M.slice(0, i + 1).filter(aclTyped).length + '|' + said;
+    var said = typeof M[i].content === 'string' ? M[i].content : M[i].content[0].text, more = aclExtra(M, i), nth = M.slice(0, i + 1).filter(aclTyped).length, key = nth + '|' + said + '|' + more;
     /* one question can take several calls (his searches): the same note each time */
     if (key !== ACL.key) {
-      var job = ACL.job || {}, was = ACL.T;
+      /* the same question again, stopped or added to: still the quick ask it was */
+      var pr = ACL.prev, job = ACL.job || (pr && pr.nth === nth && said.indexOf(pr.said) === 0 && pr.job) || {}, was = ACL.T;
+      ACL.prev = { nth: nth, said: said, job: job };
       /* "apply 1 and 3" after a list of English changes: the same way the list came */
       var en = ACL.en || !!job.en || !!(i > 0 && was && was.en && was.last && said.length <= 120 && !/\?/.test(said) && /^(apply|yes|ok|okay|sure|go ahead|put|take|the (first|second|third|last)|all|\d)\b/i.test(said));
       if (ACL.whole) { job = { whole: true }; ACL.whole = false; aclBar(); }
@@ -2911,10 +2942,10 @@
       ACL.job = null;
       if (i === 0 || !ACL.T) { ACL.T = newTalk('Chaim Levy'); ACL.T.at = new Date().toTimeString().slice(0, 5); }
       /* a file or picture, or a very long passage, only fits the other way: then he is told it is for the English */
-      var fits = typeof M[i].content === 'string' && said.length <= EN_ROOM;
+      var fits = i === M.length - 1 && typeof M[i].content === 'string' && said.length <= EN_ROOM;
       ACL.way = job.whole ? 'whole' : en && fits ? 'en' : 'all'; ACL.T.en = en || !!job.whole;
       /* a paragraph put in with + Paragraph is what the message is about, wherever the cursor is by now: his changes go into it */
-      var flatSaid = aclPlain(said), add = ACL.added.filter(function (q) { return flatSaid.indexOf(aclPlain(q.text)) > -1; }); ACL.added = [];
+      var flatSaid = aclPlain(said + more), add = ACL.added.concat(ACL.used).filter(function (q, k, A) { return flatSaid.indexOf(aclPlain(q.text)) > -1 && A.findIndex(function (x) { return x.text === q.text; }) === k; }); ACL.added = []; ACL.used = add;
       if (ACL.way !== 'whole') {
         if (add.length) ACL.T.paras = ACL.T.paras.filter(function (q) { return q.picked && !add.some(function (a) { return a.text === q.text; }); }).concat(add);
         await settle(); await talkRead(ACL.T); ACL.doc = await docRead(); ACL.T.doc = ACL.doc && ACL.doc.parts;
@@ -2944,7 +2975,7 @@
   }
   /* the conversation as the workshop's relay takes it: 16 messages of 8,000 characters at most, words only, the two sides in
      turn; how changes are handed back is a message of its own at the start, so it never crowds the paragraph out */
-  async function aclEnglish(M) {
+  async function aclEnglish(M, sig) {
     var D = S.doc || {}, L = [];
     M.forEach(function (m) {
       if (m.role === 'user' && !aclTyped(m)) return;
@@ -2954,7 +2985,7 @@
     var H = [{ role: 'user', content: EN_BRIEF + '\n\n[' + (D.amud || 'Aleh Zayis Gemara') + (D.name ? ', ' + D.name : '') + ', ' + ACL.T.at + ']\n\n' + TALK_HOW }, { role: 'assistant', content: 'Understood.' }];
     L.forEach(function (m, i) { if (i < L.length - 1 && m.content.length > 7900) m.content = m.content.slice(0, 7900); });
     while (L.length > 2 && (L.length > 13 || JSON.stringify(L).length > 48000)) L.splice(0, 2);
-    return relay(H.concat(L), 'ask', { effort: 'medium', amud: (ACL.doc && ACL.doc.text) || '' });
+    return relay(H.concat(L), 'ask', { effort: 'medium', amud: (ACL.doc && ACL.doc.text) || '', signal: sig });
   }
   function aclIn(t) {
     var j = JSON.parse(t); if (j.stop_reason === 'tool_use' || !Array.isArray(j.content)) return t;
@@ -2969,7 +3000,7 @@
     new MutationObserver(function (ms) {
       ms.forEach(function (m) { Array.prototype.forEach.call(m.addedNodes, function (n) {
         if (n.nodeType !== 1) return;
-        if (n.classList.contains('hello')) { ACL.T = null; ACL.key = ''; ACL.raw = {}; ACL.next = ACL.job = null; ACL.whole = ACL.en = false; ACL.added = []; ACL.open = false; aclHello(n); aclBar(); return; }
+        if (n.classList.contains('hello')) { ACL.T = null; ACL.key = ''; ACL.raw = {}; ACL.next = ACL.job = null; ACL.whole = ACL.en = false; ACL.added = []; ACL.used = []; ACL.prev = null; ACL.open = false; aclHello(n); aclBar(); return; }
         if (n.classList.contains('row')) { ACL.open = false; aclBar(); }   /* the conversation takes the room */
         var a = n.classList.contains('row') && $('.m.a', n), N = ACL.next, T = ACL.T; if (!a || !N || !T) return;
         ACL.next = null; aclCards(a);
@@ -2997,10 +3028,13 @@
       $$('[data-g]', s).forEach(function (b) { b.addEventListener('click', function () { open('ws', '#/workshop/g-' + b.dataset.g); }); });
     }); });
   }
+  /* is he answering? The site's page says so (data-busy); before 28 Dec 2026 it locked its arrow instead */
+  function aclBusy() { var a = BOX.acl && $('.mdyAsk', BOX.acl), g = a && $('.go', a); return !!a && (a.hasAttribute('data-busy') || !!(g && g.disabled)); }
+  var ACL_WAIT = 'Chaim Levy is still answering. Press Stop first, or type what you want to add.';
   /* say something in the conversation as it stands; a question half typed in the box is kept. job: { en: true } for the English */
   function aclSay(q, job) {
     var ed = aclEd(), go = $('.mdyAsk .go', BOX.acl); if (!ed || !go) return;
-    if (go.disabled) return status('Chaim Levy is still answering.', false, 4000);
+    if (aclBusy()) return status(ACL_WAIT, false, 6000);
     var was = aclLead(ed) ? '' : ed.innerHTML; ACL.job = job || null; ACL.whole = false;
     ed.innerHTML = mdItal(q).replace(/\n/g, '<br>'); go.click(); if (was && !ed.textContent) ed.innerHTML = was;
     aclBar();
@@ -3011,7 +3045,7 @@
   /* a quick ask: on the picked English words, or on the paragraph */
   async function aclQuick(id) {
     var q = EN_ASKS.filter(function (a) { return a[0] === id; })[0], ed = aclEd(), go = $('.mdyAsk .go', BOX.acl); if (!q || !ed || !go) return;
-    if (go.disabled) return status('Chaim Levy is still answering.', false, 4000);
+    if (aclBusy()) return status(ACL_WAIT, false, 6000);
     if (id === 'check') return aclSay(q[2], {});
     if (id === 'whole') {
       /* something is typed already: that is the instruction */
@@ -3060,6 +3094,7 @@
     c.appendChild(o);
     $('[data-k=en]', o).addEventListener('change', function () { ACL.en = this.checked; aclBar(); });
     aclHello($('.hello', host)); ACL.open = false; aclBar();
+    new MutationObserver(function () { aclBar(); }).observe($('.mdyAsk', host), { attributes: true, attributeFilter: ['data-busy'] });
     /* the question box grows as it is typed in: the conversation gives way, so the arrow stays in sight */
     if (window.ResizeObserver) { var hgt = 0; new ResizeObserver(function () { var n = c.offsetHeight, b = BOX.acl; if (!n || n === hgt) return; hgt = n; if (S.tool === 'acl' && b && b.isConnected) window.requestAnimationFrame(function () { aclFit(b); }); }).observe(c); }
   }
@@ -3070,7 +3105,7 @@
     var k = $('[data-k=qk]', w); k.textContent = ACL.open ? 'Fewer' : 'More…'; k.title = ACL.open ? 'Show only the first two' : 'More quick asks'; k.setAttribute('aria-expanded', String(!!ACL.open));
     $('[data-k=en]', c).checked = ACL.en;
     $$('[data-q=whole]', b).forEach(function (h) { h.classList.toggle('on', ACL.whole); h.setAttribute('aria-pressed', String(ACL.whole)); });
-    if (ed) ed.setAttribute('data-ph', ACL.whole ? 'What should he do in the whole amud? For example: Replace “aware” with “know”, adjusted for each place.' : ACL.en ? 'Ask about the English…' : 'Ask Chaim Levy…');
+    if (ed) ed.setAttribute('data-ph', aclBusy() ? 'Add something, and he will take it in…' : ACL.whole ? 'What should he do in the whole amud? For example: Replace “aware” with “know”, adjusted for each place.' : ACL.en ? 'Ask about the English…' : 'Ask Chaim Levy…');
     if (S.tool === 'acl' && b.isConnected && b.offsetParent) aclFit(b);
   }
   function aclEd() { var b = BOX.acl; return b && $('.mdyAsk .ed', b); }
@@ -3123,7 +3158,7 @@
   function aclSend(q) {
     var ed = aclEd(); if (!ed) return;
     var go = $('.mdyAsk .go', BOX.acl);
-    if (ed.textContent.replace(/\s/g, '')) { var nw = $('.mdyAsk .new', BOX.acl); if (nw) nw.click(); ed = aclEd(); }
+    if (ed.textContent.replace(/\s/g, '') || aclBusy()) { var nw = $('.mdyAsk .new', BOX.acl); if (nw) nw.click(); ed = aclEd(); }
     ed.textContent = String(q).slice(0, 2000); aclCaret(ed);
     if (go) setTimeout(function () { go.click(); }, 0);
   }
