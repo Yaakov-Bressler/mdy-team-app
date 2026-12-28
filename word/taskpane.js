@@ -19,7 +19,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.16.0';
+  var VERSION = '1.17.0';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -252,8 +252,10 @@
     return r.status === 204 ? null : r.json();
   }
   function fileApi(p) { return "/_api/web/GetFileByServerRelativePath(decodedurl='" + encodeURIComponent(p).replace(/'/g, "''") + "')"; }
-  async function relay(messages, mode) {
-    var body = JSON.stringify({ mode: mode || 'ask', messages: messages, house: '' });
+  /* o.effort: how long he thinks (low, medium, high); o.amud: the whole document, for him to see. from: 'word' is what makes
+     the relay use the newer model and take both (YB 28 Dec 2026: "make chaim levy in the add in smarter") */
+  async function relay(messages, mode, o) {
+    var body = JSON.stringify({ mode: mode || 'ask', messages: messages, house: '', from: 'word', effort: (o && o.effort) || 'medium', amud: (o && o.amud) || '' });
     for (var round = 0; round < 2; round++) {
       var t = await token('id', false, round > 0);
       var r = await (window.__mdyOrigFetch || fetch)(RELAY, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: body });
@@ -1373,7 +1375,7 @@
   }
   function flat(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
   /* what a chat is told about changing the document */
-  var TALK_HOW = 'CHANGING THE DOCUMENT. The editor is in Microsoft Word, and the add-in can put changes to the English of the document in as tracked changes. With each message it gives you the paragraph the talk is about, as it stands with every tracked change accepted: that is the text to read and edit, and there is nothing to say about the changes in it. Whenever your answer recommends definite changes to its wording, end the answer with one block, exactly in this form:\n' +
+  var TALK_HOW = 'CHANGING THE DOCUMENT. The editor is in Microsoft Word, and the add-in can put changes to the English of the document in as tracked changes. With each message it gives you the paragraph the talk is about, and apart from the conversation THE WHOLE DOCUMENT, both as they stand with every tracked change accepted: that is the text to read and edit, and there is nothing to say about the changes in it. Whenever your answer recommends definite changes to its wording, end the answer with one block, exactly in this form:\n' +
     '```azg-edits\n{"apply":false,"edits":[{"find":"words as they are now","replace":"words as they should be","why":"short reason"}]}\n```\n' +
     '- "apply" is true ONLY when the editor’s message tells you to put changes in ("apply them", "yes, go ahead", "do 1 and 3", "the second, but keep ‘thus’"). Then say in one short line what you are putting in. Otherwise it is false, and the editor gets an Apply button. A question, or "suggest", is not a request to apply.\n' +
     '- The editor sees the changes numbered in the order of the block, and may answer by number. To put in changes of your latest list just as they are, do not repeat them: {"apply":true,"numbers":[1,3]} (every number you mean, also for "all" or "all but 2"). Give "edits" only for new or altered ones; both may stand in one block.\n' +
@@ -1381,10 +1383,12 @@
     '- Italics: you see them in the paragraph, marked *like this*; words without asterisks there are not in italics. To put words in italics, or to take them out, give the same words in "find" and in "replace", in "replace" with asterisks only on what should be in italics.\n' +
     '- "options": two to four wordings for the SAME words, for the editor to choose from, your own choice first: {"options":[{"find":"…","replace":"…","why":"…"}]}, with the rules of "edits". Each gets a “Use this one” button. Use it whenever you would offer more than one wording, and never put one of them in "edits" as well. "edits" and "options" may stand in one block. Where Hebrew stands in the middle of the words, give your one best wording as "edits" instead.\n' +
     '- "next": up to three short things the editor may well want to say next, as they would say them, at most seven words each, fitting this very answer: {"next":["Check the whole amud for this","Shorter, please"]}. Each is a button that sends those words. Leave out what you have already done or answered, and leave "next" out when nothing fits.\n' +
-    '- Asked for something all through the document or amud, or wherever a word or usage comes up (not only in the paragraph given)? You are not shown the whole document, but the add-in will take you through it: answer with one short line and the block {"whole":"the job, complete in itself, in the editor’s own terms"}, with no edits.\n' +
-    '- Asked to change one place that is not in the paragraph given? Ask the editor to pick a few words there and say it again.\n' +
+    '- A question about the document (where or how often something comes up, whether two places agree) you answer yourself from THE WHOLE DOCUMENT. The editor does not see its numbers: name a place by its words.\n' +
+    '- Asked to CHANGE something all through it, or to check all of it? The add-in will take you through it passage by passage: answer with one short line and the block {"whole":"the job, complete in itself, in the editor’s own terms"}, with no edits.\n' +
+    '- A change may also be to one or two other places, as when a side note or a header has to follow the paragraph: "find" is then words that come only once in the whole document. Say which place it is. If the document was not given, ask the editor to pick a few words there.\n' +
     '- A change the note says the editor rejected: do not suggest it again.\n' +
     '- No change to recommend: no edits and no options. Never mention the block, and never say that a change is already in: the add-in reports that. Do not make a Word file for this unless the editor asks for a file.\n' +
+    'BEFORE YOU ANSWER. Read the paragraph against its Hebrew, with what stands before and after it and its side notes. Take the question as the editor means it. Then try each new wording in its place: is it what a person would say, does it say all that the Hebrew says and nothing else, does it fit the sentences around it and the words used elsewhere in the amud? If it is not plainly better than what stands, do not offer it. Give one verdict: never call a wording right and then recommend another without saying that it is only a preference. Say whose explanation you give; what you only remember, say so.\n' +
     'HOW TO TALK HERE. You are working side by side with the editor, in a narrow pane. Be brief: what you suggest first, then the reason in a sentence or two, without headings. Do not write out in your answer a wording that is in the block: the editor sees it right under the answer. “Why?” gets the full reason with the rules behind it, and a search or a list is as long as it has to be.\n' +
     'The editor decides. When they do not like a wording, or say what they are after, give it to them, ready to put in: options, not a defence of what stands. If a house rule or the pshat speaks against it, say so in one sentence and offer the nearest wording that keeps to it.';
   /* the note that goes with a message; said = the message itself (a paragraph pasted in it is not sent twice) */
@@ -1416,16 +1420,19 @@
   /* each change with its paragraph, or why it cannot go in. Quotes and hard spaces the model straightened still match. */
   function talkVet(T, edits, max, ital) {   /* ital false: a job that has nothing to do with italics */
     function q(s) { return s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\u00a0/g, ' '); }
+    var far = null;
     return edits.slice(0, max || 15).map(function (e) {
       var v = { alt: !!(e && e.alt), find: String(e && e.find || ''), replace: String(e && e.replace || ''), why: String(e && e.why || '').replace(/\s*\[g:[^\]]*\]/g, ''), para: null, bad: '' };
       if (!v.find.trim()) return null;
       function look(f) {
         var n = 0; f = q(f);
         /* the change's own paragraph when it is known; else the talk's, and those of the list before (an altered change) */
-        (e.para ? [e.para] : T.paras.concat((T.last && T.last.paras || []).filter(function (p) { return T.paras.indexOf(p) < 0; }))).forEach(function (p) { var t = q(p.text), i = t.indexOf(f), c = 0, k = i; while (k > -1) { c++; k = t.indexOf(f, k + 1); } if (c && !n) { v.para = p; v.at = i; v.find = p.text.slice(i, i + f.length); } n += c; });
+        (far || (e.para ? [e.para] : T.paras.concat((T.last && T.last.paras || []).filter(function (p) { return T.paras.indexOf(p) < 0; })))).forEach(function (p) { var t = q(p.text), i = t.indexOf(f), c = 0, k = i; while (k > -1) { c++; k = t.indexOf(f, k + 1); } if (c && !n) { v.para = p; v.at = i; v.find = p.text.slice(i, i + f.length); } n += c; });
         return n;
       }
       var n = look(v.find); if (!n && hasMarks(v.find)) n = look(unmark(v.find).plain);
+      /* not in the paragraphs of the talk: another place of the document, which he sees too */
+      if (!n && !e.para && T.doc) { far = T.doc; n = look(v.find); if (!n && hasMarks(v.find)) n = look(unmark(v.find).plain); far = null; }
       if (HEB.test(v.find + v.replace)) v.bad = 'It touches the Hebrew: make it by hand.';
       else if (/\n/.test(v.replace.trim())) v.bad = 'It starts a new paragraph: make it by hand.';
       else if (!n) v.bad = 'Those words are not in the paragraph as it reads now.';
@@ -1569,6 +1576,9 @@
       D.parts.forEach(function (p) { var o = p.letters, k = [raws(p, o.full)], l = raws(p, p.text); if (l !== k[0]) k.push(l); k.forEach(function (y) { (at[y] = at[y] || []).push(p); }); });
       L.forEach(function (x) { var p = (at[raws(x, x.raw)] || []).filter(function (q) { return !q.used; })[0], a = p && accepted(x.text, x.raw, p.letters); if (p) { p.used = true; x.part = p; } if (a) x.text = a.t; });
     }
+    if (D && D.parts.reduce(function (n, p) { return n + (p.refs || 0); }, 0) === D.parts.filter(function (p) { return p.fn != null; }).length) {
+      var seen = 0; D.parts.forEach(function (p) { for (var i = 0; i < (p.refs || 0); i++) by['at' + seen++] = p; });
+    }
     L = L.filter(function (x) { x.text = clean(x.text); return /[A-Za-z]{2}/.test(x.text); });
     L.forEach(function (x) { if (x.part) return; x.part = (by[key(x)] || []).filter(function (q) { return !q.used; })[0] || null; if (x.part) x.part.used = true; });
     /* Word can read a paragraph with tracked changes a letter or two differently from its XML ("If oOne speaks"): its
@@ -1586,13 +1596,29 @@
       });
     } catch (e) { }
     L.forEach(function (x) {
-      if (x.fn == null) { out.push({ text: x.text, md: x.md, it: x.it, kind: x.kind, head: !!(x.part && x.part.head) }); return; }
+      if (x.fn == null) { out.push({ text: x.text, md: x.md, it: x.it, kind: x.kind, head: !!(x.part && x.part.head), part: x.part }); return; }
       var at = 0; x.text.split('\n').forEach(function (y) {
         var from = at + /^\s*/.exec(y)[0].length, t = y.trim(); at += y.length + 1; if (!/[A-Za-z]{2}/.test(t)) return;
-        out.push(withItal({ text: t, kind: x.kind, fn: x.fn }, x.it && t.split('').map(function (c, k) { return [c, x.it[from + k]]; })));
+        out.push(withItal({ text: t, kind: x.kind, fn: x.fn, host: by['at' + x.fn] }, x.it && t.split('').map(function (c, k) { return [c, x.it[from + k]]; })));
       });
     });
+    out.forEach(function (x) { if (!x.host) return; var i = out.findIndex(function (y) { return y.part === x.host; }); if (i > -1) x.by = i + 1; });
     return out;
+  }
+  /* the whole document as he is shown it: every paragraph and side note by its number, without nikkud, italics marked. all:
+     wholeParts(). A side note says which passage it stands by, when the count of their marks in the text comes out right. */
+  function wholeView(all) {
+    all.forEach(function (p, i) { p.n = i + 1; });
+    var body = all.filter(function (p) { return p.fn == null; }), notes = all.filter(function (p) { return p.fn != null; });
+    function line(p) { return '[' + p.n + ']' + (p.head ? ' (title or header)' : p.by ? ' (by ' + p.by + ')' : '') + ' ' + unpointedMd(p.fn != null ? p.text : p.md); }
+    return body.map(line).join('\n') + (notes.length ? '\n\nSIDE NOTES, in their order\n' + notes.map(line).join('\n') : '');
+  }
+  /* read with each question; Word is given 8 seconds. When it takes longer he sees it as it was at the last question. */
+  var docSeen = null;
+  function docRead() {
+    var name = (S.doc || {}).name || '', p = wholeParts().then(function (all) { docSeen = { name: name, parts: all, text: wholeView(all).slice(0, 140000) }; return docSeen; });
+    var late = new Promise(function (res) { setTimeout(res, 8000); });
+    return Promise.race([p, late]).then(null, function () { }).then(function (r) { return r || (docSeen && docSeen.name === name ? docSeen : null); });
   }
   function jsonIn(t) { var m = /\{[\s\S]*\}/.exec(String(t || '')); try { return m ? JSON.parse(m[0]) : null; } catch (e) { return null; } }
   /* a job for the whole document: first what it is about (the words to look for, or everything), then the paragraphs that
@@ -1602,8 +1628,8 @@
     function say(h) { host.innerHTML = '<div class="edask"><span class="spin"></span> ' + h + '</div>'; }
     try {
       say('Reading the amud…');
-      var R = await Promise.all([wholeParts(), job === CHECK_JOB ? '{"words":[],"apply":false}' : relay([{ role: 'user', content: 'An editor of an English elucidation of the Gemara, working in Word, asks for this job through the whole document:\n“' + job.slice(0, 3000) + '”\n\nAnswer ONLY with JSON: {"words":[],"apply":true}\n"words": when the job concerns only places that have certain English words, those words, every form of them that may stand in the text (for “aware”: "aware", "unaware", "awareness"), in lower case; [] when every paragraph has to be read for it. "apply": true when the editor tells you to make the changes; false when they only ask to find, list, check or suggest.' }], 'ask')]);
-      var all = R[0], plan = jsonIn(R[1]) || {}, W = (Array.isArray(plan.words) ? plan.words : []).map(function (w) { return fold(w).trim(); }).filter(function (w) { return /[a-z]/.test(w); });
+      var R = await Promise.all([wholeParts(), job === CHECK_JOB ? '{"words":[],"apply":false}' : relay([{ role: 'user', content: 'An editor of an English elucidation of the Gemara, working in Word, asks for this job through the whole document:\n“' + job.slice(0, 3000) + '”\n\nAnswer ONLY with JSON: {"words":[],"apply":true}\n"words": when the job concerns only places that have certain English words, those words, every form of them that may stand in the text (for “aware”: "aware", "unaware", "awareness"), in lower case; [] when every paragraph has to be read for it. "apply": true when the editor tells you to make the changes; false when they only ask to find, list, check or suggest.' }], 'ask', { effort: 'low' })]);
+      var all = R[0], view = wholeView(all).slice(0, 140000), plan = jsonIn(R[1]) || {}, W = (Array.isArray(plan.words) ? plan.words : []).map(function (w) { return fold(w).trim(); }).filter(function (w) { return /[a-z]/.test(w); });
       function places(t) { /* [from, to] of each of the words in t, whole words */
         var out = [], fm = foldMap(t);
         W.forEach(function (w) { var i = fm.f.indexOf(w); while (i > -1) { if (!/[a-z]/.test(fm.f[i - 1] || ' ') && !/[a-z]/.test(fm.f[i + w.length] || ' ')) out.push([fm.map[i], fm.map[i + w.length - 1] + 1]); i = fm.f.indexOf(w, i + 1); } });
@@ -1611,17 +1637,16 @@
       }
       var L = W.length ? all.filter(function (p) { return places(p.text).length; }) : all, total = 0; L.forEach(function (p) { total += places(p.text).length; });
       if (!L.length) { host.innerHTML = '<div class="edask">' + (W.length ? 'Not in this document, body or side notes: ' + W.map(function (w) { return '“' + esc(w) + '”'; }).join(', ') + '.' : 'There is no English in this document to go through.') + '</div>'; remember('[The add-in went through the document: nothing to change.]'); return; }
-      L.forEach(function (p, i) { p.n = i + 1; });
       var B = [], cur = [], size = 0;
       L.forEach(function (p) { var z = unpointedMd(p.md).length + 20; if (cur.length && size + z > 4500) { B.push(cur); cur = []; size = 0; } cur.push(p); size += z; }); if (cur.length) B.push(cur);
       var got = [], left = [], missed = [], doneN = 0;
       function tag(p) { var a = [p.kind === 'Side note' ? 'side note' : p.head ? 'title or header' : '', !p.it ? 'italics could not be read' : allItal(p) ? 'all in italics' : ''].filter(Boolean).join(', '); return a && ' (' + a + ')'; }
       function tell() { say('Going through ' + (W.length ? total + ' place' + (total === 1 ? '' : 's') : 'the amud') + (B.length > 1 ? ', part ' + Math.min(doneN + 1, B.length) + ' of ' + B.length : '') + '…'); }
       async function batch(b, deep) {
-        var txt = 'You are ' + T.who + ', helping an Aleh Zayis Gemara editor with the ENGLISH of an interlinear Gemara elucidation in Word. The editor asked for this job through the whole document:\n“' + job.slice(0, 1500) + '”\n\nBelow are the numbered passages to do it in, as they stand with every tracked change accepted. Do exactly that job and nothing else, in every place where it applies, and fit each change to its own sentence: grammar, tense, agreement, meaning. Never change the Hebrew, the sources or what the Gemara means.\n' +
+        var txt = 'You are ' + T.who + ', helping an Aleh Zayis Gemara editor with the ENGLISH of an interlinear Gemara elucidation in Word. The editor asked for this job through the whole document:\n“' + job.slice(0, 1500) + '”\n\nBelow are the numbered passages to do it in, as they stand with every tracked change accepted. They are a part of THE WHOLE DOCUMENT, which you are given with the same numbers: read them in their place there, a side note with the passage it stands by and the notes before and after it, and keep to the words the rest of the amud uses. Other readers do the other parts, so edit only these. Do exactly that job and nothing else, in every place where it applies, and fit each change to its own sentence: grammar, tense, agreement, meaning. Never change the Hebrew, the sources or what the Gemara means.\n' +
           'Answer ONLY with JSON: {"edits":[{"n":3,"find":"words as they are now","replace":"words as they should be","why":""}],"left":[{"n":5,"find":"words","why":"why it should stay"}]}\n"n": the passage. "find": copied exactly from it, without asterisks, English only, found once in it, 2 to 12 words. "replace": the same stretch as it should read, every italic word in *asterisks*. Italics are marked *like this* in the passages, and words without asterisks are not in italics; to put words in italics or take them out, give the same words in "find" and "replace", in "replace" with asterisks only on what should be in italics. "why": at most 8 words, and only where the editor may wonder. "left": places the job seems to cover but where the change would be wrong.\n\n' +
           b.map(function (p) { return '[' + p.n + ']' + tag(p) + ' ' + unpointedMd(p.md); }).join('\n\n');
-        var j = null; try { j = jsonIn(await relay([{ role: 'user', content: txt }], 'ask')); } catch (e) { if (e.signIn) throw e; j = null; }
+        var j = null; try { j = jsonIn(await relay([{ role: 'user', content: txt }], 'ask', { effort: 'high', amud: view })); } catch (e) { if (e.signIn) throw e; j = null; }
         if (j && Array.isArray(j.edits)) { j.edits.forEach(function (e) { e.para = b.filter(function (p) { return p.n === +e.n; })[0]; if (e.para) got.push(e); }); (Array.isArray(j.left) ? j.left : []).forEach(function (e) { e.para = b.filter(function (p) { return p.n === +e.n; })[0]; if (e.para) left.push(e); }); }
         /* cut off or unreadable (many changes at once): in halves */
         else if (b.length > 1 && deep < 4) { var h = b.length >> 1; await batch(b.slice(0, h), deep + 1); await batch(b.slice(h), deep + 1); }
@@ -2848,7 +2873,7 @@
       var url = typeof input === 'string' ? input : (input && input.url) || '';
       if (url.replace(/\/$/, '') !== RELAY_BASE || !init || typeof init.body !== 'string') return inner.apply(this, arguments);
       var o = null, said = '', t;
-      try { o = JSON.parse(init.body); said = await aclOut(o.messages); init = Object.assign({}, init, { body: JSON.stringify(o) }); } catch (e) { o = null; }
+      try { o = JSON.parse(init.body); said = await aclOut(o.messages); if (ACL.way === 'all') { o.from = 'word'; o.effort = 'high'; o.amud = (ACL.doc && ACL.doc.text) || ''; } init = Object.assign({}, init, { body: JSON.stringify(o) }); } catch (e) { o = null; }
       if (o && ACL.way !== 'all') {
         try { t = ACL.way === 'whole' ? 'Going through the whole amud.\n```azg-edits\n' + JSON.stringify({ whole: ACL.check ? CHECK_JOB : said }) + '\n```' : await aclEnglish(o.messages); }
         catch (e) {
@@ -2892,7 +2917,7 @@
       var flatSaid = aclPlain(said), add = ACL.added.filter(function (q) { return flatSaid.indexOf(aclPlain(q.text)) > -1; }); ACL.added = [];
       if (ACL.way !== 'whole') {
         if (add.length) ACL.T.paras = ACL.T.paras.filter(function (q) { return q.picked && !add.some(function (a) { return a.text === q.text; }); }).concat(add);
-        await settle(); await talkRead(ACL.T);
+        await settle(); await talkRead(ACL.T); ACL.doc = await docRead(); ACL.T.doc = ACL.doc && ACL.doc.parts;
         ACL.note = ACL.way === 'en' ? talkNote(ACL.T, said, 7900 - said.length) : (en ? EN_LONG : '') + await aclSkill() + '\n\n' + talkNote(ACL.T, said, 30000, TALK_HOW);
         ACL.T.done = [];
       } else ACL.note = '';
@@ -2929,7 +2954,7 @@
     var H = [{ role: 'user', content: EN_BRIEF + '\n\n[' + (D.amud || 'Aleh Zayis Gemara') + (D.name ? ', ' + D.name : '') + ', ' + ACL.T.at + ']\n\n' + TALK_HOW }, { role: 'assistant', content: 'Understood.' }];
     L.forEach(function (m, i) { if (i < L.length - 1 && m.content.length > 7900) m.content = m.content.slice(0, 7900); });
     while (L.length > 2 && (L.length > 13 || JSON.stringify(L).length > 48000)) L.splice(0, 2);
-    return relay(H.concat(L), 'ask');
+    return relay(H.concat(L), 'ask', { effort: 'medium', amud: (ACL.doc && ACL.doc.text) || '' });
   }
   function aclIn(t) {
     var j = JSON.parse(t); if (j.stop_reason === 'tool_use' || !Array.isArray(j.content)) return t;
@@ -4605,7 +4630,7 @@
       var x = String(ox.value || ''), st = italStyles(x), a = x.indexOf('<w:body'), z = x.indexOf('</w:body>');
       if (a > -1) x = x.slice(a, z > a ? z + 9 : undefined);
       var P = x.match(/<w:p(?:\s[^>]*)?\/>|<w:p[ >][\s\S]*?<\/w:p>/g) || [], out = [];
-      P.forEach(function (px, i) { var runs = ooxmlRuns(px, st); out.push({ p: i, kind: 'Text', runs: runs, head: isHeading(px, runs), letters: ooxmlLetters(px, st) }); });
+      P.forEach(function (px, i) { var runs = ooxmlRuns(px, st); out.push({ p: i, kind: 'Text', runs: runs, head: isHeading(px, runs), letters: ooxmlLetters(px, st), refs: (px.match(/<w:footnoteReference\b/g) || []).length }); });
       fx.forEach(function (f, i) { var v = String(f.value || ''), b = v.indexOf('<w:body'), e = v.indexOf('</w:body>'); if (b > -1) v = v.slice(b, e > b ? e : undefined); out.push({ fn: i, kind: 'Side note', runs: ooxmlRuns(v, st), head: false, letters: ooxmlLetters(v, st) }); });
       return { body: x, parts: out };
     });
