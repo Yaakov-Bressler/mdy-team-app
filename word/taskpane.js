@@ -20,7 +20,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.22.0';
+  var VERSION = '1.23.0';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -4864,7 +4864,8 @@
     var b = card('Replace everywhere');
     b.innerHTML = '<div class="fbf"><label>Find<input type="text" data-k="f" dir="auto"></label><label>Replace with<input type="text" data-k="r" dir="auto"></label></div>' +
       '<div class="srck" data-k="sug"></div>' +
-      '<label class="mut"><input type="checkbox" data-k="ww" checked> Whole words only</label> <label class="mut"><input type="checkbox" data-k="mc" checked> Capitals must match</label>' +
+      '<label class="mut" style="white-space:nowrap" title="To put a word in italics and change nothing else, leave “Replace with” empty"><input type="checkbox" data-k="it"> In <i>italics</i></label> ' +
+      '<label class="mut" style="white-space:nowrap"><input type="checkbox" data-k="ww" checked> Whole words only</label> <label class="mut" style="white-space:nowrap"><input type="checkbox" data-k="mc" checked> Capitals must match</label>' +
       '<div class="row"><button class="btn pri" type="button" data-k="show">Show the places</button></div><div class="res"></div>';
     var f = $('[data-k=f]', b), r = $('[data-k=r]', b), res = $('.res', b);
     f.value = S.pick && !isHeb(S.pick) && words(S.pick) <= 6 ? S.pick : '';
@@ -4883,11 +4884,19 @@
     }
     f.addEventListener('change', sug); sug();
     FOLLOW.fix = function () { if (S.pick && !isHeb(S.pick) && words(S.pick) <= 6) { f.value = S.pick; sug(); res.innerHTML = ''; } };
-    $('[data-k=show]', b).addEventListener('click', function () { fixPlaces(b, f.value, r.value); });
+    /* an editor, 30 Dec: "is it possible to be able to do italics within?" */
+    var it = $('[data-k=it]', b), ph = function () { r.placeholder = it.checked ? 'Empty: the same words, in italics' : ''; r.style.fontStyle = it.checked ? 'italic' : ''; };
+    it.addEventListener('change', function () { ph(); res.innerHTML = ''; });
+    r.addEventListener('keydown', function (e) { if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && /^i$/i.test(e.key)) { e.preventDefault(); it.checked = !it.checked; ph(); res.innerHTML = ''; } });
+    $('[data-k=show]', b).addEventListener('click', function () { fixPlaces(b, f.value, r.value, it.checked); });
   };
-  async function fixPlaces(b, find, rep) {
+  /* it: what is written goes in in italics; with nothing to write, or the same words, only the italics change */
+  async function fixPlaces(b, find, rep, it) {
     var res = $('.res', b);
     if (!find.trim()) { res.innerHTML = '<p class="mut">Write what to find first.</p>'; return; }
+    var only = false;
+    if (it) { rep = unmark(rep).plain; only = !rep.trim() || rep.trim() === find.trim(); if (!only) rep = rep.replace(/^(\s*)([\s\S]*?)(\s*)$/, '$1*$2*$3'); }
+    var say = only ? 'Put the ticked ones in italics (tracked)' : 'Replace the ticked ones (tracked)';
     if (HEB.test(find + rep)) { res.innerHTML = '<p class="mut">Replace everywhere works on English only. The Hebrew is never changed.</p>'; return; }
     var ww = $('[data-k=ww]', b).checked, mc = $('[data-k=mc]', b).checked;
     res.innerHTML = '<p class="mut"><span class="spin"></span> Looking…</p>';
@@ -4900,14 +4909,14 @@
       });
     } catch (e) { res.innerHTML = '<p class="mut">Word did not search (' + esc(e.message || e) + ').</p>'; return; }
     if (!L.length) { res.innerHTML = '<p class="mut">Not in the body of this document' + (ww ? ' as a whole word' : '') + '.</p>'; return; }
-    var ok = canTrack() && rep !== find;
+    var ok = canTrack() && (only || rep !== find);
     res.innerHTML = '<p class="mut">' + L.length + ' in the body (side notes are not searched here: use Find for them). Untick any you want to leave.</p>' +
       L.slice(0, 200).map(function (h, i) { var t = h.para, k = t.indexOf(h.text), a = Math.max(0, k - 50), z = Math.min(t.length, k + h.text.length + 50);
         return '<label class="hit fixh"><input type="checkbox" checked data-i="' + i + '"> <span dir="auto">' + (a ? '…' : '') + hebSpan(t.slice(a, k)) + '<mark>' + hebSpan(h.text) + '</mark>' + hebSpan(t.slice(k + h.text.length, z)) + (z < t.length ? '…' : '') + '</span></label>'; }).join('') +
-      '<div class="row"><button class="btn pri" type="button" data-k="go"' + (ok ? '' : ' disabled') + '>Replace the ticked ones (tracked)</button></div>';
+      '<div class="row"><button class="btn pri" type="button" data-k="go"' + (ok ? '' : ' disabled') + '>' + say + '</button></div>';
     $('[data-k=go]', res).addEventListener('click', async function () {
       var btn = this, keep = {}; $$('input[data-i]', res).forEach(function (c) { if (c.checked) keep[c.dataset.i] = 1; });
-      btn.disabled = true; btn.textContent = 'Replacing…';
+      btn.disabled = true; btn.textContent = only ? 'Putting in italics…' : 'Replacing…';
       try {
         var n = await run(async function (ctx) {
           var doc = ctx.document; doc.load('changeTrackingMode');
@@ -4915,13 +4924,13 @@
           if (rs.items.length !== L.length) throw new Error('The document changed since: press Show the places again.');
           var prev = doc.changeTrackingMode, off = !prev || /^off$/i.test(prev), c = 0;
           if (off) doc.changeTrackingMode = 'TrackAll';
-          for (var i = 0; i < rs.items.length; i++) { var x = rs.items[i]; if (keep[i] && !HEB.test(x.text)) { if (hasMarks(rep)) await writeMarked(ctx, x, rep, false); else x.insertText(rep, 'Replace'); c++; } }
+          for (var i = 0; i < rs.items.length; i++) { var x = rs.items[i]; if (keep[i] && !HEB.test(x.text)) { if (only) x.font.italic = true; else if (hasMarks(rep)) await writeMarked(ctx, x, rep, false); else x.insertText(rep, 'Replace'); c++; } }
           await ctx.sync();
           if (off) { doc.changeTrackingMode = prev || 'Off'; await ctx.sync(); }
           return c;
         });
-        res.innerHTML = '<p><b>Replaced ' + n + '</b> as tracked changes. Accept or reject them in Word as usual.</p>';
-      } catch (e) { btn.disabled = false; btn.textContent = 'Replace the ticked ones (tracked)'; status(e.message || String(e), true, 10000); }
+        res.innerHTML = '<p><b>' + (only ? 'Put ' + n + ' in italics' : 'Replaced ' + n) + '</b> as tracked changes. Accept or reject them in Word as usual.</p>';
+      } catch (e) { btn.disabled = false; btn.textContent = say; status(e.message || String(e), true, 10000); }
     });
   }
 
@@ -5633,7 +5642,7 @@
       ['chk', 'Grammar of this paragraph', 'fix', 'Grammar and spelling of this paragraph; each fix you Apply goes in as a tracked change', 'Grammar and spelling fixes to apply'],
       ['check', 'Check this passage', 'fix', 'The English Workshop’s check of the picked passage: house style, word choice, grammar', 'House style and word choice, picked words'],
       ['house', 'House spellings & italics', 'fix', 'The whole document against the Transliteration list: spellings and italics, fixed as tracked changes', 'The whole amud against our list'],
-      ['fix', 'Replace in this amud', 'fix', 'Change one word or spelling everywhere in this document, as tracked changes', 'One word, everywhere, tracked'],
+      ['fix', 'Replace in this amud', 'fix', 'Change one word or spelling everywhere in this document, or put it in italics, as tracked changes', 'One word, everywhere, tracked'],
       ['gram', 'Grammar cards', 'fix', 'The English Workshop’s grammar cards: short rules with examples', 'Short rules with examples'],
       ['find', 'Find in this amud', 'find', 'Find the picked words in this document', 'Body and side notes'],
       ['all', 'Find in all amudim', 'find', 'Find the picked words in every amud of the masechta, or only its Finals', 'The whole masechta, or its Finals'],
@@ -5864,6 +5873,7 @@
     SECS.forEach(function (tb) { tools.push(['§', tb[1]]); REG().forEach(function (x) { if (x[2] === tb[0]) tools.push([x[1], x[3] + (MORE[x[0]] ? '. ' + MORE[x[0]] : '')]); }); });
     b.innerHTML = '<details class="hs" open><summary>Getting started</summary><ol><li>Open an amud’s file in Word. Its name tells the pane which amud it is (BER17a…), shown at the top.</li><li>Press <b>Sign in</b> once with your Aleh Zayis account. Word remembers it.</li><li><b>Pick words</b> in the document: double-click a word or drag over a phrase. They show at the top of the pane, and one to three words open their Definition.</li><li>Press a button below them. With <i>Follow my selection</i> on (Settings), picking new words runs the open tool again.</li></ol></details>' +
       '<details class="hs" open><summary>The tools</summary><p>The menu has six sections; click one to open it. Above them are the few tools that fit what you picked, and a box that finds any tool by name. An open tool takes the menu’s place: <b>‹ Menu</b> at its top left (or ×) goes back. <b>☆</b> beside a tool keeps it at the top of the menu. A dimmed tool cannot work on what is picked, and says what it needs. <b>×</b> beside your picked words clears them.</p>' + tools.map(function (t) { return t[0] === '§' ? '<h4>' + esc(t[1]) + '</h4>' : '<p><b>' + esc(t[0]) + '</b>: ' + esc(t[1]) + '</p>'; }).join('') + '</details>' +
+      '<details class="hs" open><summary>Italics</summary><p>In the question box of Ask Chaim Levy, press the <b><i>I</i></b> under it, or <kbd>Ctrl</kbd>+<kbd>I</kbd>, before you type, or with words marked. He sees your italics, and a change he suggests goes into the document with its italics. To put a word in italics everywhere in the amud, open <b>Replace in this amud</b>, write the word, tick <b>In italics</b> and leave “Replace with” empty. For words you picked in the document itself, use Word’s own <kbd>Ctrl</kbd>+<kbd>I</kbd>.</p></details>' +
       '<details class="hs" open><summary>Speaking instead of typing</summary><p>Ask Chaim Levy has a microphone by its question box. Press it and speak in English (Gemara terms are fine); it turns red and counts. When you are done, just send: it stops, and what you said goes out with your question. To read it over first, press the red button instead: your words are written into the box, and you send when you are ready. Esc drops the recording, and it stops by itself after two minutes. The first time, Word asks whether the add-in may use the microphone. The recording is used only to write out the words; it is not kept.</p></details>' +
       '<details class="hs" open><summary>Rejecting a suggestion</summary><p>Every change Chaim Levy suggests has a <b>Reject</b> button, and so has an AI comment (it is then marked resolved). Write why, if you like. A change already applied is taken out of the document; when Word cannot do that, the pane says so and you reject it there. He will not suggest it again while Word stays open.</p><p>Rejections and reasons are saved with your name in <a target="_blank" rel="noopener" href="' + esc(SITE + '/Lists/Rejected%20Edits/AllItems.aspx') + '">a log</a>. You see your own; R’ Bressler sees them all. Claude goes over it twice a week to see which of his habits to change. <b>Undo</b> takes a rejection back.</p></details>' +
       '<details class="hs"><summary>Your amud: the bar under the title</summary><p>It shows the amud’s stage and deadline from your desk. <b>Desk</b> opens your own My Desk in the pane, the same as on the site. <b>Submit</b> hands this document in through My Desk’s own form: the amud and the file are filled in for you; check the stage, add a note and press Send. Before it is handed in, the Hebrew guard repairs nikkud marks Word for the web split off (only in the copy handed in). <b>Next ›</b> opens the next amud on your desk, in a new tab.</p></details>' +

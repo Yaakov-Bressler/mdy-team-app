@@ -206,7 +206,7 @@ ol.home li { margin-bottom: 4px; }
 .aclai { font-size: 10px; font-weight: 700; letter-spacing: .4px; color: #7a5a1c; background: #f6ead2; border-radius: 5px; padding: 1px 5px; margin-left: -2px; }
 .wa-acl { background: #fff; }
 .wa-acl .mdyAsk { max-width: none; --navy: var(--n); --ink: #1a1a1a; --muted: var(--m); --line: #e0e3e8; font: inherit; }
-.wa-acl .mdyAsk .hero, .wa-acl .mdyAsk .srcs, .wa-acl .mdyAsk .mini, .wa-acl .mdyAsk .name, .wa-acl .mdyAsk .hint, .wa-acl .mdyAsk .tb .lbl, .wa-acl .mdyAsk .tb [data-c], .wa-acl .mdyAsk .hello > h3, .wa-acl .mdyAsk .hello > p { display: none; }
+.wa-acl .mdyAsk .hero, .wa-acl .mdyAsk .srcs, .wa-acl .mdyAsk .mini, .wa-acl .mdyAsk .name, .wa-acl .mdyAsk .hint, .wa-acl .mdyAsk .tb .lbl, .wa-acl .mdyAsk .tb [data-c=bold], .wa-acl .mdyAsk .hello > h3, .wa-acl .mdyAsk .hello > p { display: none; }
 .wa-acl .mdyAsk .body { border: 0; border-radius: 0; box-shadow: none; background: #fff; }
 .wa-acl .mdyAsk .log { padding: 10px 10px 4px; min-height: 90px; max-height: calc(100vh - 260px); scrollbar-width: thin; }
 .wa-acl .mdyAsk .row { gap: 0; margin: 0 0 12px; }
@@ -247,6 +247,7 @@ ol.home li { margin-bottom: 4px; }
 .wa-acl .mdyAsk .tb { gap: 1px; min-width: 0; flex-wrap: wrap; }
 .wa-acl .mdyAsk .tb .acli { width: auto; height: 26px; padding: 0 6px; font: 600 12px/1 "Segoe UI", system-ui, sans-serif; color: var(--n); white-space: nowrap; }
 .wa-acl .mdyAsk .tb .acli:disabled { opacity: .5; }
+.wa-acl .mdyAsk .tb [data-c=italic] { width: 26px; height: 26px; font-size: 14px; color: var(--n); }
 .wa-acl .mdyAsk .tb .mic { height: 26px; }
 .wa-acl .mdyAsk .clip { width: 28px; height: 28px; border: 0; background: none; margin: 0 2px 0 0; border-radius: 7px; }
 .wa-acl .mdyAsk .clip:hover { background: #ece9e2; }
