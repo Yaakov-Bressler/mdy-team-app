@@ -20,7 +20,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.24.0';
+  var VERSION = '1.24.1';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -1333,6 +1333,9 @@
   /* ---------- the site's filters on this search (YB 31 Dec: "the rendered search in the add in should have the same filters as
      the one on the site"): Exact only, Final only, one masechta. Off, like there: other forms of the words are listed after the
      exact results, and amudim still in editing are in, marked (not final). ---------- */
+  /* lists of masechtos show the newest work first, as on the site (YB 31 Dec 2026: "most recent to oldest"; MDY.NEWEST in the site's bundle) */
+  var NEWEST = ['Shabbos', 'Berachos', 'Middos', 'Tamid', 'Kinnim', 'Meilah', 'Kerisos', 'Temurah', 'Bechoros', 'Chullin', 'Menachos', 'Horayos'];
+  function newestFirst(names) { function k(m) { var i = NEWEST.indexOf(m); return i < 0 ? 99 : i; } return names.slice().sort(function (a, b) { return k(a) - k(b); }); }
   var REND_ONLY = '';   /* the masechta picked, kept while the pane is open */
   /* other forms (says, said; מצוה, מצות): what the exact search did not find, by widen.js, the engine of the site's Guide */
   function phraseWide(sets, q, have) {
@@ -1426,11 +1429,11 @@
     }
     try { r = await rendFind(sets, q); } catch (e) { if (me === box.__n) { bar('<p class="mut">Which amudim are Final did not load (' + esc(e.message || e) + '). Turn off <b>Final only</b> to search them all.</p>'); if (done) done(0, 1); } return; }
     if (me !== box.__n) return;
-    var ms = CORP.idx.masechtos.map(function (e) { return e.name; }).filter(function (m) { return r.counts[m] || m === REND_ONLY; }), M = r.main, W = r.wide, html = '';
+    var ms = newestFirst(CORP.idx.masechtos.map(function (e) { return e.name; })).filter(function (m) { return r.counts[m] || m === REND_ONLY; }), M = r.main, W = r.wide, html = '';
     if (ms.length > 1 || REND_ONLY) html += '<div class="srck rendf" role="group" aria-label="Masechta"><button type="button" class="chip" data-rm="" aria-pressed="' + !REND_ONLY + '">All</button>' + ms.map(function (m) { return '<button type="button" class="chip" data-rm="' + esc(m) + '" aria-pressed="' + (m === REND_ONLY) + '">' + esc(m) + ' <span>' + (r.counts[m] || 0).toLocaleString() + '</span></button>'; }).join('') + '</div>';
     if (r.noF && r.noF.length) html += '<p class="mut">' + esc(r.noF.join(', ')) + ' left out: the Final folder did not open.</p>';
     var on = [pref('rendExact') && 'Exact only', pref('rendFinal') && 'Final only', REND_ONLY && r.any && '“' + REND_ONLY + '”'].filter(Boolean);
-    if (!M.groups.length && !W.groups.length) html += '<p class="mut">Not found in the delivered amudim' + (REND_ONLY ? ' of ' + esc(REND_ONLY) : ' (' + esc(CORP.idx.masechtos.map(function (x) { return x.name; }).join(', ')) + ')') + '. Try fewer words' + (on.length ? ', or turn off ' + esc(on.join(' or ')) : '') + '.</p>';
+    if (!M.groups.length && !W.groups.length) html += '<p class="mut">Not found in the delivered amudim' + (REND_ONLY ? ' of ' + esc(REND_ONLY) : ' (' + esc(newestFirst(CORP.idx.masechtos.map(function (x) { return x.name; })).join(', ')) + ')') + '. Try fewer words' + (on.length ? ', or turn off ' + esc(on.join(' or ')) : '') + '.</p>';
     else html += '<p class="mut">' + (M.total ? M.total.toLocaleString() + ' time' + (M.total === 1 ? '' : 's') + ', ' + M.groups.length.toLocaleString() + ' rendering' + (M.groups.length === 1 ? '' : 's') + ', most used first' : 'Not found exactly as typed') + (W.total ? (M.total ? ' · ' : '; ') + W.total.toLocaleString() + (M.total ? ' more' : '') + ' in other forms' : '') + '.</p>';
     if (M.loose) html += '<p class="mut">Not found as typed; these are spellings with or without ו and י.</p>';
     bar(html + '<div data-r="main"></div>' + (W.groups.length ? '<h4 class="rendo">Other forms <span class="tag">' + W.total.toLocaleString() + '</span></h4>' + rendAlso(W.words) + '<div data-r="wide"></div>' : ''));
@@ -4721,7 +4724,7 @@
   /* ---------- OPEN ANOTHER AMUD (YB 21 Dec: "the addon should allow editors to open other amudim directly") ----------
      Any amud of the masechta: its files, the latest first (as the site's Open Amud page orders them). Edit = my own copy on
      my shelf (the same route as the desk's Open); Read = the amud's own file, untouched. ‹ › step to the amud before or after. */
-  function goMasechtos() { var all = C.masechtos || [], i = all.indexOf('Berachos'); return i > -1 ? all.slice(i) : all; }
+  function goMasechtos() { var all = C.masechtos || [], i = all.indexOf('Berachos'); return newestFirst(i > -1 ? all.slice(i) : all); }
   function goParse(t, mas) {
     t = String(t || '').trim(); if (!t) return null;
     var a = parseAmud(t); if (a) { var M = goMasechtos().filter(function (x) { return x.toLowerCase() === a.mas.toLowerCase(); })[0]; if (M) { a.mas = M; return a; } }
@@ -4731,7 +4734,7 @@
   function goLabel(a) { return a.mas + ' ' + a.daf + a.side + (a.part ? ' (' + a.part + ')' : ''); }
   function goStep(a, d) { var n = a.daf * 2 + (a.side === 'b' ? 1 : 0) + d; return n < 4 ? null : { mas: a.mas, daf: Math.floor(n / 2), side: n % 2 ? 'b' : 'a', part: null }; }
   TOOLS.go = async function (arg) {
-    var D = S.doc || {}, cur = D.amud ? parseAmud(D.amud) : null, mas = (cur && cur.mas) || pref('goMas') || goMasechtos()[0] || 'Berachos';
+    var D = S.doc || {}, cur = D.amud ? parseAmud(D.amud) : null, mas = (cur && cur.mas) || pref('goMas') || 'Berachos';
     var b = card(toolName('go'));
     var M = goMasechtos();
     b.innerHTML = '<div class="row"><select aria-label="Masechta">' + M.map(function (x) { return '<option' + (x === mas ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select>' +
