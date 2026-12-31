@@ -20,7 +20,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.24.1';
+  var VERSION = '1.25.0';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -1236,13 +1236,16 @@
     var out = [];
     for (var i = 0; i < CORP.idx.masechtos.length; i++) {
       var e = CORP.idx.masechtos[i];
-      if (!CORP.sets[e.name]) {
-        var raw = await assetJson(e.file, onStatus);
-        CORP.sets[e.name] = raw.map(function (r, k) { return { m: e.name, i: k, daf: r[0], heb: r[1] || '', eng: r[2] || '', rich: Array.isArray(r[3]) ? r[3] : null, part: r[4] || 1 }; });
-      }
-      out.push(CORP.sets[e.name]);
+      out.push(await corpSet(e, onStatus));
     }
     return out;
+  }
+  async function corpSet(e, onStatus) {
+    if (!CORP.sets[e.name]) {
+      var raw = await assetJson(e.file, onStatus);
+      CORP.sets[e.name] = raw.map(function (r, k) { return { m: e.name, i: k, daf: r[0], heb: r[1] || '', eng: r[2] || '', rich: Array.isArray(r[3]) ? r[3] : null, part: r[4] || 1 }; });
+    }
+    return CORP.sets[e.name];
   }
   function heTok(s) { return String(s || '').normalize('NFKD').replace(/[\u05BE\u05C0\u05C3\/]/g, ' ').split(/\s+/).map(bare).filter(Boolean); }
   function enKey(s) { return fold(s).replace(/\s+/g, ' ').trim().replace(/^[\s.,;:!?"'()\[\]\u2014\u2013-]+|[\s.,;:!?"'()\[\]\u2014\u2013-]+$/g, ''); }
@@ -1267,7 +1270,7 @@
       var parts = rows.slice(i, i + span), eng = parts.map(function (r) { return r.eng; }).join(' '), key = enKey(eng), gr = groups[key];
       if (!gr) { gr = groups[key] = { eng: eng, rich: parts.every(function (r) { return r.rich; }) ? [].concat.apply([], parts.map(function (r, k) { return k ? [[' ', false]].concat(r.rich) : r.rich; })) : null, heb: parts.map(function (r) { return r.heb; }).join(' '), hits: [], exact: false }; list.push(gr); }
       if (exact) gr.exact = true;
-      gr.hits.push({ m: rows[i].m, i: rows[i].i, daf: rows[i].daf, part: rows[i].part });
+      gr.hits.push({ m: rows[i].m, i: rows[i].i, daf: rows[i].daf, part: rows[i].part, sp: span });
     }
     sets.forEach(function (rows) {
       for (var i = 0; i < rows.length; i++) {
@@ -1302,7 +1305,7 @@
       var parts = rows.slice(i, i + span), eng = parts.map(function (r) { return r.eng; }).join(' '), key = enKey(eng), gr = groups[key];
       if (!gr) { gr = groups[key] = { eng: eng, rich: parts.every(function (r) { return r.rich; }) ? [].concat.apply([], parts.map(function (r, k) { return k ? [[' ', false]].concat(r.rich) : r.rich; })) : null, heb: parts.map(function (r) { return r.heb; }).join(' '), hits: [], exact: false }; list.push(gr); }
       if (exact) gr.exact = true;
-      gr.hits.push({ m: rows[i].m, i: rows[i].i, daf: rows[i].daf, part: rows[i].part });
+      gr.hits.push({ m: rows[i].m, i: rows[i].i, daf: rows[i].daf, part: rows[i].part, sp: span });
     }
     sets.forEach(function (rows) {
       for (var i = 0; i < rows.length; i++) {
@@ -1402,26 +1405,128 @@
     catch (e) { if (only) throw e; }
     if (only) { noF = Object.keys(F).filter(function (m) { return !F[m]; }); sets = sets.map(function (rows) { return rows.filter(function (r) { return isFin(F, r); }); }); }
     function find(S0) { var r = phraseSearch(S0, q); return { main: r, wide: pref('rendExact') ? { groups: [], total: 0, words: {} } : phraseWide(S0, q, r) }; }
-    var r = find(sets), counts = {};
-    r.main.groups.concat(r.wide.groups).forEach(function (g) { g.hits.forEach(function (h) { counts[h.m] = (counts[h.m] || 0) + 1; }); });
+    var r = find(sets), counts = {}, places = [];
+    r.main.groups.concat(r.wide.groups).forEach(function (g) { g.hits.forEach(function (h) { counts[h.m] = (counts[h.m] || 0) + 1; places.push([h.m, 'r' + h.i]); }); });
     r.any = r.main.total + r.wide.total;
     if (REND_ONLY) { var n = CORP.idx.masechtos.map(function (e) { return e.name; }).indexOf(REND_ONLY); r = Object.assign(r, find(n > -1 ? [sets[n]] : [])); }
-    r.counts = counts; r.F = F; r.noF = noF; return r;
+    r.counts = counts; r.places = places; r.F = F; r.noF = noF; return r;
   }
   function rendTogs() {
     return [['rendExact', 'Exact only', 'Off: also finds other forms, listed last (says, said · korban, korbanos · מצוה, מצות)'], ['rendFinal', 'Final only', 'Only amudim delivered as Final. Off: amudim still in editing are in, marked (not final)']]
       .map(function (t) { return '<button type="button" class="chip" data-rf="' + t[0] + '" aria-pressed="' + !!pref(t[0]) + '" title="' + esc(t[2]) + '">' + t[1] + '</button>'; }).join('');
   }
   function rendWhere(hits, F) {
-    var seen = {}, L = [];
-    hits.forEach(function (h) { var k = h.m + ' ' + h.daf + (h.part > 1 ? ' (' + h.part + ')' : ''); if (!seen[k]) { seen[k] = 1; L.push(k); } if (F && !isFin(F, h)) seen[k] = 2; });
-    return L.slice(0, 6).map(function (k) { return esc(k) + (seen[k] === 2 ? ' <i class="nf" title="Still in editing: its wording may change">(not final)</i>' : ''); }).join(' · ') + (L.length > 6 ? ' · +' + (L.length - 6) : '');
+    var seen = {}, first = {}, times = {}, L = [];
+    hits.forEach(function (h) { var k = citeOf(h); if (!seen[k]) { seen[k] = 1; first[k] = h; L.push(k); } times[k] = (times[k] || 0) + 1; if (F && !isFin(F, h)) seen[k] = 2; });
+    return L.slice(0, 6).map(function (k) { return cxBtn('r', first[k].m, first[k].i, first[k].sp || 1, times[k], k) + (seen[k] === 2 ? ' <i class="nf" title="Still in editing: its wording may change">(not final)</i>' : ''); }).join(' · ') + (L.length > 6 ? ' · +' + (L.length - 6) : '');
   }
+  /* ---------- HOVER (YB 31 Dec: "allow hovering for context in the guide search in the add in"): resting on an amud in the results
+     shows the place there, marked, with the lines before and after it and the headers between them, as on the site's Guide. All of it
+     comes from the Guide's own index (corpus-, lines-, headers-*.json), so no file is opened. ---------- */
+  var CX = { tip: null, a: null, t: 0 };
+  function citeOf(h) { return h.m + ' ' + h.daf + (h.part > 1 ? ' (' + h.part + ')' : ''); }
+  /* kind: r a line of the amud (n = its number, sp = how many lines), h a header, l an English line, e an editor's change */
+  function cxBtn(kind, m, n, sp, times, label) { return '<button type="button" class="cx" data-cx="' + esc([kind, n, sp, times, m].join('|')) + '">' + esc(label) + '</button>'; }
+  /* the amud around line i, in order: its lines, and between them what stands there in English alone (headers, Lessons) */
+  function cxAmud(rows, lines, i) {
+    var t = rows[i], a = i, b = i, out = [], by = {}, k;
+    function same(r) { return !!r && r.daf === t.daf && r.part === t.part; }
+    while (same(rows[a - 1])) a--;
+    while (same(rows[b + 1])) b++;
+    (lines || []).forEach(function (l) { if (same(l) && l.at >= a && l.at <= b + 1) (by[l.at] = by[l.at] || []).push(l); });
+    for (k = a; k <= b + 1; k++) { (by[k] || []).forEach(function (l) { out.push({ l: l }); }); if (k <= b) out.push({ r: rows[k] }); }
+    return out;
+  }
+  /* an editor's change names its amud and its Hebrew: the line with that Hebrew, the likest English when there are several */
+  function cxEdit(rows, r) {
+    var h = heTok(r.heb).join(' '), ws = fold(r.fin).split(/[^a-z']+/).filter(Boolean), best = -1, top = -1;
+    if (h) rows.forEach(function (x, i) {
+      if (x.daf !== r.daf) return; if (!x.tok) x.tok = heTok(x.heb); if (x.tok.join(' ') !== h) return;
+      var e = ' ' + fold(x.eng).replace(/[^a-z']+/g, ' ') + ' ', n = ws.filter(function (w) { return e.indexOf(' ' + w + ' ') > -1; }).length;
+      if (n > top) { top = n; best = i; }
+    });
+    return best;
+  }
+  async function cxHtml(d) {
+    var p = d.split('|'), kind = p[0], n = +p[1], sp = +p[2], m = p.slice(4).join('|'), rows, lines = null, h = null, i = n, seq, s = -1, z, a, b, c, k;
+    if (!CORP.idx) CORP.idx = await assetJson('corpus-index.json');
+    var e = CORP.idx.masechtos.filter(function (x) { return x.name === m; })[0]; if (!e) return '';
+    rows = await corpSet(e);
+    try { if (e.lfile) lines = await partSet(e, 'lines', 'lfile'); } catch (x) { if (kind === 'l') throw x; }   /* without them: the lines alone */
+    if (kind === 'h') h = (await partSet(e, 'hdr', 'hfile'))[n];
+    if (kind === 'l') h = lines[n];
+    if (kind === 'e') { i = cxEdit(rows, GD.edits[n]); if (i < 0) return ''; }
+    if (h) { i = h.at; if (!rows[i] || rows[i].daf !== h.daf || rows[i].part !== h.part) i--; }   /* what closes an amud stands after its last line */
+    if (!rows[i] || h && (rows[i].daf !== h.daf || rows[i].part !== h.part)) return '';
+    seq = cxAmud(rows, lines, i);
+    if (h && h.kind !== 'm') {
+      var key = enKey(h.text);
+      for (k = 0; k < seq.length; k++) if (seq[k].l && seq[k].l.at === h.at && enKey(seq[k].l.text).indexOf(key) > -1) { s = k; break; }
+      sp = 1;
+    } else {
+      if (h) i = h.at - 1;   /* a header inside a paragraph is written with the end of the line before it */
+      for (k = 0; k < seq.length; k++) if (seq[k].r && seq[k].r.i === i) { s = k; break; }
+    }
+    if (s < 0) return '';
+    for (z = s, k = 1; k < sp && seq[z + 1]; ) { z++; if (seq[z].r) k++; }
+    for (a = s, c = 0; a > 0 && c < 3; ) { a--; if (seq[a].r) c++; }
+    while (a > 0 && seq[a - 1].l && !seq[a].l) a--;                       /* with the header over the first line */
+    for (b = z, c = 0; b < seq.length - 1 && c < 3; ) { b++; if (seq[b].r || !seq[b + 1] || !seq[b + 1].r) c++; }
+    while (b > z && seq[b].l && seq[b + 1] && seq[b + 1].r) b--;          /* and no header over nothing */
+    var out = '', open = 0;
+    for (k = a; k <= b; k++) {
+      var x = seq[k], on = k >= s && k <= z, t;
+      if (x.l) {
+        t = x.l.text.length > 320 && !on ? hebSpan(shortT(x.l.text, 320)) : richOrText(x.l.rich, x.l.text);
+        out += (open ? '</p>' : '') + '<p class="' + (x.l.text.length <= 90 ? 'hd' : '') + '">' + (on ? '<mark>' + t + '</mark>' : t) + '</p>'; open = 0; continue;
+      }
+      t = '<bdi class="he" lang="he" dir="rtl">' + esc(x.r.heb) + '</bdi> — ';
+      if (on && h) t += markIn(x.r.eng, h.text); else { t += richOrText(x.r.rich, x.r.eng); if (on) t = '<mark>' + t + '</mark>'; }
+      out += (open ? ' ' : '<p>' + (k === a && a > 0 ? '… ' : '')) + t; open = 1;
+    }
+    return out + (open ? (b < seq.length - 1 ? ' …' : '') + '</p>' : '');
+  }
+  function cxHide() { clearTimeout(CX.t); CX.a = null; if (CX.tip) CX.tip.hidden = true; }
+  function cxPlace(a, html) {
+    var T = CX.tip, rc = a.getBoundingClientRect(), vh = window.innerHeight, vw = document.documentElement.clientWidth;
+    T.innerHTML = html; T.hidden = false; T.style.maxHeight = 'none';
+    var under = vh - rc.bottom - 10, over = rc.top - 10, h = T.offsetHeight, up = h > under && over > under, room = Math.max(up ? over : under, 80);
+    T.style.maxHeight = room + 'px'; h = Math.min(h, room);
+    T.style.left = Math.max(6, Math.min(rc.left, vw - T.offsetWidth - 6)) + 'px';
+    T.style.top = Math.max(4, up ? rc.top - 4 - h : rc.bottom + 4) + 'px';
+    var mk = $('mark', T); if (mk && mk.offsetTop + mk.offsetHeight > T.clientHeight) T.scrollTop = Math.max(0, mk.offsetTop - T.clientHeight / 3);
+  }
+  function cxShow(a) {
+    if (CX.a === a && CX.tip && !CX.tip.hidden) return;
+    if (!CX.tip) { CX.tip = el('div', 'cxtip'); CX.tip.id = 'waCx'; CX.tip.setAttribute('role', 'tooltip'); document.body.appendChild(CX.tip); }
+    CX.a = a; a.setAttribute('aria-describedby', 'waCx');
+    var times = +a.dataset.cx.split('|')[3], head = '<div class="k">' + esc(a.textContent) + (times > 1 ? ' · the first of ' + times + ' places on this amud' : '') + '</div>', slow = 1;
+    function put(h) { if (CX.a !== a) return; if (!a.isConnected) return cxHide(); cxPlace(a, head + h); }
+    setTimeout(function () { if (slow) put('<p class="mut"><span class="spin"></span> Reading the amud…</p>'); }, 60);
+    cxHtml(a.dataset.cx).then(function (h) { slow = 0; put(h || '<p class="mut">This place was not found in the amud as it is now.</p>'); },
+      function (e) { slow = 0; put('<p class="mut">The amud did not load (' + esc(e.message || e) + ').</p>'); });
+  }
+  function cxWire() {
+    function of(e) { return e.target.closest && e.target.closest('.cx'); }
+    function inTip(x) { return !!(CX.tip && x && CX.tip.contains(x)); }
+    function later(f, ms) { clearTimeout(CX.t); CX.t = setTimeout(f, ms); }
+    document.addEventListener('mouseover', function (e) { var a = of(e); if (a) later(function () { if (a.isConnected) cxShow(a); }, 120); else if (inTip(e.target)) clearTimeout(CX.t); });
+    /* a moment to reach the box itself: a long passage scrolls */
+    document.addEventListener('mouseout', function (e) { if ((of(e) || inTip(e.target)) && !inTip(e.relatedTarget)) later(cxHide, 200); });
+    document.addEventListener('focusin', function (e) { var a = of(e); if (a) { clearTimeout(CX.t); cxShow(a); } });
+    document.addEventListener('focusout', function (e) { if (of(e) && !inTip(e.relatedTarget)) later(cxHide, 200); });
+    document.addEventListener('click', function (e) { var a = of(e); if (a) { clearTimeout(CX.t); cxShow(a); } else if (!inTip(e.target)) cxHide(); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && CX.a) cxHide(); });
+    window.addEventListener('scroll', function (e) { if (CX.a && !inTip(e.target)) cxHide(); }, { passive: true, capture: true });
+    window.addEventListener('resize', cxHide);
+  }
+
   /* the results with their filters, in box (this tool, and the same search in the Guide tool): first = how many to show at once */
-  async function rendDraw(box, q, first, done) {
+  async function rendDraw(box, q, first, done, noMs) {   /* noMs: the masechtos are picked above, for the whole Guide tool */
+    cxHide();
     var me = box.__n = (box.__n || 0) + 1, sets = await corpus(function (m) { if (me === box.__n) box.innerHTML = '<p class="mut"><span class="spin"></span> ' + esc(m) + '</p>'; }), r;
     if (me !== box.__n) return;
-    function again() { var y = $$('[data-rf],[data-rm]', box); y.forEach(function (x) { x.disabled = true; }); rendDraw(box, q, first, done)['catch'](function (e) { bar('<p class="mut">The site did not answer (' + esc(e.message || e) + ').</p>'); }); }
+    function again() { var y = $$('[data-rf],[data-rm]', box); y.forEach(function (x) { x.disabled = true; }); rendDraw(box, q, first, done, noMs)['catch'](function (e) { bar('<p class="mut">The site did not answer (' + esc(e.message || e) + ').</p>'); }); }
     function bar(body) {
       box.innerHTML = '<div class="srck rendf" role="group" aria-label="Filters">' + rendTogs() + '</div>' + body;
       $$('[data-rf]', box).forEach(function (x) { x.addEventListener('click', function () { setPref(x.dataset.rf, !pref(x.dataset.rf)); again(); }); });
@@ -1430,7 +1535,7 @@
     try { r = await rendFind(sets, q); } catch (e) { if (me === box.__n) { bar('<p class="mut">Which amudim are Final did not load (' + esc(e.message || e) + '). Turn off <b>Final only</b> to search them all.</p>'); if (done) done(0, 1); } return; }
     if (me !== box.__n) return;
     var ms = newestFirst(CORP.idx.masechtos.map(function (e) { return e.name; })).filter(function (m) { return r.counts[m] || m === REND_ONLY; }), M = r.main, W = r.wide, html = '';
-    if (ms.length > 1 || REND_ONLY) html += '<div class="srck rendf" role="group" aria-label="Masechta"><button type="button" class="chip" data-rm="" aria-pressed="' + !REND_ONLY + '">All</button>' + ms.map(function (m) { return '<button type="button" class="chip" data-rm="' + esc(m) + '" aria-pressed="' + (m === REND_ONLY) + '">' + esc(m) + ' <span>' + (r.counts[m] || 0).toLocaleString() + '</span></button>'; }).join('') + '</div>';
+    if (!noMs && (ms.length > 1 || REND_ONLY)) html += '<div class="srck rendf" role="group" aria-label="Masechta"><button type="button" class="chip" data-rm="" aria-pressed="' + !REND_ONLY + '">All</button>' + ms.map(function (m) { return '<button type="button" class="chip" data-rm="' + esc(m) + '" aria-pressed="' + (m === REND_ONLY) + '">' + esc(m) + ' <span>' + (r.counts[m] || 0).toLocaleString() + '</span></button>'; }).join('') + '</div>';
     if (r.noF && r.noF.length) html += '<p class="mut">' + esc(r.noF.join(', ')) + ' left out: the Final folder did not open.</p>';
     var on = [pref('rendExact') && 'Exact only', pref('rendFinal') && 'Final only', REND_ONLY && r.any && '“' + REND_ONLY + '”'].filter(Boolean);
     if (!M.groups.length && !W.groups.length) html += '<p class="mut">Not found in the delivered amudim' + (REND_ONLY ? ' of ' + esc(REND_ONLY) : ' (' + esc(newestFirst(CORP.idx.masechtos.map(function (x) { return x.name; })).join(', ')) + ')') + '. Try fewer words' + (on.length ? ', or turn off ' + esc(on.join(' or ')) : '') + '.</p>';
@@ -1443,7 +1548,7 @@
     }
     more($('[data-r=main]', box), M.groups, hit, first, 'renderings');
     if (W.groups.length) more($('[data-r=wide]', box), W.groups, hit, M.groups.length ? Math.min(first, 6) : first, 'other forms');
-    if (done) done(M.groups.length + W.groups.length, r.any || on.length);
+    if (done) done(M.groups.length + W.groups.length, r.any || on.length, r.places);
   }
   function rendAlso(words) {
     var L = Object.keys(words).sort(function (a, b) { return words[b] - words[a]; });
@@ -2870,15 +2975,17 @@
     if (!CORP.idx) CORP.idx = await assetJson('corpus-index.json');
     var out = [];
     for (var i = 0; i < CORP.idx.masechtos.length; i++) {
-      var e = CORP.idx.masechtos[i], fn = e[field];
-      if (!fn) continue;
-      if (!GD[key][e.name]) {
-        var raw = await assetJson(fn);
-        GD[key][e.name] = raw.map(function (r) { return { m: e.name, daf: r[0], text: r[1] || '', rich: Array.isArray(r[2]) ? r[2] : null, kind: r[3], part: r[5] || 1 }; });
-      }
-      out.push(GD[key][e.name]);
+      if (CORP.idx.masechtos[i][field]) out.push(await partSet(CORP.idx.masechtos[i], key, field));
     }
     return out;
+  }
+  /* at = the line of the amud it stands before (its number in CORP.sets), n = its own number */
+  async function partSet(e, key, field) {
+    if (!GD[key][e.name]) {
+      var raw = await assetJson(e[field]);
+      GD[key][e.name] = raw.map(function (r, n) { return { m: e.name, n: n, daf: r[0], text: r[1] || '', rich: Array.isArray(r[2]) ? r[2] : null, kind: r[3], at: r[4], part: r[5] || 1 }; });
+    }
+    return GD[key][e.name];
   }
   /* headers and English-only lines: grouped by wording, the closest wording first, then the most used */
   function textSearch(sets, q) {
@@ -2897,7 +3004,11 @@
     return list;
   }
   function richOrText(rich, text) { return rich ? rich.map(function (s) { return s[1] ? '<em>' + hebSpan(s[0]) + '</em>' : hebSpan(s[0]); }).join('') : hebSpan(text); }
-  function whereList(hits) { return hits.slice(0, 6).map(function (h) { return h.m + ' ' + h.daf + (h.part > 1 ? ' (' + h.part + ')' : ''); }).join(' · ') + (hits.length > 6 ? ' · +' + (hits.length - 6) : ''); }
+  function whereList(hits, kind) {
+    var first = {}, times = {}, L = [];
+    hits.forEach(function (h) { var k = citeOf(h); if (!times[k]) { times[k] = 0; first[k] = h; L.push(k); } times[k]++; });
+    return L.slice(0, 6).map(function (k) { return cxBtn(kind, first[k].m, first[k].n, 1, times[k], k); }).join(' · ') + (L.length > 6 ? ' · +' + (L.length - 6) : '');
+  }
   function guideQuery(t) { t = String(t || '').trim(); return isHeb(t) ? unpointed(hebOnly(t)) : t.replace(/^[^\w\u0590-\u05FF’']+|[^\w\u0590-\u05FF’']+$/g, ''); }
   TOOLS.guide = function () {
     var b = card('Guide', '<a class="x lnk" target="_blank" rel="noopener" data-k="gp">Guide page ↗</a>');
@@ -2921,32 +3032,53 @@
     var res = $('.res', b); if (!q) { res.innerHTML = ''; return; }
     if (!(await need(['sp'], res, function () { guideRun(b, q); }))) return;
     var he = HEB.test(q), seq = (guideRun.seq = (guideRun.seq || 0) + 1);
+    cxHide();
     var secs = [['rend', 'How was this phrase rendered?']].concat(he ? [] : [['hdr', 'Which header was used?'], ['line', 'English with no Hebrew before it']])
       .concat(GDOCS.map(function (d) { return [d.key, d.label]; })).concat([['edit', 'How do editors usually change this?']]);
-    res.innerHTML = secs.map(function (s) { return '<section class="gsec" data-s="' + s[0] + '"><h4>' + esc(s[1]) + ' <span class="tag"><span class="spin"></span></span></h4><div class="gb"></div></section>'; }).join('') + '<p class="mut" data-k="none"></p>';
+    res.innerHTML = '<div class="srck rendf gms" role="group" aria-label="Masechta"></div>' + secs.map(function (s) { return '<section class="gsec" data-s="' + s[0] + '"><h4>' + esc(s[1]) + ' <span class="tag"><span class="spin"></span></span></h4><div class="gb"></div></section>'; }).join('') + '<p class="mut" data-k="none"></p>';
     var none = [];
     if (!res.__cp) { res.__cp = 1; res.addEventListener('click', function (e) { var x = e.target.closest && e.target.closest('[data-c]'); if (x) copy(x.getAttribute('data-c'), x); }); }
     function fill(key, items, render, unit) {
       if (seq !== guideRun.seq) return;
       var sec = $('.gsec[data-s="' + key + '"]', res); if (!sec) return;
-      if (!items || !items.length) { none.push($('h4', sec).firstChild.textContent.trim()); sec.remove(); $('[data-k=none]', res).textContent = 'Nothing in: ' + none.join(' · ') + '.'; return; }
+      if (!items || !items.length) { none.push($('h4', sec).firstChild.textContent.trim()); sec.remove(); $('[data-k=none]', res).textContent = 'Nothing' + (REND_ONLY ? ' for ' + REND_ONLY : '') + ' in: ' + none.join(' · ') + '.'; return; }
       $('.tag', sec).textContent = items.length >= 60 ? '60+' : String(items.length);
       more($('.gb', sec), items, render, 3, unit);
     }
     function failed(key, e) { var sec = $('.gsec[data-s="' + key + '"]', res); if (sec) { $('.tag', sec).textContent = '!'; $('.gb', sec).innerHTML = '<p class="mut">Did not load (' + esc(e.message || e) + ').</p>'; } }
     var copyBtn = function (t) { return '<button class="btn" type="button" data-c="' + esc(t) + '">Copy</button>'; };
-    /* rendered: the delivered amudim */
-    rendDraw($('.gsec[data-s=rend] .gb', res), q, 3, function (n, keep) {
+    /* one masechta for every part that comes from the amudim (YB 31 Dec: "should also have filter by masechta"; until 1.24 only the
+       first part had it). The number is how many places there are; one that
+       comes up twice, as a header and as a line, is one. The lists of Resources are not by masechta. */
+    var per = {};
+    function count(key, places) {
       if (seq !== guideRun.seq) return;
+      per[key] = places;
+      var sum = {}, had = {};
+      Object.keys(per).forEach(function (k) { per[k].forEach(function (x) { var id = x[0] + x[1]; if (!(x[0] in sum)) sum[x[0]] = 0; if (x[1] && !had[id]) { had[id] = 1; sum[x[0]]++; } }); });
+      var ms = newestFirst(Object.keys(sum).concat(REND_ONLY && !(REND_ONLY in sum) ? [REND_ONLY] : [])), box = $('.gms', res);
+      box.innerHTML = ms.length < 2 && !REND_ONLY ? '' : '<button type="button" class="chip" data-gm="" aria-pressed="' + !REND_ONLY + '">All</button>' + ms.map(function (m) { return '<button type="button" class="chip" data-gm="' + esc(m) + '" aria-pressed="' + (m === REND_ONLY) + '" title="' + esc('Only ' + m + ': renderings, headers, English lines and editors’ changes') + '">' + esc(m) + (sum[m] ? ' <span>' + sum[m].toLocaleString() + '</span>' : '') + '</button>'; }).join('');
+      $$('[data-gm]', box).forEach(function (x) { x.addEventListener('click', function () { REND_ONLY = x.dataset.gm === REND_ONLY ? '' : x.dataset.gm; guideRun(b, q); }); });
+    }
+    function ofMas(rows) { return REND_ONLY ? rows.filter(function (r) { return r.m === REND_ONLY; }) : rows; }
+    /* headers and lines: found in all, counted, then the masechta */
+    function found(key, sets) {
+      var L = textSearch(sets, q); count(key, [].concat.apply([], L.map(function (g) { return g.items.map(function (h) { return [h.m, h.kind === 'm' ? 'r' + (h.at - 1) : 'l' + h.at + '|' + h.daf + '|' + h.part]; }); })));
+      return REND_ONLY ? textSearch(sets.map(ofMas), q) : L;
+    }
+    /* rendered: the delivered amudim */
+    rendDraw($('.gsec[data-s=rend] .gb', res), q, 3, function (n, keep, places) {
+      if (seq !== guideRun.seq) return;
+      count('rend', places || []);
       if (!n && !keep) return fill('rend', []);
       var t = $('.gsec[data-s=rend] .tag', res); if (t) t.textContent = n >= 60 ? '60+' : String(n);
-    })['catch'](function (e) { failed('rend', e); });
+    }, true)['catch'](function (e) { failed('rend', e); });
     if (!he) {
       corpusPart('hdr', 'hfile').then(function (sets) {
-        fill('hdr', textSearch(sets, q), function (g) { return '<div class="hit"><div class="meta"><span class="tag">×' + g.items.length + '</span><span>' + esc(whereList(g.items)) + '</span></div><div class="txt"><b>' + richOrText(g.rich, g.text) + '</b></div></div>'; }, 'headers');
+        fill('hdr', found('hdr', sets), function (g) { return '<div class="hit"><div class="meta"><span class="tag">×' + g.items.length + '</span><span>' + whereList(g.items, 'h') + '</span></div><div class="txt"><b>' + richOrText(g.rich, g.text) + '</b></div></div>'; }, 'headers');
       }, function (e) { failed('hdr', e); });
       corpusPart('lines', 'lfile').then(function (sets) {
-        fill('line', textSearch(sets, q), function (g) { return '<div class="hit"><div class="meta"><span class="tag">×' + g.items.length + '</span><span>' + esc(whereList(g.items)) + '</span></div><div class="txt">' + richOrText(g.rich, shortT(g.text, 260)) + '</div></div>'; }, 'lines');
+        fill('line', found('line', sets), function (g) { return '<div class="hit"><div class="meta"><span class="tag">×' + g.items.length + '</span><span>' + whereList(g.items, 'l') + '</span></div><div class="txt">' + richOrText(g.rich, shortT(g.text, 260)) + '</div></div>'; }, 'lines');
       }, function (e) { failed('line', e); });
     }
     GDOCS.forEach(function (d) {
@@ -2959,16 +3091,18 @@
       }, function (e) { failed(d.key, e); });
     });
     (GD.edits ? Promise.resolve(GD.edits) : assetJson('edits-index.json').then(function (j) {
-      GD.edits = (j.rows || []).map(function (r) { return { m: r[0], daf: r[1], who: r[2], heb: r[3], pre: r[4], fin: r[5], ch: !!r[6] }; });
+      GD.edits = (j.rows || []).map(function (r, n) { return { n: n, m: r[0], daf: r[1], who: r[2], heb: r[3], pre: r[4], fin: r[5], ch: !!r[6] }; });
       return GD.edits;
     })).then(function (rows) {
       var f = fold(q), list = rows.filter(function (r) {
         if (he) { if (r.hb == null) r.hb = fold(r.heb); return r.hb.indexOf(f) > -1; }
         if (r.np == null) r.np = fold(r.pre); return r.np.indexOf(f) > -1;
       });
+      count('edit', list.map(function (r) { return [r.m, '']; }));   /* no number: these are changes, not places */
+      list = ofMas(list);
       list.sort(function (a, b) { return b.ch - a.ch; });
       fill('edit', list.slice(0, 60), function (r) {
-        return '<div class="hit"><div class="meta"><span class="tag' + (r.ch ? ' fix' : ' ok') + '">' + (r.ch ? 'changed' : 'kept') + '</span><span>' + esc(r.m + ' ' + r.daf + (r.who ? ' · ' + r.who : '')) + '</span></div>' + (r.heb ? '<div class="txt he" dir="rtl" lang="he">' + esc(shortT(r.heb, 120)) + '</div>' : '') + '<div class="txt">' + (r.ch ? diffHtml(wdiff(r.pre, r.fin)) : markIn(r.fin, he ? '' : q)) + '</div></div>';
+        return '<div class="hit"><div class="meta"><span class="tag' + (r.ch ? ' fix' : ' ok') + '">' + (r.ch ? 'changed' : 'kept') + '</span><span>' + cxBtn('e', r.m, r.n, 1, 1, r.m + ' ' + r.daf) + (r.who ? ' · ' + esc(r.who) : '') + '</span></div>' + (r.heb ? '<div class="txt he" dir="rtl" lang="he">' + esc(shortT(r.heb, 120)) + '</div>' : '') + '<div class="txt">' + (r.ch ? diffHtml(wdiff(r.pre, r.fin)) : markIn(r.fin, he ? '' : q)) + '</div></div>';
       }, 'passages');
     }, function (e) { failed('edit', e); });
   }
@@ -5979,8 +6113,8 @@
       jas: 'If the word is not a headword as written, the nearest ones show: without its prefixes and endings, or under its root. A headword inside an entry opens here too.',
       find: 'Body and side notes. Nikkud and capitals are ignored unless you tick the box. Click a hit to go to it.',
       all: 'Through the site’s search, a few minutes behind the saves. Open at this place opens that amud at the words.',
-      rend: 'The same filters as on the site’s Guide. Exact only leaves out other forms of the words (says, said; מצוה, מצות), which are otherwise listed last. Final only leaves out amudim still in editing, which are otherwise marked (not final). The masechtos show how often each has it; click one to see only that one.',
-      guide: 'How the phrase was rendered (with the site’s filters), headers, the Transliteration list, Definitions, House Rulings, the Style Guide and how editors usually change it. Hebrew is searched without nikkud.',
+      rend: 'The same filters as on the site’s Guide. Exact only leaves out other forms of the words (says, said; מצוה, מצות), which are otherwise listed last. Final only leaves out amudim still in editing, which are otherwise marked (not final). The masechtos show how often each has it; click one to see only that one. Rest the mouse on an amud to see the place there, with the lines around it.',
+      guide: 'How the phrase was rendered (with the site’s filters), headers, the Transliteration list, Definitions, House Rulings, the Style Guide and how editors usually change it. Hebrew is searched without nikkud. The masechtos at the top narrow the renderings, headers, English lines and editors’ changes to one masechta. Rest the mouse on an amud (or tap it) to see the place there, with the lines around it.',
       src: 'Pasuk, Rashi and Tosafos (the ones on your words first), Rishonim, Acharonim, Ein Mishpat, Masores HaShas, and how the manuscripts read those words. Open a pasuk for the mefarshim on it (Targum, Rashi, Ibn Ezra, Ramban and more), each with Sefaria’s English (Settings, or the link under the line, hides it). English words work too: the pane takes the Hebrew of their paragraph.',
       hist: 'From the writer’s draft through each editor, the mevaker and the final: what changed at each step, or the first draft against now.',
       acl: 'The same Chaim Levy as on the site’s Ask page: every guidelines document, the delivered volumes, the source texts, library files. For the writing there are quick asks (listed while the chat is empty; later two stay over the question box and the rest are under More…): Suggest edits, Check for style, Make it clearer, Punctuation only, Simpler words, Right word?, Shorter, Other options. They work on the words you picked, or on the paragraph. Check the whole amud reads the whole document and lists the edits he suggests, each with Apply and Reject. Tick “English writing only” and everything you ask is taken as help with the English alone, and answered faster; the tick is for this chat only, and a new chat starts without it. Change the whole amud… carries out an instruction in the whole document, body and side notes: every change is listed with a Show button, and so are the places he left as they are, with why. What he suggests is listed under his answer, numbered: Apply, Reject, Apply all, or just answer him (“apply 1 and 3”, “yes, but keep…”). When he offers several wordings, press Use this one under the one you want. The buttons under his last answer are things to say next. What you picked goes into the question box; type your question after it. + Paragraph puts in the whole paragraph your cursor is in, with nothing selected; + Picked adds what you picked now. He reads and edits the text as if every tracked change were already accepted; nothing is accepted in the document itself unless you tell him to, and the changes stay there for whoever reviews them. He also reads the Word comments and their replies: ask what a comment means, or tell him to do what it says. Writing, answering and resolving comments stays with you. Ask what was changed and by whom, and he looks at the tracked changes; tell him which to accept or reject (“accept R’ Ochs’s changes in this paragraph”, “reject the last one”) and Word does it. Undo in Word takes it back. The chat stays while you use other tools; New chat starts again.',
@@ -6010,7 +6144,7 @@
     picked = $('#waPicked'); acts = $('#waActs'); panel = $('#waPanel'); statusEl = $('#waStatus'); hold = $('#waHold');
     document.addEventListener('keydown', keyDown, true);
     wireOut();
-    sefEnDraw();
+    sefEnDraw(); cxWire();
     document.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('.sfen-b')) setPref('sefEn', !pref('sefEn')); });
     document.documentElement.addEventListener('pointerenter', function (e) { if (!e.buttons && !S.away) settle(); });
     window.addEventListener('resize', fitQuick);

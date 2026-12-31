@@ -110,6 +110,15 @@ ins { color: var(--ok); text-decoration: none; border-bottom: 1px solid var(--ok
 .rendf .chip:disabled { opacity: .6; cursor: default; }
 .rendo { margin: 12px 0 2px; font-size: 12.5px; color: var(--n); border-bottom: 1px solid #eef0f3; padding-bottom: 3px; }
 .meta .nf { color: #8a5a00; font-style: italic; }
+.cx { border: 0; background: none; padding: 0; margin: 0; font: inherit; color: inherit; cursor: help; text-decoration: underline dotted #b08a3a; text-underline-offset: 2px; }
+.cx:hover, .cx:focus-visible { color: var(--n); text-decoration-style: solid; }
+.gms:empty { display: none; }
+.cxtip { position: fixed; z-index: 60; width: min(460px, calc(100vw - 12px)); overflow-y: auto; overscroll-behavior: contain; background: #fffdf7; border: 1px solid #c9a65a; border-radius: 9px; box-shadow: 0 8px 24px rgba(11,31,58,.28); padding: 8px 10px; font-size: 13px; line-height: 1.5; word-break: break-word; }
+.cxtip[hidden] { display: none; }
+.cxtip .k { font-size: 11.5px; font-weight: 600; color: var(--m); margin-bottom: 3px; }
+.cxtip p { margin: 0 0 5px; }
+.cxtip p:last-child { margin-bottom: 0; }
+.cxtip .hd { font-weight: 700; color: var(--n); }
 details.src { border-top: 1px solid #eef0f3; padding: 5px 0; }
 details.src summary { cursor: pointer; font-size: 13px; }
 details.src summary .mut { font-size: 11px; }
