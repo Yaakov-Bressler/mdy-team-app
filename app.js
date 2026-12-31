@@ -1395,6 +1395,8 @@
     if (S.docs[mode.key]) return S.docs[mode.key];
     var files = (await resourceFiles()).filter(function (f) { return mode.match.test(f.name); });
     if (!files.length) throw new Error('No ' + mode.key.toLowerCase() + ' document in Resources.');
+    /* a team list is the file named "master list", not another file with the word definitions in its name */
+    if (files.some(function (f) { return /master/i.test(f.name); })) files = files.filter(function (f) { return /master/i.test(f.name); });
     files.sort(function (a, b) { return (b.lastModifiedDateTime || '') < (a.lastModifiedDateTime || '') ? -1 : 1; });
     var f = files[0], xml;
     if (TEST) xml = await TEST.docXml(f);

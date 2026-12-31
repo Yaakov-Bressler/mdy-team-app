@@ -20,7 +20,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.25.0';
+  var VERSION = '1.25.1';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -2945,6 +2945,8 @@
     GD.docs[d.key] = (async function () {
       var fs = (await resFiles()).filter(function (f) { return d.match.test(f.Name); });
       if (!fs.length) return null;
+      /* a team list is the file named "master list": 39 Melachos - Proposed Definitions.docx, newer, had taken the place of the Definitions list (31 Dec 2026) */
+      if (fs.some(function (f) { return /master/i.test(f.Name); })) fs = fs.filter(function (f) { return /master/i.test(f.Name); });
       fs.sort(function (a, b) { return a.TimeLastModified < b.TimeLastModified ? 1 : -1; });
       var f = fs[0], tag = f.TimeLastModified + '|' + f.Length, k = 'doc:' + f.Name, hit = await idbGet(k);
       if (hit && hit.tag === tag) return { file: f, entries: hit.data };
