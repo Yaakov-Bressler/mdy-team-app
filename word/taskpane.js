@@ -20,7 +20,7 @@
    Hosted with the Team App on GitHub Pages: /mdy-team-app/word/. Manifest: word/manifest.xml. */
 (function () {
   'use strict';
-  var VERSION = '1.23.0';
+  var VERSION = '1.24.0';
   var C = window.MDY_CONFIG || {};
   var SITE = String(C.siteUrl || 'https://alehzayisgemara.sharepoint.com').replace(/\/$/, '');
   var RELAY = String(C.askRelay || 'https://mdy-claude.yaakovbressler1.workers.dev/').replace(/\/$/, '') + '/workshop';
@@ -38,7 +38,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function store() { try { return JSON.parse(localStorage.getItem(LS) || '{}'); } catch (e) { return {}; } }
   function save(k, v) { try { var s = store(); s[k] = v; localStorage.setItem(LS, JSON.stringify(s)); } catch (e) { } }
-  var PREF_DEF = { wordAuto: true, follow: true, clComment: false, copyOpen: true, copyOffer: true, nikkudWarn: true, pins: [], sec: '', menuNews: true, defDict: 'wk', outOnTop: true, sefEn: true };
+  var PREF_DEF = { wordAuto: true, follow: true, clComment: false, copyOpen: true, copyOffer: true, nikkudWarn: true, pins: [], sec: '', menuNews: true, defDict: 'wk', outOnTop: true, sefEn: true, rendExact: false, rendFinal: false };
   function pref(k) { var p = store().prefs || {}; return k in p ? p[k] : PREF_DEF[k]; }
   function setPref(k, v) { var p = store().prefs || {}; p[k] = v; save('prefs', p); if (k === 'sefEn') sefEnDraw(); }
   /* Sefaria's English on or off (YB 24 Dec: "add an option to not see sefaria's english"): everything that shows it has the
@@ -1244,27 +1244,37 @@
     }
     return out;
   }
-  function heTok(s) { return String(s || '').normalize('NFKD').replace(/[\u05BE\u05C0\u05C3]/g, ' ').replace(/[\u0591-\u05C7]/g, '').replace(/[^\u05d0-\u05ea\s]/g, ' ').split(/\s+/).filter(Boolean); }
+  function heTok(s) { return String(s || '').normalize('NFKD').replace(/[\u05BE\u05C0\u05C3\/]/g, ' ').split(/\s+/).map(bare).filter(Boolean); }
   function enKey(s) { return fold(s).replace(/\s+/g, ' ').trim().replace(/^[\s.,;:!?"'()\[\]\u2014\u2013-]+|[\s.,;:!?"'()\[\]\u2014\u2013-]+$/g, ''); }
-  function seqAt(t, s, q) { for (var k = 0; k < q.length; k++) if (t[s + k] !== q[k]) return false; return true; }
-  /* the Guide's phrase search (Team App phraseSearch, Hebrew, whole words): a phrase may run on into the next line or two */
-  function phraseSearch(sets, q) {
-    var qt = heTok(q), n = qt.length, groups = {}, list = [], total = 0, CAP = 6000;
+  /* the site's tokMatch: 2 the word itself, 1 with ו, ב and the like before it, or (last word) as far as it is typed */
+  function heSame(t, q, last, lz) {
+    if (lz) { t = loose(t); q = loose(q); }
+    if (t === q) return 2;
+    if (last === 2 && q.length === 1 && t[0] === q) return 1;
+    if (q.length < 2 || t.length <= q.length) return 0;
+    var k = t.indexOf(q);
+    if (last && k === 0) return 1;
+    return k > 0 && k <= 3 && /^[ובדהכלמש]+$/.test(t.slice(0, k)) && (last || t.length === k + q.length) ? 1 : 0;
+  }
+  function seqAt(t, s, q, lz) { var full = 2; if (s + q.length > t.length) return 0; for (var k = 0; k < q.length; k++) { var m = heSame(t[s + k], q[k], k === q.length - 1 ? (q.length > 1 ? 2 : 1) : 0, lz); if (!m) return 0; if (m < full) full = m; } return full; }
+  /* the Guide's phrase search (Hebrew): a phrase may run on into the next line or two */
+  function phraseSearch(sets, q, lz) {
+    var qt = heTok(q), n = qt.length, groups = {}, list = [], total = 0;
     if (!HEB.test(q)) return engPhrase(sets, q);
     if (!n) return { groups: [], total: 0 };
     function add(rows, i, span, exact) {
-      if (total >= CAP) return; total++;
+      total++;
       var parts = rows.slice(i, i + span), eng = parts.map(function (r) { return r.eng; }).join(' '), key = enKey(eng), gr = groups[key];
       if (!gr) { gr = groups[key] = { eng: eng, rich: parts.every(function (r) { return r.rich; }) ? [].concat.apply([], parts.map(function (r, k) { return k ? [[' ', false]].concat(r.rich) : r.rich; })) : null, heb: parts.map(function (r) { return r.heb; }).join(' '), hits: [], exact: false }; list.push(gr); }
       if (exact) gr.exact = true;
-      gr.hits.push({ m: rows[i].m, daf: rows[i].daf, part: rows[i].part });
+      gr.hits.push({ m: rows[i].m, i: rows[i].i, daf: rows[i].daf, part: rows[i].part });
     }
     sets.forEach(function (rows) {
-      for (var i = 0; i < rows.length && total < CAP; i++) {
+      for (var i = 0; i < rows.length; i++) {
         var r = rows[i]; if (!r.tok) r.tok = heTok(r.heb);
         var found = false;
-        for (var st = 0; st <= r.tok.length - n; st++) if (seqAt(r.tok, st, qt)) { found = true; break; }
-        if (found) { add(rows, i, 1, n === r.tok.length); continue; }
+        for (var st = 0; st <= r.tok.length - n; st++) if ((found = seqAt(r.tok, st, qt, lz))) break;
+        if (found) { add(rows, i, 1, n === r.tok.length && (found === 2 || lz)); continue; }
         if (n < 2 || !r.tok.length) continue;
         var joined = r.tok.slice(), span = 1;
         for (var j = i + 1; j < rows.length && span < 5; j++) {
@@ -1272,12 +1282,13 @@
           if (!nr.tok) nr.tok = heTok(nr.heb);
           joined = joined.concat(nr.tok); span++;
           var hit = false;
-          for (var s2 = Math.max(0, r.tok.length - n + 1); s2 < r.tok.length; s2++) if (seqAt(joined, s2, qt)) { hit = true; break; }
+          for (var s2 = Math.max(0, r.tok.length - n + 1); s2 < r.tok.length; s2++) if (seqAt(joined, s2, qt, lz)) { hit = true; break; }
           if (hit) { add(rows, i, span, false); break; }
           if (joined.length >= r.tok.length - 1 + n) break;
         }
       }
     });
+    if (!list.length && !lz) { var L = phraseSearch(sets, q, true); L.loose = !!L.total; return L; }
     list.sort(function (a, b) { return (b.exact - a.exact) || (b.hits.length - a.hits.length); });
     return { groups: list, total: total };
   }
@@ -1291,10 +1302,10 @@
       var parts = rows.slice(i, i + span), eng = parts.map(function (r) { return r.eng; }).join(' '), key = enKey(eng), gr = groups[key];
       if (!gr) { gr = groups[key] = { eng: eng, rich: parts.every(function (r) { return r.rich; }) ? [].concat.apply([], parts.map(function (r, k) { return k ? [[' ', false]].concat(r.rich) : r.rich; })) : null, heb: parts.map(function (r) { return r.heb; }).join(' '), hits: [], exact: false }; list.push(gr); }
       if (exact) gr.exact = true;
-      gr.hits.push({ m: rows[i].m, daf: rows[i].daf, part: rows[i].part });
+      gr.hits.push({ m: rows[i].m, i: rows[i].i, daf: rows[i].daf, part: rows[i].part });
     }
     sets.forEach(function (rows) {
-      for (var i = 0; i < rows.length && total < 6000; i++) {
+      for (var i = 0; i < rows.length; i++) {
         var r = rows[i]; if (r.ne == null) r.ne = enKey(r.eng);
         if (r.ne.indexOf(nq) > -1) { add(rows, i, 1, r.ne === nq); continue; }
         if (!multi) continue;
@@ -1319,22 +1330,129 @@
     FOLLOW.rend = function () { if (!isHeb(S.pick)) return; inp.value = unpointed(hebOnly(S.pick)); go(); };
     if (inp.value) go(); else inp.focus();
   };
+  /* ---------- the site's filters on this search (YB 31 Dec: "the rendered search in the add in should have the same filters as
+     the one on the site"): Exact only, Final only, one masechta. Off, like there: other forms of the words are listed after the
+     exact results, and amudim still in editing are in, marked (not final). ---------- */
+  var REND_ONLY = '';   /* the masechta picked, kept while the pane is open */
+  /* other forms (says, said; מצוה, מצות): what the exact search did not find, by widen.js, the engine of the site's Guide */
+  function phraseWide(sets, q, have) {
+    var out = { groups: [], total: 0, words: {} }, W = window.MDYWiden, heb = HEB.test(q), map = {}, seen = {};
+    if (!W || (heb ? W.hebTokens(q).join('').length < 2 : q.trim().length < 3)) return out;
+    var Q = heb ? W.hebQuery(q) : W.engQuery(q); if (!Q) return out;
+    have.groups.forEach(function (g) { g.hits.forEach(function (h) { seen[h.m + '|' + h.i] = 1; }); });
+    /* which words are transliteration is judged on everything, whatever is filtered out */
+    if (!heb && !CORP.voc) CORP.voc = W.vocab([].concat.apply([], CORP.idx.masechtos.map(function (e) { return CORP.sets[e.name] || []; })).map(function (r) { return [r.eng, r.rich]; }));
+    sets.forEach(function (rows) {
+      rows.forEach(function (r) {
+        if (seen[r.m + '|' + r.i]) return;
+        var f, vw;
+        if (heb) { if (!r.whs) { r.whs = r.heb.split(/\s+/); r.wht = r.whs.map(W.hebWord); } f = W.hebFind(r.wht, Q); }
+        else f = W.engFind(r.eng, Q, CORP.voc, r.wt || (r.wt = W.engTokens(r.eng)));
+        if (!f) return;
+        vw = heb ? f.vi.map(function (k) { return unpointed(r.whs[k]).replace(/^[^\u05d0-\u05ea]+|[^\u05d0-\u05ea]+$/g, ''); }) : f.vw;
+        vw.forEach(function (w) { if (w) out.words[w] = (out.words[w] || 0) + 1; });
+        var key = '=' + enKey(r.eng), g = map[key]; out.total++;
+        if (!g) { g = map[key] = { eng: r.eng, rich: r.rich, heb: r.heb, hits: [], exact: false, other: true }; out.groups.push(g); }
+        g.hits.push({ m: r.m, i: r.i, daf: r.daf, part: r.part });
+      });
+    });
+    out.groups.sort(function (a, b) { return b.hits.length - a.hits.length; });
+    return out;
+  }
+  /* daf and part from a file name in a Final folder, as the site reads it (parseName): AZ-27082 8b2, KER17a_part 2 */
+  function dafPart(name) {
+    var t = String(name).replace(/\.[^.]+$/, ''), m = /(?:^|[^0-9])(\d{1,3})([ab])(?=$|[^a-z]|part|ii?(?:[^a-z]|$))/i.exec(t), p, n = 0; if (!m) return null;
+    var rest = t.slice(m.index + m[0].length);
+    if ((p = /^(\d)(?!\d)/.exec(rest))) n = +p[1];
+    else if (/^ii(?![a-z])/i.test(rest)) n = 2;
+    else if ((p = /part[ _]?(\d|ii?(?![a-z]))/i.exec(rest))) n = /^i+$/i.test(p[1]) ? p[1].length : +p[1];
+    else if ((p = /^[ _]+(\d)(?=[ _]|$)/.exec(rest)) || (p = /_p(\d)(?![a-z0-9])/i.exec(rest))) n = +p[1];
+    else if (/from[ _]mishnah/i.test(rest)) n = 2;
+    return { am: +m[1] + m[2].toLowerCase(), part: n >= 1 && n <= 3 ? n : 0 };
+  }
+  /* the amudim that have a file in their masechta's Final folder. Only a masechta indexed by stage (its fingerprint has a #) can
+     hold amudim that are not final; the others are delivered whole. { masechta: { '8b|2': 1 } }, null = its folder did not open */
+  function finals() {
+    if (CORP.fin && Date.now() - CORP.finAt < 600000) return CORP.fin;
+    CORP.finAt = Date.now();
+    CORP.fin = (async function () {
+      var out = {}, st = CORP.idx.masechtos.filter(function (e) { return /#/.test(e.fp || '') || /^(Kerisos|Meilah)$/.test(e.name); });
+      if (!st.length) return out;
+      var tops = (await sp(folderApi('/Shared Documents') + '/Folders?$select=Name')).value || [];
+      await Promise.all(st.map(async function (e) {
+        var o = out[e.name] = {};
+        await Promise.all(tops.filter(function (t) { return t.Name.toLowerCase().indexOf(e.name.toLowerCase()) > -1; }).map(async function (t) {
+          try { ((await sp(folderApi('/Shared Documents/' + t.Name + '/Final') + '/Files?$select=Name&$top=5000')).value || []).forEach(function (f) { var d = /\.docx$/i.test(f.Name) && !/^~/.test(f.Name) && dafPart(f.Name); if (d) o[d.am + '|' + (d.part || 1)] = 1; }); }
+          catch (x) { if (x.status !== 404) out[e.name] = null; }
+        }));
+      }));
+      return out;
+    })();
+    CORP.fin['catch'](function () { CORP.fin = null; });
+    return CORP.fin;
+  }
+  function isFin(F, r) { if (!(r.m in F)) return true; var o = F[r.m]; return !!o && !!o[r.daf + '|' + (r.part || 1)]; }
+  /* { counts: {masechta: n}, main, wide, F, noF }: what the filters leave */
+  async function rendFind(sets, q) {
+    var only = pref('rendFinal'), F = null, noF = false;
+    try { F = only ? await finals() : await Promise.race([finals(), new Promise(function (ok) { setTimeout(ok, 4000, null); })]); }
+    catch (e) { if (only) throw e; }
+    if (only) { noF = Object.keys(F).filter(function (m) { return !F[m]; }); sets = sets.map(function (rows) { return rows.filter(function (r) { return isFin(F, r); }); }); }
+    function find(S0) { var r = phraseSearch(S0, q); return { main: r, wide: pref('rendExact') ? { groups: [], total: 0, words: {} } : phraseWide(S0, q, r) }; }
+    var r = find(sets), counts = {};
+    r.main.groups.concat(r.wide.groups).forEach(function (g) { g.hits.forEach(function (h) { counts[h.m] = (counts[h.m] || 0) + 1; }); });
+    r.any = r.main.total + r.wide.total;
+    if (REND_ONLY) { var n = CORP.idx.masechtos.map(function (e) { return e.name; }).indexOf(REND_ONLY); r = Object.assign(r, find(n > -1 ? [sets[n]] : [])); }
+    r.counts = counts; r.F = F; r.noF = noF; return r;
+  }
+  function rendTogs() {
+    return [['rendExact', 'Exact only', 'Off: also finds other forms, listed last (says, said · korban, korbanos · מצוה, מצות)'], ['rendFinal', 'Final only', 'Only amudim delivered as Final. Off: amudim still in editing are in, marked (not final)']]
+      .map(function (t) { return '<button type="button" class="chip" data-rf="' + t[0] + '" aria-pressed="' + !!pref(t[0]) + '" title="' + esc(t[2]) + '">' + t[1] + '</button>'; }).join('');
+  }
+  function rendWhere(hits, F) {
+    var seen = {}, L = [];
+    hits.forEach(function (h) { var k = h.m + ' ' + h.daf + (h.part > 1 ? ' (' + h.part + ')' : ''); if (!seen[k]) { seen[k] = 1; L.push(k); } if (F && !isFin(F, h)) seen[k] = 2; });
+    return L.slice(0, 6).map(function (k) { return esc(k) + (seen[k] === 2 ? ' <i class="nf" title="Still in editing: its wording may change">(not final)</i>' : ''); }).join(' · ') + (L.length > 6 ? ' · +' + (L.length - 6) : '');
+  }
+  /* the results with their filters, in box (this tool, and the same search in the Guide tool): first = how many to show at once */
+  async function rendDraw(box, q, first, done) {
+    var me = box.__n = (box.__n || 0) + 1, sets = await corpus(function (m) { if (me === box.__n) box.innerHTML = '<p class="mut"><span class="spin"></span> ' + esc(m) + '</p>'; }), r;
+    if (me !== box.__n) return;
+    function again() { var y = $$('[data-rf],[data-rm]', box); y.forEach(function (x) { x.disabled = true; }); rendDraw(box, q, first, done)['catch'](function (e) { bar('<p class="mut">The site did not answer (' + esc(e.message || e) + ').</p>'); }); }
+    function bar(body) {
+      box.innerHTML = '<div class="srck rendf" role="group" aria-label="Filters">' + rendTogs() + '</div>' + body;
+      $$('[data-rf]', box).forEach(function (x) { x.addEventListener('click', function () { setPref(x.dataset.rf, !pref(x.dataset.rf)); again(); }); });
+      $$('[data-rm]', box).forEach(function (x) { x.addEventListener('click', function () { REND_ONLY = x.dataset.rm === REND_ONLY ? '' : x.dataset.rm; again(); }); });
+    }
+    try { r = await rendFind(sets, q); } catch (e) { if (me === box.__n) { bar('<p class="mut">Which amudim are Final did not load (' + esc(e.message || e) + '). Turn off <b>Final only</b> to search them all.</p>'); if (done) done(0, 1); } return; }
+    if (me !== box.__n) return;
+    var ms = CORP.idx.masechtos.map(function (e) { return e.name; }).filter(function (m) { return r.counts[m] || m === REND_ONLY; }), M = r.main, W = r.wide, html = '';
+    if (ms.length > 1 || REND_ONLY) html += '<div class="srck rendf" role="group" aria-label="Masechta"><button type="button" class="chip" data-rm="" aria-pressed="' + !REND_ONLY + '">All</button>' + ms.map(function (m) { return '<button type="button" class="chip" data-rm="' + esc(m) + '" aria-pressed="' + (m === REND_ONLY) + '">' + esc(m) + ' <span>' + (r.counts[m] || 0).toLocaleString() + '</span></button>'; }).join('') + '</div>';
+    if (r.noF && r.noF.length) html += '<p class="mut">' + esc(r.noF.join(', ')) + ' left out: the Final folder did not open.</p>';
+    var on = [pref('rendExact') && 'Exact only', pref('rendFinal') && 'Final only', REND_ONLY && r.any && '“' + REND_ONLY + '”'].filter(Boolean);
+    if (!M.groups.length && !W.groups.length) html += '<p class="mut">Not found in the delivered amudim' + (REND_ONLY ? ' of ' + esc(REND_ONLY) : ' (' + esc(CORP.idx.masechtos.map(function (x) { return x.name; }).join(', ')) + ')') + '. Try fewer words' + (on.length ? ', or turn off ' + esc(on.join(' or ')) : '') + '.</p>';
+    else html += '<p class="mut">' + (M.total ? M.total.toLocaleString() + ' time' + (M.total === 1 ? '' : 's') + ', ' + M.groups.length.toLocaleString() + ' rendering' + (M.groups.length === 1 ? '' : 's') + ', most used first' : 'Not found exactly as typed') + (W.total ? (M.total ? ' · ' : '; ') + W.total.toLocaleString() + (M.total ? ' more' : '') + ' in other forms' : '') + '.</p>';
+    if (M.loose) html += '<p class="mut">Not found as typed; these are spellings with or without ו and י.</p>';
+    bar(html + '<div data-r="main"></div>' + (W.groups.length ? '<h4 class="rendo">Other forms <span class="tag">' + W.total.toLocaleString() + '</span></h4>' + rendAlso(W.words) + '<div data-r="wide"></div>' : ''));
+    var heb = HEB.test(q);
+    function hit(g) {
+      return '<div class="hit"><div class="meta"><span class="tag' + (g.exact ? ' ok' : '') + '">×' + g.hits.length + '</span><span>' + rendWhere(g.hits, r.F) + '</span></div><div class="txt he" dir="rtl" lang="he">' + markIn(shortT(g.heb, 160), heb && !g.other ? q : '') + '</div><div class="txt">' + (g.rich ? richOrText(g.rich, g.eng) : markIn(g.eng, heb || g.other ? '' : q)) + '</div><div class="acts"><button class="btn" type="button" data-c="' + esc(g.eng) + '">Copy the English</button></div></div>';
+    }
+    more($('[data-r=main]', box), M.groups, hit, first, 'renderings');
+    if (W.groups.length) more($('[data-r=wide]', box), W.groups, hit, M.groups.length ? Math.min(first, 6) : first, 'other forms');
+    if (done) done(M.groups.length + W.groups.length, r.any || on.length);
+  }
+  function rendAlso(words) {
+    var L = Object.keys(words).sort(function (a, b) { return words[b] - words[a]; });
+    return L.length ? '<p class="mut sm">' + L.slice(0, 10).map(function (w) { return hebSpan(w) + ' ×' + words[w]; }).join(' · ') + (L.length > 10 ? ' · +' + (L.length - 10) + ' more' : '') + '</p>' : '';
+  }
   async function rendRun(b, q) {
     var res = $('.res', b); if (!q) { res.innerHTML = ''; return; }
     if (!(await need(['sp'], res, function () { rendRun(b, q); }))) return;
+    if (!res.__cp) { res.__cp = 1; res.addEventListener('click', function (e) { var x = e.target.closest && e.target.closest('[data-c]'); if (x) copy(x.getAttribute('data-c'), x); }); }
     res.innerHTML = '<p class="mut"><span class="spin"></span> Reading the delivered amudim…</p>';
-    try {
-      var sets = await corpus(function (m) { res.innerHTML = '<p class="mut"><span class="spin"></span> ' + esc(m) + '</p>'; });
-      var r = phraseSearch(sets, q);
-      if (!r.groups.length) { res.innerHTML = '<p class="mut">Not found in the delivered amudim (' + esc(CORP.idx.masechtos.map(function (x) { return x.name; }).join(', ')) + '). Try fewer words.</p>'; return; }
-      res.innerHTML = '<p class="mut">' + r.total + ' time' + (r.total === 1 ? '' : 's') + ', ' + r.groups.length + ' rendering' + (r.groups.length === 1 ? '' : 's') + ', most used first.</p>' + r.groups.slice(0, 60).map(function (g, i) {
-        var eng = g.rich ? g.rich.map(function (s) { return s[1] ? '<em>' + esc(s[0]) + '</em>' : esc(s[0]); }).join('') : esc(g.eng);
-        var where = g.hits.slice(0, 6).map(function (h) { return h.m + ' ' + h.daf; }).join(' · ') + (g.hits.length > 6 ? ' · +' + (g.hits.length - 6) : '');
-        return '<div class="hit"><div class="meta"><span class="tag' + (g.exact ? ' ok' : '') + '">×' + g.hits.length + '</span><span>' + esc(where) + '</span></div><div class="txt he" dir="rtl" lang="he">' + esc(shortT(g.heb, 160)) + '</div><div class="txt">' + eng + '</div>' +
-          '<div class="acts"><button class="btn" type="button" data-c="' + i + '">Copy the English</button></div></div>';
-      }).join('');
-      $$('[data-c]', res).forEach(function (x) { x.addEventListener('click', function () { copy(r.groups[+x.dataset.c].eng, x); }); });
-    } catch (e) { res.innerHTML = '<p class="mut">The Guide’s index did not load (' + esc(e.message || e) + ').</p>'; }
+    try { await rendDraw(res, q, 60); }
+    catch (e) { res.innerHTML = '<p class="mut">The Guide’s index did not load (' + esc(e.message || e) + ').</p>'; }
   }
 
   /* ---------- APPLYING WHAT A CHAT SUGGESTS (YB 23 Dec: "add a feature to ask claude in the addon to apply his recommended
@@ -2815,12 +2933,11 @@
     function failed(key, e) { var sec = $('.gsec[data-s="' + key + '"]', res); if (sec) { $('.tag', sec).textContent = '!'; $('.gb', sec).innerHTML = '<p class="mut">Did not load (' + esc(e.message || e) + ').</p>'; } }
     var copyBtn = function (t) { return '<button class="btn" type="button" data-c="' + esc(t) + '">Copy</button>'; };
     /* rendered: the delivered amudim */
-    corpus().then(function (sets) {
-      var r = phraseSearch(sets, q);
-      fill('rend', r.groups, function (g) {
-        return '<div class="hit"><div class="meta"><span class="tag' + (g.exact ? ' ok' : '') + '">×' + g.hits.length + '</span><span>' + esc(whereList(g.hits)) + '</span></div><div class="txt he" dir="rtl" lang="he">' + markIn(shortT(g.heb, 160), he ? q : '') + '</div><div class="txt">' + (g.rich ? richOrText(g.rich, g.eng) : markIn(g.eng, he ? '' : q)) + '</div><div class="acts">' + copyBtn(g.eng) + '</div></div>';
-      }, 'renderings');
-    }, function (e) { failed('rend', e); });
+    rendDraw($('.gsec[data-s=rend] .gb', res), q, 3, function (n, keep) {
+      if (seq !== guideRun.seq) return;
+      if (!n && !keep) return fill('rend', []);
+      var t = $('.gsec[data-s=rend] .tag', res); if (t) t.textContent = n >= 60 ? '60+' : String(n);
+    })['catch'](function (e) { failed('rend', e); });
     if (!he) {
       corpusPart('hdr', 'hfile').then(function (sets) {
         fill('hdr', textSearch(sets, q), function (g) { return '<div class="hit"><div class="meta"><span class="tag">×' + g.items.length + '</span><span>' + esc(whereList(g.items)) + '</span></div><div class="txt"><b>' + richOrText(g.rich, g.text) + '</b></div></div>'; }, 'headers');
@@ -5859,7 +5976,8 @@
       jas: 'If the word is not a headword as written, the nearest ones show: without its prefixes and endings, or under its root. A headword inside an entry opens here too.',
       find: 'Body and side notes. Nikkud and capitals are ignored unless you tick the box. Click a hit to go to it.',
       all: 'Through the site’s search, a few minutes behind the saves. Open at this place opens that amud at the words.',
-      guide: 'How the phrase was rendered, headers, the Transliteration list, Definitions, House Rulings, the Style Guide and how editors usually change it. Hebrew is searched without nikkud.',
+      rend: 'The same filters as on the site’s Guide. Exact only leaves out other forms of the words (says, said; מצוה, מצות), which are otherwise listed last. Final only leaves out amudim still in editing, which are otherwise marked (not final). The masechtos show how often each has it; click one to see only that one.',
+      guide: 'How the phrase was rendered (with the site’s filters), headers, the Transliteration list, Definitions, House Rulings, the Style Guide and how editors usually change it. Hebrew is searched without nikkud.',
       src: 'Pasuk, Rashi and Tosafos (the ones on your words first), Rishonim, Acharonim, Ein Mishpat, Masores HaShas, and how the manuscripts read those words. Open a pasuk for the mefarshim on it (Targum, Rashi, Ibn Ezra, Ramban and more), each with Sefaria’s English (Settings, or the link under the line, hides it). English words work too: the pane takes the Hebrew of their paragraph.',
       hist: 'From the writer’s draft through each editor, the mevaker and the final: what changed at each step, or the first draft against now.',
       acl: 'The same Chaim Levy as on the site’s Ask page: every guidelines document, the delivered volumes, the source texts, library files. For the writing there are quick asks (listed while the chat is empty; later two stay over the question box and the rest are under More…): Suggest edits, Check for style, Make it clearer, Punctuation only, Simpler words, Right word?, Shorter, Other options. They work on the words you picked, or on the paragraph. Check the whole amud reads the whole document and lists the edits he suggests, each with Apply and Reject. Tick “English writing only” and everything you ask is taken as help with the English alone, and answered faster; the tick is for this chat only, and a new chat starts without it. Change the whole amud… carries out an instruction in the whole document, body and side notes: every change is listed with a Show button, and so are the places he left as they are, with why. What he suggests is listed under his answer, numbered: Apply, Reject, Apply all, or just answer him (“apply 1 and 3”, “yes, but keep…”). When he offers several wordings, press Use this one under the one you want. The buttons under his last answer are things to say next. What you picked goes into the question box; type your question after it. + Paragraph puts in the whole paragraph your cursor is in, with nothing selected; + Picked adds what you picked now. He reads and edits the text as if every tracked change were already accepted; nothing is accepted in the document itself unless you tell him to, and the changes stay there for whoever reviews them. He also reads the Word comments and their replies: ask what a comment means, or tell him to do what it says. Writing, answering and resolving comments stays with you. Ask what was changed and by whom, and he looks at the tracked changes; tell him which to accept or reject (“accept R’ Ochs’s changes in this paragraph”, “reject the last one”) and Word does it. Undo in Word takes it back. The chat stays while you use other tools; New chat starts again.',
